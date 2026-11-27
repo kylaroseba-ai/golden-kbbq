@@ -159,3 +159,43 @@ describe('B8 PIN rules', () => {
     await t.pin(ids.phone1, ids.manager)
   })
 })
+
+describe('B2 new table ticket and first serving', () => {
+  const level = async (name: string) => Number((await t.one<{ q: string }>(`select l.qty_on_hand q from item_stock_levels l join items i on i.id = l.item_id
+    where i.branch_id = $1 and i.name = $2`, [ids.candon, name])).q)
+  const itemId = async (name: string) => (await t.one<{ id: string }>(`select id from items where branch_id = $1 and name = $2`, [ids.candon, name])).id
+
+  it('with no rules yet, opening a table still sends a "New table" ticket to Dispatch', async () => {
+    await t.clock(manila('2026-12-05 18:00'))
+    const ben = await t.pin(ids.phone1, ids.server1)
+    await openTable(ben, ids.phone1, '1', 4)
+    const kim = await t.pin(ids.kitchenTab, ids.kitchen)
+    const q = await t.rpc(ids.kitchenTab.auth, 'get_station_queue', { p_branch: ids.candon, p_station: 'dispatch' }, kim)
+    const tk = q.tickets.find((x: any) => x.title.startsWith('New table'))
+    expect(tk.title).toContain('4 pax')
+    expect(tk.lines.map((l: any) => l.label)).toEqual(['Prepare first serving'])
+  })
+
+  it('first-serving rules deduct per person or per table and list on the ticket', async () => {
+    await t.clock(manila('2026-12-05 18:00'))
+    const sam = await itemId('Samgyupsal'), kim = await itemId('Kimchi (served side dish)')
+    await expectCode(t.rpc(ids.manager.auth, 'set_first_serving', { p_package_id: ids.unliPork, p_rules: [{ item_id: sam, qty: 80, basis: 'per_unit' }] }), 'BAD_INPUT')
+    const rules = await t.rpc(ids.manager.auth, 'set_first_serving', { p_package_id: ids.unliPork,
+      p_rules: [{ item_id: sam, qty: 80, basis: 'per_person' }, { item_id: kim, qty: 200, basis: 'per_table' }] })
+    expect(rules.length).toBe(2)
+    const sam0 = await level('Samgyupsal'), kim0 = await level('Kimchi (served side dish)')
+    const ben = await t.pin(ids.phone1, ids.server1)
+    // 3 regular + 1 kid: per-person counts every guest, per-table counts once
+    const tid = (await t.one<{ id: string }>(`select id from dining_tables where branch_id = $1 and label = '2'`, [ids.candon])).id
+    const sid = uuid()
+    await t.rpc(ids.phone1.auth, 'open_session', { p_client_uuid: uuid(), p_token: ben, p_branch: ids.candon, p_session_id: sid, p_table_ids: [tid],
+      p_package_id: ids.unliPork, p_pax: [{ discount_type_id: ids.regular, pax_count: 3 }, { discount_type_id: ids.kids, pax_count: 1 }] }, ben)
+    expect(sam0 - await level('Samgyupsal')).toBe(320)
+    expect(kim0 - await level('Kimchi (served side dish)')).toBe(200)
+    const tk = await t.one<{ id: string; title: string }>(`select id, title from kitchen_tickets where session_id = $1 and source = 'table_open'`, [sid])
+    const lines = (await t.db.query<{ label: string; qty: string }>(`select label, qty from kitchen_ticket_lines where ticket_id = $1 order by is_meat desc`, [tk.id])).rows
+    expect(lines.map((l) => [l.label, Number(l.qty)])).toEqual([['Samgyupsal 80 g each', 4], ['Kimchi (served side dish) 200 g (table)', 1]])
+    // the first serving doesn't block refill Round 1
+    await t.rpc(ids.phone1.auth, 'post_refill_round', { p_client_uuid: uuid(), p_token: ben, p_session_id: sid, p_lines: [{ item_id: sam, plates: 1 }] }, ben)
+  })
+})

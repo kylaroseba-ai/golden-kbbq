@@ -287,6 +287,7 @@ function MenuAdmin() {
   const auth = useAuth()
   const toast = useToast()
   const boot = useBootAdmin()
+  const [first, setFirst] = useState<any>(null)
   return (
     <Card>
       <p className="text-sm text-silver mb-3">Prices are per branch and snapshotted on each order line, so changing a price never changes past sales.</p>
@@ -297,10 +298,48 @@ function MenuAdmin() {
             mutate('upsert_menu_item', { p_token: auth.token, p_branch: auth.branchId, p_row: { ...m, price: Number(e.target.value) } }).then(() => { toast('Price updated', 'ok'); boot.refetch() }).catch((x) => toast(x.message, 'error'))} />
           <label className="text-sm flex items-center gap-1"><input type="checkbox" checked={m.is_active} onChange={(e) =>
             mutate('upsert_menu_item', { p_token: auth.token, p_branch: auth.branchId, p_row: { ...m, is_active: e.target.checked } }).then(() => boot.refetch())} /> active</label>
-          <span />
+          {m.item_type === 'unli_package' ? <Button className="!min-h-9" onClick={() => setFirst(m)}>First serving</Button> : <span />}
         </div>
       ))}
+      {first && <FirstServing pkg={first} items={(boot.data?.items ?? []).filter((i: any) => i.is_active && i.stage !== 'supply')} onClose={() => setFirst(null)} />}
     </Card>
+  )
+}
+
+// B2: what goes to the table when it opens (deducted from stock and listed on the "New table" ticket).
+function FirstServing({ pkg, items, onClose }: { pkg: any; items: any[]; onClose: () => void }) {
+  const auth = useAuth()
+  const toast = useToast()
+  const cur = useRpc<any[]>('get_first_serving', { p_package_id: pkg.id })
+  const [rows, setRows] = useState<any[] | null>(null)
+  const [pax, setPax] = useState(4)
+  const list = rows ?? (cur.data ?? []).map((r) => ({ item_id: r.item_id, qty: String(r.qty), basis: r.basis }))
+  const set = (i: number, k: string, v: string) => setRows(list.map((r, j) => (j === i ? { ...r, [k]: v } : r)))
+  const byId = new Map(items.map((i) => [i.id, i]))
+  const valid = list.every((r) => r.item_id && Number(r.qty) > 0)
+  return (
+    <Modal open onClose={onClose} title={`First serving · ${pkg.name}`}>
+      <p className="text-sm text-silver mb-3">Served when the table opens. It is deducted from stock right away and listed on the “New table” ticket. Refills keep deducting per plate.</p>
+      {list.map((r, i) => (
+        <div key={i} className="grid grid-cols-[1fr_90px_130px_auto] gap-2 mb-2 items-center">
+          <select className={inputCls} value={r.item_id} onChange={(e) => set(i, 'item_id', e.target.value)}>
+            <option value="">— item —</option>{items.map((it) => <option key={it.id} value={it.id}>{it.name}</option>)}</select>
+          <input className={inputCls} inputMode="decimal" placeholder={byId.get(r.item_id)?.base_unit ?? 'g'} value={r.qty} onChange={(e) => set(i, 'qty', e.target.value)} />
+          <select className={inputCls} value={r.basis} onChange={(e) => set(i, 'basis', e.target.value)}>
+            <option value="per_person">per person</option><option value="per_table">per table</option></select>
+          <button className="text-bad text-sm px-2" onClick={() => setRows(list.filter((_, j) => j !== i))} aria-label="Remove">✕</button>
+        </div>))}
+      <Button onClick={() => setRows([...list, { item_id: '', qty: '', basis: 'per_person' }])}>+ Add item</Button>
+      {list.length > 0 && valid && (
+        <div className="mt-4 rounded-xl bg-charcoal-800 p-3 text-sm">
+          <div className="flex items-center gap-2 mb-1">Preview for <input className={`${inputCls} !w-16 !min-h-8`} inputMode="numeric" value={pax} onChange={(e) => setPax(Number(e.target.value) || 1)} /> pax:</div>
+          {list.map((r, i) => { const it = byId.get(r.item_id); const q = Number(r.qty) * (r.basis === 'per_person' ? pax : 1)
+            return <div key={i}>{it?.name}: {q.toLocaleString()} {it?.base_unit}</div> })}
+        </div>)}
+      <Button variant="gold" className="w-full mt-4" disabled={!valid || cur.isLoading} onClick={() =>
+        mutate('set_first_serving', { p_token: auth.token, p_package_id: pkg.id, p_rules: list.map((r) => ({ item_id: r.item_id, qty: Number(r.qty), basis: r.basis })) })
+          .then(() => { toast('First serving saved', 'ok'); onClose() }).catch((e) => toast(e.message, 'error'))}>Save first serving</Button>
+    </Modal>
   )
 }
 

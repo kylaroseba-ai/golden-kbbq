@@ -40,8 +40,10 @@ export function Kitchen() {
   const seen = useRef<Set<string> | null>(null)
   const [fresh, setFresh] = useState<Set<string>>(new Set())
   const [picked, setPicked] = useState<Set<string>>(new Set())
-  const amber = Number(boot.data?.settings?.kitchen_ticket_amber_min ?? 5)
-  const red = Number(boot.data?.settings?.kitchen_ticket_red_min ?? 10)
+  // Preparation target per branch (default 10 min): warning at 70%, overdue after (B2).
+  const target = Number(boot.data?.settings?.kitchen_ticket_target_min ?? boot.data?.settings?.kitchen_ticket_red_min ?? 10)
+  const amber = target * 0.7
+  const red = target
   const tickets: any[] = q.data?.tickets ?? []
 
   useEffect(() => {
@@ -103,8 +105,12 @@ export function Kitchen() {
             <div key={tk.id} className={`rounded-2xl border-2 p-4 ${tone} ${fresh.has(tk.id) ? 'flash' : ''}`}>
               <div className="flex justify-between items-start mb-2">
                 <div><div className="font-display text-3xl font-bold">T{tk.table_label}</div><div className="text-sm text-silver">{tk.title} · {tk.server_name}</div></div>
-                <div className="text-right"><div className="font-mono text-xl">{Math.floor(mins)}:{String(Math.floor((mins % 1) * 60)).padStart(2, '0')}</div>
-                  <div className="text-xs text-silver">{time(tk.created_at)}</div></div>
+                <div className="text-right">{(() => {
+                  const left = target - mins, a = Math.abs(left)
+                  const mmss = `${Math.floor(a)}:${String(Math.floor((a % 1) * 60)).padStart(2, '0')}`
+                  return <div className={`font-mono text-xl ${left < 0 ? 'text-bad' : ''}`}>{left < 0 ? `+${mmss} over` : `${mmss} left`}</div>
+                })()}
+                  <div className="text-xs text-silver">in {time(tk.created_at)} · target {target} min</div></div>
               </div>
               <ul className="mb-3">
                 {(tk.lines ?? []).filter((l: any) => !l.voided).map((l: any) => {
