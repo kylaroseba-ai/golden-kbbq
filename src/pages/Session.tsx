@@ -175,7 +175,7 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
       </div>
       <div className={compact ? 'mt-6' : ''}>
         <div className="label mb-2">Rounds</div>
-        {(s.rounds ?? []).length === 0 && <p className="text-silver text-sm">Round 1 is the first serving.</p>}
+        {(s.rounds ?? []).length === 0 && <p className="text-silver text-sm">No refill rounds yet. The first serving went to the kitchen when the table opened.</p>}
         {(s.rounds ?? []).slice().reverse().map((r: any) => (
           <div key={r.id} className="rounded-xl border border-charcoal-700 bg-charcoal-900 p-3 mb-2 text-sm">
             <div className="flex justify-between items-center"><strong>{t('round')} {r.round_no}</strong>
