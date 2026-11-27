@@ -211,6 +211,10 @@ export function WastePage() {
   const [reason, setReason] = useState('spoilage')
   const [note, setNote] = useState('')
   const it = items.find((x) => x.id === item)
+  const today = new Date(deviceNow().getTime() + 8 * 3600_000).toISOString().slice(0, 10)
+  const [from, setFrom] = useState(new Date(deviceNow().getTime() + 8 * 3600_000 - 6 * 86400_000).toISOString().slice(0, 10))
+  const [to, setTo] = useState(today)
+  const log = useRpc<any[]>('list_waste', { p_branch: auth.branchId, p_from: from, p_to: to })
   return (
     <div>
       <PageHeader eyebrow="Inventory" title="Waste log" />
@@ -223,10 +227,50 @@ export function WastePage() {
         <Button variant="gold" className="w-full" disabled={!item || !Number(amount)} onClick={() =>
           mutate('log_waste', { p_client_uuid: uuid(), p_token: auth.token, p_branch: auth.branchId, p_item_id: item, p_qty: Number(amount) * Number(it.count_unit_factor),
             p_reason: reason, p_note: note || null, p_occurred_at: deviceNow().toISOString() }, { queueable: true, label: 'Waste', branch_id: auth.branchId! })
-            .then((r) => { toast(r.queued ? 'Saved offline' : `Waste logged · ${peso(r.result.value)}`, 'ok'); setAmount(''); setNote('') })
+            .then((r) => { toast(r.queued ? 'Saved offline' : `Waste logged · ${peso(r.result.value)}`, 'ok'); setAmount(''); setNote(''); log.refetch() })
             .catch((e) => toast(e.message, 'error'))}>Log waste</Button>
       </Card>
+      <WasteList log={log} from={from} to={to} setFrom={setFrom} setTo={setTo} />
     </div>
+  )
+}
+
+// Every waste entry — from this form, Live Stock (expired batches) or a table — in one list (B5).
+function WasteList({ log, from, to, setFrom, setTo }: { log: any; from: string; to: string; setFrom: (v: string) => void; setTo: (v: string) => void }) {
+  const [reasonF, setReasonF] = useState('')
+  const [search, setSearch] = useState('')
+  const rows: any[] = (log.data ?? []).filter((w: any) => (!reasonF || w.reason === reasonF) && (!search || w.name.toLowerCase().includes(search.toLowerCase())))
+  const label = Object.fromEntries(REASONS) as Record<string, string>
+  const showValue = rows.some((w) => w.value != null)
+  return (
+    <Card className="mt-4">
+      <CardTitle right={<span className="text-xs text-silver">{rows.length} entr{rows.length === 1 ? 'y' : 'ies'}</span>}>Waste entries</CardTitle>
+      <div className="flex flex-wrap gap-2 mb-3">
+        <input type="date" className={`${inputCls} !w-40`} value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From" />
+        <input type="date" className={`${inputCls} !w-40`} value={to} onChange={(e) => setTo(e.target.value)} aria-label="To" />
+        <select className={`${inputCls} !w-48`} value={reasonF} onChange={(e) => setReasonF(e.target.value)}>
+          <option value="">All reasons</option>{REASONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+        <input className={`${inputCls} !w-48`} placeholder="Search item" value={search} onChange={(e) => setSearch(e.target.value)} />
+      </div>
+      <ErrorBox error={log.error} />
+      {rows.length === 0 ? <Empty>No waste logged in this period.</Empty> : (
+        <div className="overflow-x-auto"><table className="w-full text-sm">
+          <thead><tr className="text-left text-silver"><th className="p-2">When</th><th className="p-2">Item</th><th className="p-2 text-right">Qty</th><th className="p-2">Reason</th>
+            <th className="p-2">Batch</th><th className="p-2">Logged by</th>{showValue && <th className="p-2 text-right">Value</th>}</tr></thead>
+          <tbody>{rows.map((w) => (
+            <tr key={w.id} className="border-t border-charcoal-800 align-top">
+              <td className="p-2 whitespace-nowrap">{dateTime(w.logged_at)}</td>
+              <td className="p-2 font-medium">{w.name}{w.table_label ? <span className="text-silver"> · T{w.table_label}</span> : ''}</td>
+              <td className="p-2 text-right whitespace-nowrap">{qty(w.qty, w)}</td>
+              <td className="p-2">{label[w.reason] ?? w.reason}{w.note ? <div className="text-xs text-silver">{w.note}</div> : null}</td>
+              <td className="p-2 text-xs text-silver">{w.batch_expiry ? `exp. ${w.batch_expiry}` : w.batch_received ? `recv. ${w.batch_received.slice(0, 10)}` : '—'}</td>
+              <td className="p-2">{w.logged_by ?? '—'}</td>
+              {showValue && <td className="p-2 text-right">{w.value != null ? peso(w.value) : ''}</td>}
+            </tr>))}</tbody>
+        </table></div>
+      )}
+    </Card>
   )
 }
 

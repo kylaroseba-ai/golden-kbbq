@@ -103,3 +103,18 @@ describe('B6 admin across branches', () => {
     expect(who2.branches.map((b: any) => b.code)).toContain('NEW')
   })
 })
+
+describe('B5 waste log list', () => {
+  it('waste from Live Stock (expired batch) and from the form both appear in one list', async () => {
+    const batch = await t.one<{ id: string; item_id: string }>(`select b.id, b.item_id from stock_batches b where b.branch_id = $1 and b.qty_remaining > 0 limit 1`, [ids.candon])
+    await t.rpc(ids.admin.auth, 'waste_expired_batch', { p_client_uuid: uuid(), p_batch_id: batch.id })
+    await t.rpc(ids.admin.auth, 'log_waste', { p_client_uuid: uuid(), p_branch: ids.candon, p_item_id: batch.item_id, p_qty: 10, p_reason: 'plate_waste' })
+    const list = await t.rpc(ids.admin.auth, 'list_waste', { p_branch: ids.candon, p_from: '2026-12-01', p_to: '2026-12-31' })
+    expect(list.map((w: any) => w.reason).sort()).toEqual(['expired', 'plate_waste'])
+    expect(list.find((w: any) => w.reason === 'expired').logged_by).toBe('Kyla (Admin)')
+    // servers see the list without peso values
+    const ben = await t.pin(ids.phone1, ids.server1)
+    const s = await t.rpc(ids.phone1.auth, 'list_waste', { p_branch: ids.candon, p_from: '2026-12-01', p_to: '2026-12-31' }, ben)
+    expect(s[0].value).toBeNull()
+  })
+})
