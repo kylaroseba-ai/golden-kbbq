@@ -102,7 +102,7 @@ CRM / loyalty, marketing & SEO tracking, accounting (expenses, payables, P&L), C
 
 Rules:
 - A user belongs to one or more branches with one role per branch (`user_branch_roles`). Data visibility is enforced in the database (§11), not only in the UI.
-- Shared company devices are expected. Staff switch the active user with a **4–6 digit PIN** so every action is attributed to a person. ⚠️ How this works (§11.1): each shared device signs in once with its own **device account**; staff identity comes from a PIN that the **server** verifies. Owner, Manager and Admin also have personal email + password logins for their own phones and laptops.
+- Shared company devices are expected. Staff switch the active user with a **4-digit PIN** (exactly 4 since Nov 2026 — B8) so every action is attributed to a person. ⚠️ How this works (§11.1): each shared device signs in once with its own **device account**; staff identity comes from a PIN that the **server** verifies. Owner, Manager and Admin also have personal email + password logins for their own phones and laptops.
 - Devices: laptop, tablet, phone ✅; exact number of each 🔄. Internet: **fiber** ✅. The POS and counts still work offline for short outages (§10).
 - UI language: **English by default** ✅, with **Tagalog/Ilocano labels for staff** screens 🔄 (§9.5).
 
@@ -556,7 +556,7 @@ Time rules (lunch/unli windows, refill cutoff, backfill times) depend on when an
 ### 11.1 Shared devices and staff PINs ⚠️
 - Each shared device (counter, server phones, kitchen tablet) is registered by a manager and signs in with its own **device account** (a Supabase Auth user linked to `devices`, with access to that one branch only). The device session lasts until a manager revokes it.
 - Staff pick their name and enter their PIN. The PIN is checked **on the server** by `verify_pin(device_id, user_id, pin)`, which returns a short-lived **staff token** (valid until the end of the business day). RPCs accept the token, check that person's role on the branch, and record them as `created_by`. RLS limits the device account to its branch; the staff token decides which actions are allowed.
-- **PIN hashes never leave the server.** A 4–6 digit PIN can be cracked in seconds from a hash, so devices cache only staff tokens. Offline, a device can switch only to staff who already verified on it that business day.
+- **PIN hashes never leave the server.** A 4-digit PIN can be cracked in seconds from a hash, so devices cache only staff tokens. Lockouts: 5 wrong PINs lock that person on that device for 15 minutes; 10 wrong PINs on one device within 10 minutes lock the whole device for 15 minutes (manager can unlock in Setup → Devices). Offline, a device can switch only to staff who already verified on it that business day.
 - Brute-force protection: 5 wrong PINs locks that user on that device for 15 minutes and notifies the manager.
 - Manager overrides (plate limit, late round, voids, manager discount) use the same check: the manager enters their PIN on the server's device, and the override is recorded under the manager's name.
 - Lost or stolen device: a manager revokes the device account from Admin; all its tokens stop working.

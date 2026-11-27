@@ -134,3 +134,28 @@ describe('B3 add to reorder', () => {
     await expectCode(t.rpc(ids.phone1.auth, 'add_to_reorder', { p_token: ben, p_branch: ids.candon, p_item_id: it.id }, ben), 'FORBIDDEN')
   })
 })
+
+describe('B8 PIN rules', () => {
+  it('PINs are exactly 4 digits', async () => {
+    await expectCode(t.rpc(ids.manager.auth, 'set_pin', { p_branch: ids.candon, p_user_id: ids.server1.id, p_pin: '12345' }), 'BAD_PIN')
+    await t.rpc(ids.manager.auth, 'set_pin', { p_branch: ids.candon, p_user_id: ids.server1.id, p_pin: '4321' })
+  })
+
+  it('10 wrong PINs on one device within 10 minutes lock the whole device; a manager can unlock it', async () => {
+    await t.clock(manila('2026-12-05 18:00'))
+    const people = [ids.cashier, ids.server1, ids.server2, ids.kitchen]
+    let last: any
+    for (let i = 0; i < 10; i++) {
+      last = await t.rpc(ids.phone1.auth, 'verify_pin', { p_device_id: ids.phone1.id, p_user_id: people[i % 4].id, p_pin: '0000', p_purpose: 'session' })
+    }
+    expect(last.error).toBe('DEVICE_LOCKED')
+    // even the right PIN of someone else is refused now
+    await expectCode(t.pin(ids.phone1, ids.manager), 'DEVICE_LOCKED')
+    // other devices are unaffected
+    await t.pin(ids.phone2, ids.server1)
+    const dev = (await t.rpc(ids.manager.auth, 'list_devices', { p_branch: ids.candon })).find((d: any) => d.id === ids.phone1.id)
+    expect(dev.pin_locked_until).toBeTruthy()
+    await t.rpc(ids.manager.auth, 'unlock_device', { p_device_id: ids.phone1.id })
+    await t.pin(ids.phone1, ids.manager)
+  })
+})

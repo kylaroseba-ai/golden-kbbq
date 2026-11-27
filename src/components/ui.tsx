@@ -185,12 +185,12 @@ function ManagerPinDialog({ reason, onDone }: { reason: string; onDone: (t: stri
             </select>
           </Field>
           <Field label="PIN">
-            <input className={inputCls} type="password" inputMode="numeric" autoFocus value={pin} maxLength={6}
+            <input className={inputCls} type="password" inputMode="numeric" autoFocus value={pin} maxLength={4}
               onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
           </Field>
           {err && <p className="text-red-300 mb-3">{err}</p>}
           <div className="flex gap-2">
-            <Button variant="gold" className="flex-1" disabled={pin.length < 4 || !mgr} onClick={async () => {
+            <Button variant="gold" className="flex-1" disabled={pin.length !== 4 || !mgr} onClick={async () => {
               try { onDone(await auth.managerOverride(mgr, pin)) } catch (e) { setErr((e as Error).message); setPin('') }
             }}>Approve</Button>
             <Button onClick={() => onDone(null)}>Cancel</Button>

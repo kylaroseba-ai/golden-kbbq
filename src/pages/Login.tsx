@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../lib/auth'
@@ -102,16 +102,41 @@ export function PinScreen() {
   const [msg, setMsg] = useState('')
   const cached = new Set(auth.cachedStaff.map((s) => s.user.id))
   const person = staff.data?.find((s) => s.id === userId)
+  const [busy, setBusy] = useState(false)
   const submit = async (p: string) => {
+    if (busy) return
+    setBusy(true)
     try {
       const r = await auth.pinSignIn(userId!, p)
       if (!r.ok) { setMsg(r.message ?? 'Wrong PIN'); setPin('') }
     } catch (e) {
       // offline: switch to someone who already verified on this device today
       if (cached.has(userId!)) auth.switchToCached(userId!)
-      else { setMsg((e as Error).message); setPin('') }
+      else { setMsg((e as Error).message.replace(/^[A-Z_]+: /, '')); setPin('') }
+    } finally { setBusy(false) }
+  }
+  // PINs are exactly 4 digits: the 4th digit submits. Keypad and physical keyboard share this (B8).
+  const press = (k: string) => {
+    if (!person || busy) return
+    if (k === 'Escape') { setUserId(null); setPin(''); return }
+    if (k === 'Backspace') { setPin((p) => p.slice(0, -1)); return }
+    if (k === 'Enter') { if (pin.length === 4) submit(pin); return }
+    if (/^[0-9]$/.test(k) && pin.length < 4) {
+      const next = pin + k
+      setPin(next); setMsg('')
+      if (next.length === 4) submit(next)
     }
   }
+  const pressRef = useRef(press)
+  pressRef.current = press
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (/^[0-9]$/.test(e.key) || ['Backspace', 'Enter', 'Escape'].includes(e.key)) { e.preventDefault(); pressRef.current(e.key) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   return (
     <Shell>
       <div className="rounded-3xl bg-charcoal-900/70 border border-charcoal-700 p-6">
@@ -138,14 +163,14 @@ export function PinScreen() {
             <h2 className="font-display text-xl font-bold">{person.full_name}</h2>
             <p className="text-silver text-sm mb-4">{t('enter_pin')}</p>
             <div className="flex justify-center gap-3 mb-4" aria-label="PIN">
-              {[0, 1, 2, 3, 4, 5].map((i) => <span key={i} className={`size-3.5 rounded-full transition ${i < pin.length ? 'bg-gold-400' : 'bg-charcoal-700'}`} />)}
+              {[0, 1, 2, 3].map((i) => <span key={i} className={`size-3.5 rounded-full transition ${i < pin.length ? 'bg-gold-400' : 'bg-charcoal-700'}`} />)}
             </div>
             {msg && <p className="text-bad text-sm mb-3">{msg}</p>}
             <div className="grid grid-cols-3 gap-2">
               {['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', '✓'].map((k) => (
-                <button key={k} disabled={k === '✓' && pin.length < 4}
+                <button key={k} disabled={(k === '✓' && pin.length < 4) || busy}
                   className={`h-16 rounded-2xl text-2xl font-semibold transition active:scale-95 disabled:opacity-40 ${k === '✓' ? 'bg-gold-400 text-charcoal-950' : 'bg-charcoal-800 border border-charcoal-700 hover:border-charcoal-600'}`}
-                  onClick={() => { if (k === '⌫') setPin(pin.slice(0, -1)); else if (k === '✓') submit(pin); else if (pin.length < 6) setPin(pin + k) /* PINs are 4–6 digits */ }}>{k}</button>
+                  onClick={() => press(k === '⌫' ? 'Backspace' : k === '✓' ? 'Enter' : k)}>{k}</button>
               ))}
             </div>
             <button className="mt-5 text-sm text-silver hover:text-gold-300" onClick={() => { setUserId(null); setPin('') }}>← Not you?</button>
