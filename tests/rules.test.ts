@@ -102,9 +102,12 @@ describe('kitchen and dispatch', () => {
     const kit = await t.rpc(ids.kitchenTab.auth, 'get_station_queue', { p_branch: ids.candon, p_station: 'kitchen' }, rico)
     expect(disp.tickets[0].lines.map((l: any) => l.label)).toEqual(['Samgyupsal'])
     expect(kit.tickets[0].lines.map((l: any) => l.label)).toEqual(['Steam Egg'])
-    // dispatch serves the meat: the next round unlocks even though the egg is still cooking
+    // dispatch serves the meat; the next round still waits for the egg (B4: every line must be served)
     await t.rpc(ids.kitchenTab.auth, 'mark_ticket_served', { p_token: rico, p_ticket_id: disp.tickets[0].id, p_line_ids: disp.tickets[0].lines.map((l: any) => l.id) })
     await t.clock(manila('2026-12-05 18:20'))
+    await expectCode(t.rpc(ids.phone1.auth, 'post_refill_round', { p_client_uuid: uuid(), p_token: ben, p_session_id: sid,
+      p_lines: [{ item_id: await item('Samgyupsal'), plates: 1 }] }), 'PREV_NOT_SERVED')
+    await t.rpc(ids.kitchenTab.auth, 'mark_ticket_served', { p_token: rico, p_ticket_id: kit.tickets[0].id, p_line_ids: kit.tickets[0].lines.map((l: any) => l.id) })
     const r = await t.rpc(ids.phone1.auth, 'post_refill_round', { p_client_uuid: uuid(), p_token: ben, p_session_id: sid,
       p_lines: [{ item_id: await item('Samgyupsal'), plates: 1 }] })
     expect(r.round_no).toBe(2)

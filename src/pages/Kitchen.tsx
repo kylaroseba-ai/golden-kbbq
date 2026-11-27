@@ -39,6 +39,7 @@ export function Kitchen() {
   const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, staleTime: 60_000 })
   const seen = useRef<Set<string> | null>(null)
   const [fresh, setFresh] = useState<Set<string>>(new Set())
+  const [picked, setPicked] = useState<Set<string>>(new Set())
   const amber = Number(boot.data?.settings?.kitchen_ticket_amber_min ?? 5)
   const red = Number(boot.data?.settings?.kitchen_ticket_red_min ?? 10)
   const tickets: any[] = q.data?.tickets ?? []
@@ -69,9 +70,15 @@ export function Kitchen() {
   }
 
   const open = (tk: any) => (tk.lines ?? []).filter((l: any) => !l.voided && !l.served_at).map((l: any) => l.id)
-  const serve = (ticketId: string, lineIds?: string[]) =>
-    mutate('mark_ticket_served', { p_token: auth.token, p_ticket_id: ticketId, p_line_ids: lineIds ?? null },
-      { queueable: true, label: 'Mark served' }).then(() => q.refetch()).catch((e) => toast(e.message, 'error'))
+  // Ticking a line only selects it; nothing is served until "Serve selected" or "Serve all" (B4).
+  const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const serve = (ticketId: string, lineIds: string[]) => {
+    if (!lineIds.length) return
+    mutate('mark_ticket_served', { p_token: auth.token, p_ticket_id: ticketId, p_line_ids: lineIds },
+      { queueable: true, label: 'Mark served' })
+      .then(() => { setPicked((p) => { const n = new Set(p); lineIds.forEach((id) => n.delete(id)); return n }); q.refetch() })
+      .catch((e) => toast(e.message, 'error'))
+  }
 
   return (
     <div>
@@ -100,16 +107,29 @@ export function Kitchen() {
                   <div className="text-xs text-silver">{time(tk.created_at)}</div></div>
               </div>
               <ul className="mb-3">
-                {(tk.lines ?? []).filter((l: any) => !l.voided).map((l: any) => (
-                  <li key={l.id} className="flex items-center gap-2 py-1.5 border-b border-charcoal-700">
-                    <button className={`size-10 rounded-lg border ${l.served_at ? 'bg-ok-bg border-ok/50 text-ok' : 'border-charcoal-600 bg-charcoal-800'}`}
-                      onClick={() => !l.served_at && serve(tk.id, [l.id])} aria-label="Serve line">{l.served_at ? '✓' : ''}</button>
-                    <span className={`text-lg flex-1 ${l.served_at ? 'line-through text-silver' : ''}`}><strong>{Number(l.qty)}×</strong> {l.label}</span>
-                    {l.stock_status && l.stock_status !== 'ok' && <StatusChip status={l.stock_status} />}
-                  </li>
-                ))}
+                {(tk.lines ?? []).filter((l: any) => !l.voided).map((l: any) => {
+                  const on = picked.has(l.id)
+                  return (
+                    <li key={l.id} className="py-1.5 border-b border-charcoal-700">
+                      <label className={`flex items-center gap-2 ${l.served_at ? '' : 'cursor-pointer'}`}>
+                        <input type="checkbox" className="sr-only" checked={!!l.served_at || on} disabled={!!l.served_at} onChange={() => toggle(l.id)} />
+                        <span aria-hidden className={`size-10 shrink-0 rounded-lg border grid place-items-center text-lg ${l.served_at ? 'bg-ok-bg border-ok/50 text-ok' : on ? 'bg-gold-400 border-gold-400 text-charcoal-950' : 'border-charcoal-600 bg-charcoal-800'}`}>{l.served_at || on ? '✓' : ''}</span>
+                        <span className={`text-lg flex-1 ${l.served_at ? 'line-through text-silver' : ''}`}><strong>{Number(l.qty)}×</strong> {l.label}{l.served_at ? <span className="text-xs text-ok ml-2 no-underline">served</span> : ''}</span>
+                        {l.stock_status && l.stock_status !== 'ok' && <StatusChip status={l.stock_status} />}
+                      </label>
+                    </li>
+                  )
+                })}
               </ul>
-              <Button variant="gold" big className="w-full" onClick={() => serve(tk.id, open(tk))}>✓ {t('served')}</Button>
+              {(() => {
+                const sel = open(tk).filter((id: string) => picked.has(id))
+                return (
+                  <div className="flex gap-2">
+                    <Button variant="gold" big className="flex-1" disabled={!sel.length} onClick={() => serve(tk.id, sel)}>✓ Serve selected{sel.length ? ` (${sel.length})` : ''}</Button>
+                    <Button big onClick={() => serve(tk.id, open(tk))}>Serve all</Button>
+                  </div>
+                )
+              })()}
             </div>
           )
         })}
