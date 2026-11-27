@@ -79,3 +79,27 @@ describe('B4 kitchen partial serve', () => {
     await refill()
   })
 })
+
+describe('B6 admin across branches', () => {
+  it('admin reaches every branch (and new ones); managers stay in their own branch', async () => {
+    const who = await t.rpc(ids.admin.auth, 'whoami')
+    expect(who.branches.map((b: any) => b.code).sort()).toEqual(['CANDON', 'TAFT'])
+    expect((await t.rpc(ids.admin.auth, 'get_dashboard', { p_branch: ids.taft })).business_date).toBeTruthy()
+    // same dashboard data as the owner
+    const a = await t.rpc(ids.admin.auth, 'get_dashboard', { p_branch: ids.candon })
+    const o = await t.rpc(ids.owner.auth, 'get_dashboard', { p_branch: ids.candon })
+    expect(a).toEqual(o)
+    // other roles stay limited
+    await expectCode(t.rpc(ids.manager.auth, 'get_dashboard', { p_branch: ids.taft }), 'FORBIDDEN')
+    await expectCode(t.rpc(ids.manager.auth, 'get_live_stock', { p_branch: ids.taft }), 'FORBIDDEN')
+    await expectCode(t.rpc(ids.taftManager.auth, 'get_live_stock', { p_branch: ids.candon }), 'FORBIDDEN')
+    // row-level security: the Candon manager's readable branches
+    await t.db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [ids.manager.auth])
+    const mine = await t.db.query<{ b: string }>('select app.my_branches() b')
+    expect(mine.rows.map((r) => r.b)).toEqual([ids.candon])
+    // a new branch reaches admins automatically
+    await t.db.query(`insert into branches(organization_id, code, name) select organization_id, 'NEW', 'New branch' from branches limit 1`)
+    const who2 = await t.rpc(ids.admin.auth, 'whoami')
+    expect(who2.branches.map((b: any) => b.code)).toContain('NEW')
+  })
+})
