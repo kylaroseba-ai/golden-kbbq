@@ -30,7 +30,14 @@ Deno.serve(async () => {
     .eq('status', 'queued').lte('send_after', new Date().toISOString()).order('send_after').limit(50)
   if (error) return new Response(error.message, { status: 500 })
   let sent = 0, failed = 0
+  // Until the SMS/email accounts exist, mark messages "not set up" instead of retrying forever (staff can Retry later).
+  const ready = { sms: !!Deno.env.get('SEMAPHORE_API_KEY'), email: !!(Deno.env.get('RESEND_API_KEY') && Deno.env.get('EMAIL_FROM')) }
   for (const m of queued ?? []) {
+    if (!ready[m.channel as 'sms' | 'email']) {
+      await sb.from('outbound_messages').update({ status: 'failed', error: `Not sent: ${m.channel === 'sms' ? 'SMS' : 'email'} is not set up yet` }).eq('id', m.id)
+      failed++
+      continue
+    }
     try {
       const provider_id = m.channel === 'sms' ? await sendSms(m.to_address, m.body) : await sendEmail(m.to_address, m.subject ?? '', m.body)
       await sb.from('outbound_messages').update({ status: 'sent', provider_id, sent_at: new Date().toISOString() }).eq('id', m.id)

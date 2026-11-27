@@ -66,7 +66,11 @@ export function ReservationsPage() {
               <div className="text-sm text-silver">{r.party_size} pax{r.table_label ? ` · T${r.table_label}` : ''} · {r.package_interest.replace(/_/g, ' ')} · {r.code}{r.notes ? ` · “${r.notes}”` : ''}</div>
               {Number(r.deposit_amount) > 0 && <div className="text-xs mt-1"><Pill tone={r.deposit_status === 'pending' ? 'warn' : r.deposit_status === 'forfeited' ? 'bad' : 'ok'}>
                 ₱{Number(r.deposit_amount).toLocaleString()} fee · GCash {r.deposit_ref ?? '—'} · {r.deposit_status === 'pending' ? 'not checked yet' : r.deposit_status}</Pill></div>}
-              {r.messages?.length > 0 && <div className="text-xs text-silver mt-0.5">{r.messages.map((m: any) => `${m.channel.toUpperCase()} ${m.event}: ${m.status}`).join(' · ')}</div>}
+              {r.messages?.length > 0 && <div className="text-xs text-silver mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">{r.messages.map((m: any) => (
+                <span key={m.id ?? m.event + m.channel} className={m.status === 'failed' ? 'text-bad' : ''} title={m.error ?? ''}>
+                  {m.channel.toUpperCase()} {m.event}: {m.status === 'failed' ? (m.error?.startsWith('Not sent') ? m.error : 'failed') : m.status}
+                  {m.status === 'failed' && m.id && <button className="ml-1.5 underline text-gold-300" onClick={() => act('retry_message', { p_message_id: m.id })}>Retry</button>}
+                </span>))}</div>}
             </div>
             <Pill tone={r.status}>{r.status === 'no_show' ? 'No-show' : r.status[0].toUpperCase() + r.status.slice(1)}</Pill>
             <div className="flex flex-wrap gap-2">
@@ -146,9 +150,12 @@ export function BookPage() {
       const r = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/public-booking`, { method: 'POST',
         headers: { 'content-type': 'application/json', apikey: import.meta.env.VITE_SUPABASE_ANON_KEY ?? '' },
         body: JSON.stringify({ branch_code: branchCode, booking, turnstile_token: (window as any).turnstileToken }) })
-        .then(async (x) => { const j = await x.json(); if (!x.ok) throw new Error(j.message); return j })
+        .then(async (x) => { const j = await x.json().catch(() => ({})); if (!x.ok) throw new Error(j.message ?? `Booking failed (error ${x.status}).`); return j })
       setDone(r)
-    } catch (e) { setErr((e as Error).message) }
+    } catch (e) {
+      // A network-level failure (offline, blocked, server unreachable) shows as a TypeError: say so plainly.
+      setErr(e instanceof TypeError ? 'We couldn’t reach the booking server. Check your internet connection and try again, or call the restaurant.' : (e as Error).message)
+    }
   }
 
   const ic = 'w-full min-h-12 rounded-xl border border-charcoal-700 bg-charcoal-800 px-3.5 text-[#ece6da] placeholder:text-silver/50 focus:outline-none focus:border-gold-500'

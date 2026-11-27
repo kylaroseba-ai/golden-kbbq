@@ -384,6 +384,10 @@ inspector_port = 8083
 # The Deno major version to use.
 deno_version = 2
 
+# Public booking form: customers have no login, so no JWT check. Turnstile + server-side rules protect it (B9).
+[functions.public-booking]
+verify_jwt = false
+
 # [edge_runtime.secrets]
 # secret_key = "env(SECRET_VALUE)"
 
