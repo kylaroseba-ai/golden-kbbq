@@ -30,3 +30,6 @@ dist-ssr
 .vercel
 supabase/.temp
 supabase/.branches
+
+# Generated from business spreadsheets (sales, stock): never committed
+supabase/setup/generated/

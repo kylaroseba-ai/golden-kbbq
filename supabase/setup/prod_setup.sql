@@ -13,7 +13,7 @@ begin
     return (select id from branches where code = p->>'code');
   end if;
   select id into v_org from organizations limit 1;
-  if v_org is null then insert into organizations(name) values ('Golden Baboy / Golden Korean BBQ') returning id into v_org; end if;
+  if v_org is null then insert into organizations(name) values ('Golden Korean BBQ') returning id into v_org; end if;
 
   insert into branches(organization_id, code, name, address, contact_phone, settings)
   values (v_org, p->>'code', p->>'name', p->>'address', p->>'phone', coalesce(p->'settings', '{}'))
@@ -124,7 +124,7 @@ create temporary table _cats as select $j$[
 ]$j$::jsonb j;
 
 select pg_temp.setup_branch(jsonb_build_object(
-  'code', 'TAFT', 'name', 'Golden Baboy — Taft', 'brand', 'Golden Baboy', 'address', 'D''Student''s Place, Taft Avenue, Malate, 1004 Metro Manila', 'phone', '0976 136 2941',
+  'code', 'TAFT', 'name', 'Golden Korean BBQ — Taft', 'brand', 'Golden Korean BBQ', 'address', 'D''Student''s Place, Taft Avenue, Malate, 1004 Metro Manila', 'phone', '0976 136 2941',
   'open', '11:00', 'close', '23:00',
   'settings', '{"closing_time":"23:00","unli_to":"23:00","last_unli_seating_time":"21:30","closed_weekdays":[0]}'::jsonb,
   'tables', '[{"seats":4,"count":16},{"seats":6,"count":4}]'::jsonb,

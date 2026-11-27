@@ -1,7 +1,7 @@
 # SPEC — Golden Korean BBQ Restaurant System (PWA)
 
 **Product:** Golden Korean BBQ Restaurant System — Inventory + in-house POS + Reservations (MVP)
-**Business:** Golden Korean BBQ (Candon City, Ilocos Sur) under the Golden Baboy / Golden Korean BBQ group
+**Business:** Golden Korean BBQ (Candon City, Ilocos Sur) (Taft branch rebranded from Golden Baboy to Golden Korean BBQ — Taft in Nov 2026)
 **Owner / CEO:** JD (Jose Wilfredo John Dizon)
 **Developer:** Kyla
 **Target go-live:** First week of December 2026 (Ilocos Sur branch opening) — ⚠️ at risk: see §14.4 for what is still missing before production
@@ -34,7 +34,7 @@ This document is the single source of truth for building the MVP. It is written 
 
 ## 1. Background and problem
 
-Golden Baboy Taft currently runs on Excel: one workbook per year for daily sales (one sheet per day, plus monthly expense sheets) and one for inventory (one sheet per day with opening / new delivery / closing / daily usage / waste per item). The POS (LoyVerse) is not connected to inventory.
+Taft (formerly Golden Baboy Taft) currently runs on Excel: one workbook per year for daily sales (one sheet per day, plus monthly expense sheets) and one for inventory (one sheet per day with opening / new delivery / closing / daily usage / waste per item). The POS (LoyVerse) is not connected to inventory.
 
 The new Golden Korean BBQ branch in Candon City opens in the first week of December. JD wants one centralized system, starting with the backbone: **inventory connected to sales**, plus **reservations that actually notify staff**.
 
