@@ -25,3 +25,20 @@ describe('B9 booking messages', () => {
     await expectCode(t.rpc(ids.counter.auth, 'retry_message', { p_token: carlo, p_message_id: msg.id }, carlo), 'BAD_INPUT')
   })
 })
+
+describe('B1 cashier shift', () => {
+  it('opens and closes on the cashier station; other devices and missing stations get a clear error', async () => {
+    const carlo = await t.pin(ids.counter, ids.cashier)
+    await expectCode(t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: carlo, p_terminal_id: uuid(), p_opening_float: 2000 }, carlo), 'NO_TERMINAL')
+    const s = await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: carlo, p_terminal_id: ids.terminal, p_opening_float: 2000 }, carlo)
+    const closed = await t.rpc(ids.counter.auth, 'close_cash_shift', { p_token: carlo, p_shift_id: s.id, p_counted_cash: 2000 }, carlo)
+    expect(closed.shift_id).toBe(s.id)
+    const report = await t.rpc(ids.counter.auth, 'get_shift_report', { p_shift_id: s.id }, carlo)
+    expect(Number(report.cash_drawer.difference)).toBe(0)
+    // a server phone is not the cashier station
+    const mara = await t.pin(ids.phone1, ids.manager)
+    await expectCode(t.rpc(ids.phone1.auth, 'open_cash_shift', { p_token: mara, p_terminal_id: ids.terminal, p_opening_float: 2000 }, mara), 'WRONG_DEVICE')
+    // a manager on a personal login may open it
+    await t.rpc(ids.manager.auth, 'open_cash_shift', { p_terminal_id: ids.terminal, p_opening_float: 1000 })
+  })
+})

@@ -284,8 +284,11 @@ export function ShiftPage() {
   const auth = useAuth()
   const toast = useToast()
   const terminal = useTerminal()
-  const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true })
-  const terminalId = terminal?.id ?? boot.data?.terminals?.[0]?.id
+  // Always re-read on open so a cashier station registered a moment ago shows up (B1).
+  const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, refetchOnMount: 'always' })
+  // On a shared device, shifts run only on that device's own cashier station. A manager on a personal login may use the branch's station.
+  const onDevice = auth.who.mode === 'device'
+  const terminalId: string | undefined = onDevice ? terminal?.id : boot.data?.terminals?.[0]?.id
   const shift = useRpc<any>('get_open_shift', { p_terminal_id: terminalId }, { enabled: !!terminalId })
   const [float, setFloat] = useState('2000')
   const [counted, setCounted] = useState('')
@@ -296,14 +299,21 @@ export function ShiftPage() {
   return (
     <div>
       <PageHeader title="Cashier shift & day close" />
-      {!terminalId && <p className="text-silver">No POS terminal set up for this branch.</p>}
+      {boot.data && !terminalId && (
+        <div className="rounded-2xl border border-warn/50 bg-warn-bg/40 p-4 mb-4 text-sm">
+          <div className="font-semibold mb-1">{onDevice ? 'This device is not a cashier station' : 'No cashier station yet for this branch'}</div>
+          <p className="text-silver">Cash shifts and X/Z readings run on the cashier station (the tablet at the counter).
+            To set one up, a manager or admin signs in on that tablet with their email and goes to <strong>Setup → Devices → Register this device</strong>, type <strong>Cashier</strong>.
+            {onDevice ? ' Then open shifts from that tablet.' : ''}</p>
+        </div>
+      )}
       <div className="grid lg:grid-cols-2 gap-4">
         <Card>
           <h3 className="font-bold mb-3">Shift {terminal ? `· terminal ${terminal.terminal_code}` : ''}</h3>
           {!shift.data ? (
             <>
               <Field label="Opening cash float"><input className={inputCls} inputMode="decimal" value={float} onChange={(e) => setFloat(e.target.value)} /></Field>
-              <Button variant="gold" onClick={() => mutate('open_cash_shift', { p_token: auth.token, p_terminal_id: terminalId, p_opening_float: Number(float) })
+              <Button variant="gold" disabled={!terminalId} onClick={() => terminalId && mutate('open_cash_shift', { p_token: auth.token, p_terminal_id: terminalId, p_opening_float: Number(float) })
                 .then(() => shift.refetch()).catch((e) => toast(e.message, 'error'))}>Open shift</Button>
             </>
           ) : (
