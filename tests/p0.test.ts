@@ -118,3 +118,19 @@ describe('B5 waste log list', () => {
     expect(s[0].value).toBeNull()
   })
 })
+
+describe('B3 add to reorder', () => {
+  it('adds an item to the draft list once, with a suggested quantity', async () => {
+    const it = await t.one<{ id: string; par_level: string }>(`select id, par_level from items where branch_id = $1 and stage = 'raw' and par_level > 0 limit 1`, [ids.candon])
+    const a = await t.rpc(ids.owner.auth, 'add_to_reorder', { p_branch: ids.candon, p_item_id: it.id })
+    expect(a.status).toBe('added')
+    expect(Number(a.suggested_qty)).toBeGreaterThan(0)
+    const b = await t.rpc(ids.manager.auth, 'add_to_reorder', { p_branch: ids.candon, p_item_id: it.id })
+    expect(b.status).toBe('already')
+    expect(b.list_id).toBe(a.list_id)
+    const list = await t.rpc(ids.manager.auth, 'get_reorder_list', { p_list_id: a.list_id })
+    expect(list.lines.filter((l: any) => l.item_id === it.id).length).toBe(1)
+    const ben = await t.pin(ids.phone1, ids.server1)
+    await expectCode(t.rpc(ids.phone1.auth, 'add_to_reorder', { p_token: ben, p_branch: ids.candon, p_item_id: it.id }, ben), 'FORBIDDEN')
+  })
+})

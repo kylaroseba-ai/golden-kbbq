@@ -12,6 +12,7 @@ import { Avatar, Button, Card, CardTitle, Empty, ErrorBox, Field, LevelBar, Moda
 export function Dashboard() {
   const auth = useAuth()
   const nav = useNavigate()
+  const toast = useToast()
   const d = useRpc<any>('get_dashboard', { p_branch: auth.branchId }, { refetchInterval: 30_000 })
   const stock = useRpc<any[]>('get_live_stock', { p_branch: auth.branchId }, { refetchInterval: 30_000 })
   const expiry = useRpc<any[]>('get_near_expiry', { p_branch: auth.branchId })
@@ -30,12 +31,16 @@ export function Dashboard() {
   const lc = live.data?.counts
 
   // Needs your attention
-  type Item = { tone: 'bad' | 'warn' | 'info'; title: string; body: string; action: string; to: string }
+  type Item = { tone: 'bad' | 'warn' | 'info'; title: string; body: string; action: string; to: string; itemId?: string }
+  // B3: "Reorder" adds the item to the draft reorder list instead of only opening the Reorder page.
+  const addToReorder = (itemId: string) => mutate('add_to_reorder', { p_token: auth.token, p_branch: auth.branchId, p_item_id: itemId })
+    .then((r) => { toast(r.result.status === 'already' ? `${r.result.name} is already on the reorder list` : `Added to reorder list: ${r.result.name}`, 'ok'); reorders.refetch() })
+    .catch((e) => toast(e.message, 'error'))
   const items: Item[] = []
   for (const s of (stock.data ?? []).filter((s) => s.status === 'out' && s.stage !== 'supply').slice(0, 2))
     items.push({ tone: 'bad', title: `${s.name} is out`, body: 'No stock left. Prep more or reorder now.', action: 'View stock', to: '/stock' })
   for (const s of (stock.data ?? []).filter((s) => s.status === 'low' && s.stage !== 'supply').slice(0, 3))
-    items.push({ tone: 'bad', title: `${s.name} running low`, body: `${qty(s.qty, s)} left · alert level is ${qty(s.reorder_level, s)}.`, action: s.stage === 'prepared' ? 'Prep' : 'Reorder', to: s.stage === 'prepared' ? '/prep' : '/reorder' })
+    items.push({ tone: 'bad', title: `${s.name} running low`, body: `${qty(s.qty, s)} left · alert level is ${qty(s.reorder_level, s)}.`, action: s.stage === 'prepared' ? 'Prep' : 'Reorder', to: s.stage === 'prepared' ? '/prep' : '/reorder', itemId: s.stage === 'prepared' ? undefined : s.item_id })
   for (const b of (expiry.data ?? []).slice(0, 2))
     items.push({ tone: 'warn', title: `${b.expired ? 'Expired' : 'Near expiry'}: ${b.name}`, body: `${qty(b.qty_remaining, b)} · ${b.expired ? 'expired' : 'expires'} ${b.expiry_date}. Use first (FIFO).`, action: 'View batch', to: '/stock' })
   for (const c of (counts.data ?? []).filter((c) => c.status === 'submitted').slice(0, 1))
@@ -78,7 +83,7 @@ export function Dashboard() {
             <div key={i} className="flex items-start gap-3 rounded-xl border border-charcoal-700 bg-charcoal-950/40 p-3.5">
               <span className={`mt-1.5 size-2.5 rounded-full shrink-0 ${it.tone === 'bad' ? 'bg-bad' : it.tone === 'warn' ? 'bg-warn' : 'bg-info'}`} />
               <div className="flex-1 min-w-0"><div className="font-semibold text-sm">{it.title}</div><div className="text-xs text-silver mt-0.5">{it.body}</div></div>
-              <Button variant={it.action === 'Approve' ? 'gold' : 'dark'} className="!min-h-9 shrink-0" onClick={() => nav(it.to)}>{it.action}</Button>
+              <Button variant={it.action === 'Approve' ? 'gold' : 'dark'} className="!min-h-9 shrink-0" onClick={() => it.itemId ? addToReorder(it.itemId) : nav(it.to)}>{it.action}</Button>
             </div>))}</div>
         </Card>
       </div>
