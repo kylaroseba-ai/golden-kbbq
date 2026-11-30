@@ -8,7 +8,7 @@ import { Floor } from './pages/Floor'
 import { SessionPage } from './pages/Session'
 import { InvoicePage, ShiftPage } from './pages/Billing'
 import { Kitchen } from './pages/Kitchen'
-import { CountDetail, CountSheet, CountsPage, DeliveryPage, PrepPage, ReorderPage, StockPage, SuppliersPage, WastePage } from './pages/Inventory'
+import { CountDetail, CountSheet, CountsPage, DeliveryPage, PrepPage, ReorderPage, StockLogPage, StockPage, SuppliersPage, WastePage } from './pages/Inventory'
 import { BookPage, ReservationsPage } from './pages/Reservations'
 import { AdminPage, AlertsPage, Dashboard, NotFound, Reports, SyncPage } from './pages/Manage'
 import { ShiftsPage, TimeClock } from './pages/Team'
@@ -39,6 +39,7 @@ export default function App() {
             <Route path="kitchen" element={<Gate roles={['kitchen', 'manager']}><Kitchen /></Gate>} />
             <Route path="reservations" element={<Gate roles={['cashier', 'manager']}><ReservationsPage /></Gate>} />
             <Route path="stock" element={<Gate roles={['kitchen', 'manager']}><StockPage /></Gate>} />
+            <Route path="stock-log" element={<Gate roles={['kitchen', 'manager']}><StockLogPage /></Gate>} />
             <Route path="deliveries" element={<Gate roles={['kitchen', 'manager']}><DeliveryPage /></Gate>} />
             <Route path="prep" element={<Gate roles={['kitchen', 'manager']}><PrepPage /></Gate>} />
             <Route path="waste" element={<Gate roles={['kitchen', 'manager']}><WastePage /></Gate>} />

@@ -68,7 +68,7 @@ export function Pill({ tone, children }: { tone: string; children: ReactNode }) 
 }
 export function StatusChip({ status }: { status: string }) {
   const { t } = useTranslation()
-  const label: Record<string, string> = { ok: 'OK', low: 'Low', out: 'Out', expiring: 'Expiring', expired: 'Expired', near: 'Near reorder' }
+  const label: Record<string, string> = { ok: 'OK', low: 'Low', out: 'Out', expiring: 'Expiring soon', expired: 'Expired', near: 'Getting low' }
   const icon: Record<string, string> = { ok: '✓', low: '▼', out: '✕', expiring: '⏱', expired: '⚠', near: '◔' }
   return <Pill tone={status}>{icon[status]} {t(`chip_${status}`, { defaultValue: label[status] ?? status })}</Pill>
 }

@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { isManager, useAuth } from '../lib/auth'
 import { deviceNow, useRpc, useWakeLock } from '../lib/hooks'
 import { cacheGet, cacheSet, mutate, uuid } from '../lib/outbox'
-import { dateTime, peso, qty } from '../lib/format'
+import { amount, dateTime, manilaDate, peso, qty } from '../lib/format'
 import { Button, Card, CardTitle, Empty, ErrorBox, Field, LevelBar, Modal, PageHeader, StatusChip, inputCls, useToast } from '../components/ui'
 import { displayStatus } from './Manage'
 
@@ -12,18 +12,28 @@ const useBoot = () => {
   return useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, staleTime: 60_000 })
 }
 
-// ───── 5.4 Live stock + 5.6 expiry / FIFO ─────
+// ───── 5.4 Live stock + 5.6 expiry / FIFO (F6 grams first, F7 summary cards, F9 per-item log) ─────
+const Amount = ({ base, item, className = '' }: { base: number | string; item: any; className?: string }) => {
+  const a = amount(base, item)
+  return <span className={className}>{a.main}{a.sub ? <span className="block text-xs text-silver font-normal">{a.sub}</span> : null}</span>
+}
+
 export function StockPage() {
   const auth = useAuth()
   const toast = useToast()
+  const nav = useNavigate()
   const boot = useBoot()
   const stock = useRpc<any[]>('get_live_stock', { p_branch: auth.branchId }, { cache: true, refetchInterval: 15_000 })
   const expiry = useRpc<any[]>('get_near_expiry', { p_branch: auth.branchId }, { cache: true })
   const [cat, setCat] = useState('')
   const [search, setSearch] = useState('')
-  const [fifo, setFifo] = useState<any>(null)
-  const refillOnly = auth.role === 'server'
-  const rows = (stock.data ?? []).filter((r) => (!cat || r.category_id === cat) && r.name.toLowerCase().includes(search.toLowerCase()) && (!refillOnly || r.is_refillable))
+  const [filter, setFilter] = useState<'' | 'low' | 'out' | 'near' | 'expiring'>('')
+  const [detail, setDetail] = useState<any>(null)
+  const all = (stock.data ?? []).map((r) => ({ ...r, st: displayStatus(r), exp: r.expired || r.near_expiry }))
+  const count = (f: string) => all.filter((r) => f === 'expiring' ? r.exp : r.st === f).length
+  const rows = all.filter((r) => (!cat || r.category_id === cat) && r.name.toLowerCase().includes(search.toLowerCase())
+    && (!filter || (filter === 'expiring' ? r.exp : r.st === filter)))
+  const cards: [typeof filter, string, string][] = [['low', 'Low stock', 'bad'], ['out', 'Out of stock', 'bad'], ['near', 'Getting low', 'warn'], ['expiring', 'Expiring soon', 'warn']]
   return (
     <div>
       <PageHeader eyebrow="Inventory" title="Live stock">
@@ -32,15 +42,27 @@ export function StockPage() {
           <option value="">All categories</option>
           {(boot.data?.categories ?? []).map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
+        <Link to="/stock-log" className="min-h-12 inline-flex items-center px-4 rounded-xl bg-charcoal-800 border border-charcoal-700 text-sm">Stock log</Link>
+        {(auth.role === 'owner' || auth.role === 'admin' || auth.roles.includes('admin')) &&
+          <Button variant="gold" onClick={() => nav('/admin?tab=items&new=1')}>+ New item</Button>}
       </PageHeader>
-      {(expiry.data ?? []).length > 0 && (
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        {cards.map(([f, label, tone]) => (
+          <button key={f} onClick={() => setFilter(filter === f ? '' : f)}
+            className={`rounded-2xl border p-4 text-left transition ${filter === f ? 'border-gold-400 bg-gold-400/10' : 'border-charcoal-700 bg-charcoal-900 hover:border-charcoal-600'}`}>
+            <div className="label mb-1">{label}</div>
+            <div className={`font-display text-3xl font-bold ${count(f) ? (tone === 'bad' ? 'text-bad' : 'text-warn') : ''}`}>{count(f)}</div>
+            <div className="text-xs text-silver">{filter === f ? 'Showing these · tap to show all' : 'Tap to show'}</div>
+          </button>))}
+      </div>
+      {filter === 'expiring' && (expiry.data ?? []).length > 0 && (
         <Card className="mb-4">
-          <CardTitle right={<span className="text-xs text-silver">Tracked by batch</span>}>Near expiry · use first (FIFO)</CardTitle>
+          <CardTitle right={<span className="text-xs text-silver">Tracked by batch · use oldest first</span>}>Expiring soon</CardTitle>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {expiry.data!.map((b) => (
               <div key={b.batch_id} className="flex items-center justify-between gap-2 rounded-xl bg-charcoal-800 border border-charcoal-700 px-3.5 py-2.5">
                 <div><div className="font-semibold">{b.name}</div>
-                  <div className="text-xs text-silver">{qty(b.qty_remaining, b)} · {b.expired ? 'expired' : b.days_left === 0 ? 'expires today' : `${b.days_left} day(s) left`} ({b.expiry_date})</div></div>
+                  <div className="text-xs text-silver">{amount(b.qty_remaining, b).main} · {b.expired ? 'expired' : b.days_left === 0 ? 'expires today' : `${b.days_left} day(s) left`} ({b.expiry_date})</div></div>
                 {b.expired ? <Button variant="danger" onClick={() => mutate('waste_expired_batch', { p_client_uuid: uuid(), p_token: auth.token, p_batch_id: b.batch_id })
                   .then(() => { toast('Logged as expired waste', 'ok'); expiry.refetch() }).catch((e) => toast(e.message, 'error'))}>Log waste</Button>
                   : <StatusChip status="expiring" />}
@@ -58,38 +80,111 @@ export function StockPage() {
               <th className="label font-semibold py-3 px-3 text-right">On hand</th><th className="label font-semibold py-3 px-3">Status</th>
               <th className="label font-semibold py-3 px-3 hidden md:table-cell">Alert / Par</th><th className="label font-semibold py-3 pr-5 hidden lg:table-cell">Last movement</th></tr></thead>
             <tbody>
-              {rows.map((r) => { const st = displayStatus(r); return (
-                <tr key={r.item_id} className="border-t border-charcoal-800 hover:bg-charcoal-800/60 cursor-pointer" onClick={() => setFifo(r)}>
+              {rows.length === 0 && <tr><td colSpan={6} className="px-5 py-6 text-silver">No items match.</td></tr>}
+              {rows.map((r) => (
+                <tr key={r.item_id} className="border-t border-charcoal-800 hover:bg-charcoal-800/60 cursor-pointer" onClick={() => setDetail(r)}>
                   <td className="px-5 py-3 font-medium">{r.name}{r.grams_per_plate ? <span className="block text-xs text-silver font-normal">≈{Math.max(0, Math.floor(Number(r.qty) / Number(r.grams_per_plate)))} plates</span> : ''}</td>
-                  <td className="py-3 pr-4 hidden sm:table-cell"><LevelBar value={Number(r.qty)} max={Number(r.par_level)} status={st} /></td>
-                  <td className={`py-3 px-3 text-right whitespace-nowrap font-semibold ${Number(r.qty) < 0 ? 'text-bad' : ''}`}>{qty(r.qty, r)}</td>
-                  <td className="py-3 px-3"><div className="flex flex-wrap gap-1"><StatusChip status={st} />{r.expired ? <StatusChip status="expired" /> : r.near_expiry ? <StatusChip status="expiring" /> : null}</div></td>
-                  <td className="py-3 px-3 hidden md:table-cell text-silver whitespace-nowrap">{qty(r.reorder_level, r)} / {qty(r.par_level, r)}</td>
+                  <td className="py-3 pr-4 hidden sm:table-cell"><LevelBar value={Number(r.qty)} max={Number(r.par_level)} status={r.st} /></td>
+                  <td className={`py-3 px-3 text-right whitespace-nowrap font-semibold ${Number(r.qty) < 0 ? 'text-bad' : ''}`}><Amount base={r.qty} item={r} /></td>
+                  <td className="py-3 px-3"><div className="flex flex-wrap gap-1"><StatusChip status={r.st} />{r.expired ? <StatusChip status="expired" /> : r.near_expiry ? <StatusChip status="expiring" /> : null}</div></td>
+                  <td className="py-3 px-3 hidden md:table-cell text-silver whitespace-nowrap">{Number(r.reorder_level) > 0 ? amount(r.reorder_level, r).main : 'No alert'} / {Number(r.par_level) > 0 ? amount(r.par_level, r).main : '—'}</td>
                   <td className="py-3 pr-5 hidden lg:table-cell text-silver whitespace-nowrap">{dateTime(r.last_movement_at)}</td>
-                </tr>) })}
+                </tr>))}
             </tbody>
           </table>
         </div>
       </Card>
-      {fifo && <FifoDialog item={fifo} onClose={() => setFifo(null)} />}
+      <p className="text-xs text-silver mt-3">Getting low = within 25% above the alert level. Stock is kept in grams; kilograms are shown under each amount.</p>
+      {detail && <ItemDialog item={detail} onClose={() => setDetail(null)} />}
     </div>
   )
 }
 
-function FifoDialog({ item, onClose }: { item: any; onClose: () => void }) {
+function ItemDialog({ item, onClose }: { item: any; onClose: () => void }) {
   const auth = useAuth()
-  const b = useRpc<any[]>('get_batches', { p_branch: auth.branchId, p_item_id: item.item_id })
+  const [tab, setTab] = useState<'log' | 'batches'>('log')
+  const b = useRpc<any[]>('get_batches', { p_branch: auth.branchId, p_item_id: item.item_id }, { enabled: tab === 'batches' })
+  const to = manilaDate(), from = manilaDate(new Date(Date.now() - 13 * 86400_000))
+  const log = useRpc<any[]>('list_stock_movements', { p_branch: auth.branchId, p_from: from, p_to: to, p_item_id: item.item_id, p_type: null, p_limit: 200 }, { enabled: tab === 'log' })
   return (
-    <Modal open onClose={onClose} title={`${item.name} — batches (oldest first)`}>
-      <p className="text-silver text-sm mb-3">Average cost {peso(Number(item.avg_unit_cost) * Number(item.count_unit_factor))}/{item.count_unit}</p>
-      {(b.data ?? []).length === 0 && <Empty>No batches with stock.</Empty>}
-      {(b.data ?? []).map((x) => (
-        <div key={x.id} className="flex justify-between border-b border-charcoal-700 py-2 text-sm">
-          <span>{dateTime(x.received_at)} · {x.source_type}</span>
-          <span>{qty(x.qty_remaining, item)} left{x.expiry_date ? ` · exp ${x.expiry_date}` : ''}</span>
-        </div>
-      ))}
+    <Modal open onClose={onClose} title={item.name}>
+      <div className="flex items-baseline justify-between mb-3">
+        <div className="font-display text-2xl font-bold"><Amount base={item.qty} item={item} /></div>
+        {item.avg_unit_cost != null && <span className="text-silver text-sm">Avg cost {peso(Number(item.avg_unit_cost) * Number(item.count_unit_factor))}/{item.count_unit}</span>}
+      </div>
+      <div className="flex gap-2 mb-3">
+        {([['log', 'Stock log · 14 days'], ['batches', 'Batches (oldest first)']] as const).map(([k, l]) => (
+          <button key={k} onClick={() => setTab(k)} className={`min-h-10 px-3 rounded-lg text-sm ${tab === k ? 'bg-gold-400 text-charcoal-950 font-semibold' : 'bg-charcoal-800'}`}>{l}</button>))}
+      </div>
+      {tab === 'batches' ? (
+        <>
+          {(b.data ?? []).length === 0 && <Empty>No batches with stock.</Empty>}
+          {(b.data ?? []).map((x) => (
+            <div key={x.id} className="flex justify-between border-b border-charcoal-700 py-2 text-sm">
+              <span>{dateTime(x.received_at)} · {x.source_type}</span>
+              <span>{amount(x.qty_remaining, item).main} left{x.expiry_date ? ` · exp ${x.expiry_date}` : ''}</span>
+            </div>
+          ))}
+        </>
+      ) : <MovementRows rows={log.data ?? []} loading={log.isLoading} showItem={false} />}
+      <Link to={`/stock-log?item=${item.item_id}`} className="block text-sm text-gold-300 underline mt-3">Open the full stock log</Link>
     </Modal>
+  )
+}
+
+function MovementRows({ rows, loading, showItem }: { rows: any[]; loading?: boolean; showItem: boolean }) {
+  if (loading) return <p className="text-sm text-silver">Loading…</p>
+  if (!rows.length) return <Empty>No stock changes in this period.</Empty>
+  return (
+    <div className="overflow-x-auto"><table className="w-full text-sm">
+      <thead><tr className="text-left text-silver border-b border-charcoal-700">
+        <th className="py-2 pr-3">When</th>{showItem && <th className="py-2 pr-3">Item</th>}<th className="py-2 pr-3 text-right">Change</th>
+        <th className="py-2 pr-3">Type</th><th className="py-2 pr-3">Reference</th><th className="py-2 pr-3">By</th>{rows.some((r) => r.value != null) && <th className="py-2 text-right">Value</th>}</tr></thead>
+      <tbody>{rows.map((r) => { const a = amount(Math.abs(Number(r.qty_delta)), r), plus = Number(r.qty_delta) > 0; return (
+        <tr key={r.id} className="border-b border-charcoal-800 align-top">
+          <td className="py-2 pr-3 whitespace-nowrap text-silver">{dateTime(r.occurred_at)}</td>
+          {showItem && <td className="py-2 pr-3">{r.name}</td>}
+          <td className={`py-2 pr-3 text-right whitespace-nowrap font-semibold ${plus ? 'text-ok' : 'text-bad'}`}>{plus ? '+' : '−'}{a.main}{a.sub ? <span className="block text-xs text-silver font-normal">{a.sub}</span> : null}</td>
+          <td className="py-2 pr-3 whitespace-nowrap">{r.type_label}</td>
+          <td className="py-2 pr-3">{r.reference ?? '—'}</td>
+          <td className="py-2 pr-3 whitespace-nowrap text-silver">{r.by ?? '—'}</td>
+          {rows.some((x) => x.value != null) && <td className="py-2 text-right whitespace-nowrap">{r.value != null ? peso(r.value) : ''}</td>}
+        </tr>) })}</tbody>
+    </table></div>
+  )
+}
+
+// F9: every stock change, with filters (kitchen, managers, owner, admin).
+export function StockLogPage() {
+  const auth = useAuth()
+  const boot = useBoot()
+  const params = new URLSearchParams(location.search)
+  const [item, setItem] = useState(params.get('item') ?? '')
+  const [type, setType] = useState('')
+  const [from, setFrom] = useState(manilaDate(new Date(Date.now() - 6 * 86400_000)))
+  const [to, setTo] = useState(manilaDate())
+  const log = useRpc<any[]>('list_stock_movements', { p_branch: auth.branchId, p_from: from, p_to: to, p_item_id: item || null, p_type: type || null, p_limit: 1000 })
+  const TYPES = [['first_serving', 'First serving'], ['refill', 'Refill'], ['sale', 'Sale'], ['delivery_in', 'Delivery'], ['production_in', 'Prep (made)'],
+    ['production_out', 'Prep (used)'], ['waste', 'Waste'], ['count_adjustment', 'Count adjustment'], ['manual_adjustment', 'Manual adjustment'],
+    ['void_reversal', 'Void (returned)'], ['opening_balance', 'Opening stock']]
+  return (
+    <div>
+      <PageHeader eyebrow="Inventory" title="Stock log">
+        <Link to="/stock" className="min-h-12 inline-flex items-center px-4 rounded-xl bg-charcoal-800 border border-charcoal-700 text-sm">← Live stock</Link>
+      </PageHeader>
+      <Card className="mb-4">
+        <div className="grid sm:grid-cols-4 gap-3">
+          <Field label="Item"><select className={inputCls} value={item} onChange={(e) => setItem(e.target.value)}>
+            <option value="">All items</option>{(boot.data?.items ?? []).filter((i: any) => i.is_active).map((i: any) => <option key={i.id} value={i.id}>{i.name}</option>)}</select></Field>
+          <Field label="Type"><select className={inputCls} value={type} onChange={(e) => setType(e.target.value)}>
+            <option value="">All types</option>{TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+          <Field label="From"><input type="date" className={inputCls} value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+          <Field label="To"><input type="date" className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+        </div>
+      </Card>
+      <ErrorBox error={log.error} />
+      <Card><MovementRows rows={log.data ?? []} loading={log.isLoading} showItem /></Card>
+    </div>
   )
 }
 

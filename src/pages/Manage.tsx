@@ -222,7 +222,8 @@ export function SyncPage() {
 // ───── Admin: items, menu, tables, staff PINs, devices, settings ─────
 export function AdminPage() {
   const auth = useAuth()
-  const [tab, setTab] = useState<'people' | 'devices' | 'items' | 'menu' | 'tables' | 'settings'>('people')
+  // ?tab=items&new=1 comes from Live stock's "+ New item" (F7)
+  const [tab, setTab] = useState<'people' | 'devices' | 'items' | 'menu' | 'tables' | 'settings'>((new URLSearchParams(location.search).get('tab') as any) ?? 'people')
   return (
     <div>
       <PageHeader eyebrow="Back office" title="Setup" />
@@ -246,7 +247,7 @@ function ItemsAdmin() {
   const auth = useAuth()
   const toast = useToast()
   const boot = useBootAdmin()
-  const [edit, setEdit] = useState<any>(null)
+  const [edit, setEdit] = useState<any>(new URLSearchParams(location.search).get('new') ? { stage: 'raw', base_unit: 'g', count_unit: 'kg', count_unit_factor: 1000, is_active: true } : null)
   const cats = new Map((boot.data?.categories ?? []).map((c: any) => [c.id, c.name]))
   return (
     <>

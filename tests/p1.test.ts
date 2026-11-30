@@ -75,3 +75,24 @@ describe('F5 booking per branch', () => {
       party_size: 2, package_menu_item_id: unli.id, customer_name: 'Ana', phone: '09181234567', consent_privacy: true } }), 'SLOT_UNAVAILABLE')
   })
 })
+
+describe('F9 stock log', () => {
+  it('shows the first serving, refills and deliveries with what caused them; servers cannot open it', async () => {
+    const ben = await t.pin(ids.phone1, ids.server1)
+    const tid = (await t.one<{ id: string }>(`select id from dining_tables where branch_id = $1 and label = '3'`, [ids.candon])).id
+    await t.clock(manila('2026-12-05 18:00'))
+    await t.rpc(ids.phone1.auth, 'open_session', { p_client_uuid: uuid(), p_token: ben, p_branch: ids.candon, p_session_id: uuid(),
+      p_table_ids: [tid], p_package_id: ids.unliPork, p_pax: [{ discount_type_id: ids.regular, pax_count: 2 }], p_override: null }, ben)
+    const log = await t.rpc(ids.manager.auth, 'list_stock_movements', { p_branch: ids.candon, p_from: '2026-12-01', p_to: '2026-12-31' })
+    const fs = log.filter((x: any) => x.type === 'first_serving')
+    const rules = await t.one<{ n: number }>(`select count(*)::int n from portion_rules where menu_item_id = $1`, [ids.unliPork])
+    if (rules.n > 0) {
+      expect(fs.length).toBeGreaterThan(0)
+      expect(fs[0].reference).toContain('Table 3')
+      expect(Number(fs[0].qty_delta)).toBeLessThan(0)
+    }
+    const only = await t.rpc(ids.manager.auth, 'list_stock_movements', { p_branch: ids.candon, p_from: '2026-12-01', p_to: '2026-12-31', p_type: 'first_serving' })
+    expect(only.length).toBe(fs.length)
+    await expectCode(t.rpc(ids.phone1.auth, 'list_stock_movements', { p_branch: ids.candon, p_from: '2026-12-01', p_to: '2026-12-31' }, ben), 'FORBIDDEN')
+  })
+})

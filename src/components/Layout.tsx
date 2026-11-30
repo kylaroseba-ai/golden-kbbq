@@ -17,6 +17,7 @@ const NAV: NavItem[] = [
   { to: '/reservations', key: 'reservations', label: 'Reservations', icon: '☷', roles: ['cashier', 'manager', 'owner'], badge: 'reservations', group: 'Service' },
   { to: '/shift', key: 'shift', label: 'Cashier shift', icon: '₱', roles: ['cashier', 'manager'], group: 'Service' },
   { to: '/stock', key: 'stock', label: 'Live stock', icon: '▤', roles: ['kitchen', 'manager', 'owner'], badge: 'stock', group: 'Inventory' },
+  { to: '/stock-log', key: 'stock_log', label: 'Stock log', icon: '≡', roles: ['kitchen', 'manager', 'owner'], group: 'Inventory' },
   { to: '/deliveries', key: 'deliveries', label: 'Deliveries', icon: '⇣', roles: ['kitchen', 'manager'], group: 'Inventory' },
   { to: '/prep', key: 'prep', label: 'Prep', icon: '✂', roles: ['kitchen', 'manager'], group: 'Inventory' },
   { to: '/waste', key: 'waste', label: 'Waste log', icon: '⌫', roles: ['kitchen', 'manager', 'owner'], group: 'Inventory' },
