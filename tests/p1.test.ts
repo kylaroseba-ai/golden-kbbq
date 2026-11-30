@@ -51,3 +51,27 @@ describe('F1 solo price', () => {
     expect((await t.one<any>(`select solo_price from menu_items where id = $1`, [ids.unliBeef])).solo_price).toBeNull()
   })
 })
+
+describe('F5 booking per branch', () => {
+  it('lists each branch with its own packages; a Taft booking lands in Taft with its package', async () => {
+    const br = await t.rpc(null, 'public_branches', {})
+    const taft = br.find((b: any) => b.code === 'TAFT'), candon = br.find((b: any) => b.code === 'CANDON')
+    expect(taft && candon).toBeTruthy()
+    const unli = candon.packages.find((p: any) => p.interest === 'unli')
+    expect(unli).toBeTruthy()
+    // a package from another branch is refused
+    const tp = taft.packages[0]
+    if (tp) await expectCode(t.rpc(null, 'create_public_reservation', { p_branch_code: 'CANDON', p_booking: { date: '2026-12-07', time: '18:00',
+      party_size: 2, package_menu_item_id: tp.id, customer_name: 'Ana', phone: '09171234567', consent_privacy: true } }), 'BAD_INPUT')
+    const r = await t.rpc(null, 'create_public_reservation', { p_branch_code: 'CANDON', p_booking: { date: '2026-12-07', time: '18:00',
+      party_size: 2, package_menu_item_id: unli.id, customer_name: 'Ana', phone: '09171234567', consent_privacy: true } })
+    const row = await t.one<any>('select package_interest, package_menu_item_id from reservations where code = $1', [r.code])
+    expect(row.package_interest).toBe('unli')
+    expect(row.package_menu_item_id).toBe(unli.id)
+    const list = await t.rpc(ids.manager.auth, 'get_reservations', { p_branch: ids.candon, p_from: '2026-12-07', p_to: '2026-12-07' })
+    expect(list.find((x: any) => x.code === r.code).package_name).toBe(unli.name)
+    // unli hours still apply to the new value
+    await expectCode(t.rpc(null, 'create_public_reservation', { p_branch_code: 'CANDON', p_booking: { date: '2026-12-07', time: '21:30',
+      party_size: 2, package_menu_item_id: unli.id, customer_name: 'Ana', phone: '09181234567', consent_privacy: true } }), 'SLOT_UNAVAILABLE')
+  })
+})

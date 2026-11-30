@@ -63,7 +63,7 @@ export function ReservationsPage() {
             <div className="w-20"><div className="font-display text-xl font-bold">{time(r.reserved_for).replace(/ [AP]M/, '')}</div>{range !== 'today' && <div className="text-xs text-silver">{r.reserved_for.slice(5, 10)}</div>}</div>
             <div className="flex-1 min-w-52">
               <div className="font-semibold">{r.customer_name}</div>
-              <div className="text-sm text-silver">{r.party_size} pax{r.table_label ? ` · T${r.table_label}` : ''} · {r.package_interest.replace(/_/g, ' ')} · {r.code}{r.notes ? ` · “${r.notes}”` : ''}</div>
+              <div className="text-sm text-silver">{r.party_size} pax{r.table_label ? ` · T${r.table_label}` : ''} · {r.package_name ?? r.package_interest.replace(/_/g, ' ')} · {r.code}{r.notes ? ` · “${r.notes}”` : ''}</div>
               {Number(r.deposit_amount) > 0 && <div className="text-xs mt-1"><Pill tone={r.deposit_status === 'pending' ? 'warn' : r.deposit_status === 'forfeited' ? 'bad' : 'ok'}>
                 ₱{Number(r.deposit_amount).toLocaleString()} fee · GCash {r.deposit_ref ?? '—'} · {r.deposit_status === 'pending' ? 'not checked yet' : r.deposit_status}</Pill></div>}
               {r.messages?.length > 0 && <div className="text-xs text-silver mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">{r.messages.map((m: any) => (
@@ -92,7 +92,11 @@ export function ReservationsPage() {
 
 function StaffBooking({ onClose }: { onClose: () => void }) {
   const auth = useAuth()
-  const [f, setF] = useState<any>({ date: manilaDate(deviceNow()), time: '18:00', party_size: 4, package_interest: 'unli_pork', source: 'phone' })
+  const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, staleTime: 60_000 })
+  // the branch's own packages (F5): unli packages, then set meals
+  const pkgs = (boot.data?.menu_items ?? []).filter((m: any) => m.is_active && (m.item_type === 'unli_package' || m.item_type === 'set_meal'))
+    .sort((a: any, b: any) => Number(a.item_type !== 'unli_package') - Number(b.item_type !== 'unli_package'))
+  const [f, setF] = useState<any>({ date: manilaDate(deviceNow()), time: '18:00', party_size: 4, package_menu_item_id: '', package_interest: 'not_sure', source: 'phone' })
   const [err, setErr] = useState<unknown>(null)
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value })
   return (
@@ -105,8 +109,11 @@ function StaffBooking({ onClose }: { onClose: () => void }) {
       </div>
       <Field label="Name"><input className={inputCls} value={f.customer_name ?? ''} onChange={set('customer_name')} /></Field>
       <Field label="Mobile"><input className={inputCls} inputMode="tel" value={f.phone ?? ''} onChange={set('phone')} /></Field>
-      <Field label="Package"><select className={inputCls} value={f.package_interest} onChange={set('package_interest')}>
-        {[['unli_pork', 'Unli Pork'], ['unli_beef_pork', 'Unli Beef + Pork'], ['lunch', 'Lunch'], ['not_sure', 'Not sure']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+      <Field label="Package"><select className={inputCls} value={f.package_menu_item_id} onChange={(e) => {
+          const m = pkgs.find((x: any) => x.id === e.target.value)
+          setF({ ...f, package_menu_item_id: e.target.value, package_interest: !m ? 'not_sure' : m.item_type === 'unli_package' ? 'unli' : 'lunch' })
+        }}>
+        {pkgs.map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}<option value="">Not sure</option></select></Field>
       <Field label="Notes"><input className={inputCls} value={f.notes ?? ''} onChange={set('notes')} /></Field>
       <ErrorBox error={err} />
       <Button variant="gold" className="w-full" onClick={() => mutate('create_staff_reservation', { p_token: auth.token, p_branch: auth.branchId, p_booking: f }).then(onClose).catch(setErr)}>Save &amp; confirm</Button>
@@ -116,10 +123,22 @@ function StaffBooking({ onClose }: { onClose: () => void }) {
 
 // ───── Public booking page (§7.1) — ivory / gold / black, mobile-first ─────
 export function BookPage() {
-  const branchCode = new URLSearchParams(location.search).get('branch') ?? 'CANDON'
+  // F5: customers pick the branch first; ?branch=TAFT in a link (e.g. a Facebook post) skips the picker
+  const [branchCode, setBranchCodeState] = useState<string | null>(new URLSearchParams(location.search).get('branch')?.toUpperCase() ?? null)
+  const setBranchCode = (c: string | null) => {
+    setBranchCodeState(c)
+    const u = new URL(location.href); if (c) u.searchParams.set('branch', c); else u.searchParams.delete('branch')
+    history.replaceState(null, '', u.toString())
+  }
+  const [branches, setBranches] = useState<any[] | null>(null)
+  useEffect(() => { getBackend().then((b) => b.rpc('public_branches', {})).then(setBranches).catch((e) => setErr(e.message)) }, [])
+  const branch = branches?.find((b) => b.code === branchCode)
+  const packages: any[] = branch?.packages ?? []
   const [date, setDate] = useState(manilaDate(new Date(Date.now() + 86400_000)))
   const [party, setParty] = useState(4)
-  const [interest, setInterest] = useState('unli_pork')
+  const [pkgId, setPkgId] = useState('')
+  useEffect(() => { setPkgId(packages[0]?.id ?? '') }, [branch?.code]) // eslint-disable-line react-hooks/exhaustive-deps
+  const interest = packages.find((p) => p.id === pkgId)?.interest ?? 'not_sure'
   const [slot, setSlot] = useState('')
   const [form, setForm] = useState({ customer_name: '', phone: '', email: '', notes: '', consent_privacy: false, deposit_ref: '' })
   const [avail, setAvail] = useState<any>(null)
@@ -128,6 +147,7 @@ export function BookPage() {
 
   useEffect(() => {
     setSlot('')
+    if (!branchCode) return
     getBackend().then((b) => b.rpc('public_availability', { p_branch_code: branchCode, p_date: date, p_party: party, p_interest: interest }))
       .then(setAvail).catch((e) => setErr(e.message))
   }, [date, party, interest, branchCode])
@@ -145,7 +165,7 @@ export function BookPage() {
   const submit = async () => {
     setErr('')
     try {
-      const booking = { ...form, date, time: slot, party_size: party, package_interest: interest }
+      const booking = { ...form, date, time: slot, party_size: party, package_interest: interest, package_menu_item_id: pkgId || null }
       // The Edge Function verifies Cloudflare Turnstile, then creates the booking.
       const r = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/public-booking`, { method: 'POST',
         headers: { 'content-type': 'application/json', apikey: import.meta.env.VITE_SUPABASE_ANON_KEY ?? '' },
@@ -159,8 +179,10 @@ export function BookPage() {
   }
 
   const ic = 'w-full min-h-12 rounded-xl border border-charcoal-700 bg-charcoal-800 px-3.5 text-[#ece6da] placeholder:text-silver/50 focus:outline-none focus:border-gold-500'
-  const branchName = avail?.branch?.name?.replace('Golden Korean BBQ — ', '') ?? 'Candon City'
-  const PKG = [['unli_pork', 'Unli Pork'], ['unli_beef_pork', 'Unli Beef + Pork'], ['lunch', 'Lunch'], ['not_sure', 'Not sure']]
+  const branchName = (branch?.name ?? avail?.branch?.name ?? '').replace('Golden Korean BBQ — ', '')
+  const t12 = (v?: string) => v ? new Date(`2000-01-01T${v}:00`).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }).replace(':00', '') : ''
+  const DAYS = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays']
+  const closedText = (b: any) => (b?.closed_weekdays ?? []).length ? ` · Closed ${(b.closed_weekdays as number[]).map((d) => DAYS[d]).join(', ')}` : ''
   const when = new Date(`${date}T12:00:00+08:00`).toLocaleDateString('en-PH', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'Asia/Manila' })
   const slotLabel = avail?.slots?.find((x: any) => x.time === slot)?.label
   const fee = avail?.reservation_fee
@@ -168,24 +190,40 @@ export function BookPage() {
   return (
     <div className="min-h-full bg-black text-[#ece6da]">
       <header className="border-b border-charcoal-800">
-        <div className="max-w-5xl mx-auto px-4 h-20 flex items-center justify-between"><Logo className="h-12" /><span className="label">{branchName}</span></div>
+        <div className="max-w-5xl mx-auto px-4 h-20 flex items-center justify-between"><Logo className="h-12" />
+          {branch && !done ? <button className="label underline underline-offset-4" onClick={() => setBranchCode(null)}>{branchName} · change</button> : <span className="label">{branchName}</span>}</div>
       </header>
       <main className="max-w-5xl mx-auto px-4 py-10 grid lg:grid-cols-[1fr_440px] gap-10 items-start">
         <div className="hidden lg:block pt-6">
           <div className="label text-gold-400 mb-3">Unlimited Korean barbecue</div>
           <h1 className="font-display text-5xl font-bold leading-tight mb-5">Grilled at your table. Gold on every plate.</h1>
-          <p className="text-silver mb-8 max-w-md">Samgyupsal, marinated meats and banchan refills for two full hours. Lunch 11 AM – 3 PM · Unlimited grill 3 PM – 10 PM.</p>
+          <p className="text-silver mb-8 max-w-md">Samgyupsal, marinated meats and banchan refills for two full hours.{branch ? ` Open ${t12(branch.opening_time)} – ${t12(branch.closing_time)} · last unlimited seating ${t12(branch.last_unli_seating_time)}${closedText(branch)}.` : ''}</p>
           <div className="flex gap-10"><div><div className="font-display text-2xl font-bold">2 hrs</div><div className="text-xs text-silver">dining time</div></div>
-            <div><div className="font-display text-2xl font-bold">3 PM</div><div className="text-xs text-silver">unli starts</div></div>
+            <div><div className="font-display text-2xl font-bold">{branch ? t12(branch.last_unli_seating_time) : '—'}</div><div className="text-xs text-silver">last unli seating</div></div>
             <div><div className="font-display text-2xl font-bold">SMS</div><div className="text-xs text-silver">confirmation</div></div></div>
         </div>
-        {done ? (
+        {!branchCode || (branches && !branch) ? (
+          <div className="rounded-3xl bg-charcoal-900 border border-charcoal-700 p-6">
+            <h2 className="font-display text-xl font-bold text-gold-300 mb-1">Choose a branch</h2>
+            <p className="text-sm text-silver mb-5">{branchCode && branches && !branch ? 'That branch link is not valid. ' : ''}Where would you like to eat?</p>
+            {!branches && !err && <p className="text-sm text-silver">Loading…</p>}
+            {err && <p className="rounded-xl bg-bad-bg text-bad p-3 mb-3 text-sm">{err}</p>}
+            <div className="space-y-3">
+              {(branches ?? []).map((b) => (
+                <button key={b.code} onClick={() => setBranchCode(b.code)} className="w-full text-left rounded-2xl border border-charcoal-700 bg-charcoal-800 hover:border-gold-500 p-4">
+                  <div className="font-display text-lg font-bold">{b.name.replace('Golden Korean BBQ — ', '')}</div>
+                  <div className="text-sm text-silver">{b.address}</div>
+                  <div className="text-sm text-silver">{t12(b.opening_time)} – {t12(b.closing_time)}{closedText(b)}{b.phone ? ` · ${b.phone}` : ''}</div>
+                </button>))}
+            </div>
+          </div>
+        ) : done ? (
           <div className="rounded-3xl bg-charcoal-900 border border-charcoal-700 p-7 text-center">
             <div className="size-16 rounded-full bg-gold-400 text-charcoal-950 grid place-items-center text-3xl mx-auto mb-4">✓</div>
             <h2 className="font-display text-2xl font-bold mb-1">Request received, {form.customer_name.split(' ')[0]}</h2>
             <p className="text-silver text-sm mb-6">The restaurant will confirm shortly. We'll text you at {form.phone}.</p>
             <div className="rounded-2xl border border-charcoal-700 divide-y divide-charcoal-800 text-sm text-left mb-6">
-              {[['Branch', branchName], ['Date', when], ['Time', slotLabel], ['Guests', String(party)], ['Reference', done.code]].map(([k, v]) => (
+              {[['Branch', branchName], ['Date', when], ['Time', slotLabel], ['Guests', String(party)], ['Package', packages.find((p) => p.id === pkgId)?.name ?? 'Not sure'], ['Reference', done.code]].map(([k, v]) => (
                 <div key={k} className="flex justify-between px-4 py-3"><span className="text-silver">{k}</span><span className={`font-semibold ${k === 'Reference' ? 'text-gold-300 tracking-wider' : ''}`}>{v}</span></div>))}
             </div>
             <ol className="text-left text-sm space-y-3">
@@ -205,7 +243,9 @@ export function BookPage() {
             {party > Number(avail?.max_online_party ?? 50) && <p className="text-sm text-bad mb-3">For groups over {avail?.max_online_party}, please call {avail?.branch?.phone}.</p>}
             {avail?.closed && <p className="rounded-xl bg-warn-bg text-warn p-3 mb-3 text-sm">We are closed on this day. Please pick another date.</p>}
             <div className="grid grid-cols-2 gap-2 mb-4">
-              {PKG.map(([v, l]) => <button key={v} onClick={() => setInterest(v)} className={`min-h-11 rounded-xl border text-sm ${interest === v ? 'border-gold-400 bg-gold-400/10 text-gold-200 font-semibold' : 'border-charcoal-700 bg-charcoal-800'}`}>{l}</button>)}
+              {[...packages.map((p) => [p.id, p.name, p.interest === 'lunch' ? `₱${Number(p.price).toFixed(0)} · lunch ${t12(branch?.lunch_from)}–${t12(branch?.lunch_to)}` : `₱${Number(p.price).toFixed(0)}/person`]), ['', 'Not sure', '']].map(([v, l, sub]) => (
+                <button key={v} onClick={() => setPkgId(v)} className={`min-h-11 rounded-xl border text-sm px-2 py-1.5 ${pkgId === v ? 'border-gold-400 bg-gold-400/10 text-gold-200 font-semibold' : 'border-charcoal-700 bg-charcoal-800'}`}>
+                  {l}{sub ? <span className="block text-xs text-silver font-normal">{sub}</span> : null}</button>))}
             </div>
             <span className="text-sm text-silver">Time</span>
             <div className="grid grid-cols-4 gap-2 mt-1 mb-5">
