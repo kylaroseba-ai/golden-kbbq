@@ -68,13 +68,12 @@ describe('B4 kitchen partial serve', () => {
     const lines = (await t.db.query<{ id: string; is_meat: boolean }>(`select id, is_meat from kitchen_ticket_lines where ticket_id = $1 order by is_meat desc`, [r1.ticket_id])).rows
     expect(lines.length).toBe(6)
     const kim = await t.pin(ids.kitchenTab, ids.kitchen)
-    // all 3 meat lines + 1 side served
-    await t.rpc(ids.kitchenTab.auth, 'mark_ticket_served', { p_token: kim, p_ticket_id: r1.ticket_id, p_line_ids: lines.slice(0, 4).map((l) => l.id) }, kim)
+    // ticking only 4 of 6 lines can't be served: every line first (Kyla, Nov 30)
+    await expectCode(t.rpc(ids.kitchenTab.auth, 'mark_ticket_served', { p_token: kim, p_ticket_id: r1.ticket_id, p_line_ids: lines.slice(0, 4).map((l) => l.id) }, kim), 'NOT_ALL_CHECKED')
     const open = await t.one<{ n: number }>(`select count(*)::int n from kitchen_ticket_lines where ticket_id = $1 and served_at is null`, [r1.ticket_id])
-    expect(open.n).toBe(2)
-    expect((await t.one<{ status: string }>('select status from kitchen_tickets where id = $1', [r1.ticket_id])).status).toBe('partially_served')
+    expect(open.n).toBe(6)
     await expectCode(refill(), 'PREV_NOT_SERVED')
-    await t.rpc(ids.kitchenTab.auth, 'mark_ticket_served', { p_token: kim, p_ticket_id: r1.ticket_id, p_line_ids: lines.slice(4).map((l) => l.id) }, kim)
+    await t.rpc(ids.kitchenTab.auth, 'mark_ticket_served', { p_token: kim, p_ticket_id: r1.ticket_id, p_line_ids: lines.map((l) => l.id) }, kim)
     expect((await t.one<{ status: string }>('select status from refill_rounds where id = $1', [r1.round_id])).status).toBe('served')
     await refill()
   })
@@ -112,10 +111,9 @@ describe('B5 waste log list', () => {
     const list = await t.rpc(ids.admin.auth, 'list_waste', { p_branch: ids.candon, p_from: '2026-12-01', p_to: '2026-12-31' })
     expect(list.map((w: any) => w.reason).sort()).toEqual(['expired', 'plate_waste'])
     expect(list.find((w: any) => w.reason === 'expired').logged_by).toBe('Kyla (Admin)')
-    // servers see the list without peso values
+    // servers no longer open the waste log (F10)
     const ben = await t.pin(ids.phone1, ids.server1)
-    const s = await t.rpc(ids.phone1.auth, 'list_waste', { p_branch: ids.candon, p_from: '2026-12-01', p_to: '2026-12-31' }, ben)
-    expect(s[0].value).toBeNull()
+    await expectCode(t.rpc(ids.phone1.auth, 'list_waste', { p_branch: ids.candon, p_from: '2026-12-01', p_to: '2026-12-31' }, ben), 'FORBIDDEN')
   })
 })
 

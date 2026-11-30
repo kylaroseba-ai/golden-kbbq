@@ -72,7 +72,7 @@ export function Kitchen() {
   }
 
   const open = (tk: any) => (tk.lines ?? []).filter((l: any) => !l.voided && !l.served_at).map((l: any) => l.id)
-  // Ticking a line only selects it; nothing is served until "Serve selected" or "Serve all" (B4).
+  // Ticking a line only checks it off; Serve unlocks once every open line is ticked (B4, no partial serving).
   const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })
   const serve = (ticketId: string, lineIds: string[]) => {
     if (!lineIds.length) return
@@ -128,12 +128,11 @@ export function Kitchen() {
                 })}
               </ul>
               {(() => {
-                const sel = open(tk).filter((id: string) => picked.has(id))
+                const all = open(tk), sel = all.filter((id: string) => picked.has(id)), ready = all.length > 0 && sel.length === all.length
                 return (
-                  <div className="flex gap-2">
-                    <Button variant="gold" big className="flex-1" disabled={!sel.length} onClick={() => serve(tk.id, sel)}>✓ Serve selected{sel.length ? ` (${sel.length})` : ''}</Button>
-                    <Button big onClick={() => serve(tk.id, open(tk))}>Serve all</Button>
-                  </div>
+                  <Button variant="gold" big className="w-full" disabled={!ready} onClick={() => serve(tk.id, all)}>
+                    {ready ? '✓ Serve' : `Tick every item to serve (${sel.length}/${all.length})`}
+                  </Button>
                 )
               })()}
             </div>
