@@ -121,6 +121,32 @@ function StaffBooking({ onClose }: { onClose: () => void }) {
   )
 }
 
+// Cloudflare Turnstile, drawn when the form appears (it may appear after the page loads, e.g. after picking a branch).
+function Turnstile({ siteKey, onToken }: { siteKey: string; onToken: (t: string) => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    let id: string | undefined, gone = false
+    const draw = () => {
+      const ts = (window as any).turnstile
+      if (gone || !box.current || !ts) return
+      id = ts.render(box.current, { sitekey: siteKey, theme: 'dark', callback: onToken,
+        'expired-callback': () => onToken(''), 'error-callback': () => onToken('') })
+    }
+    if ((window as any).turnstile) draw()
+    else {
+      let sc = document.getElementById('cf-turnstile-js') as HTMLScriptElement | null
+      if (!sc) {
+        sc = document.createElement('script')
+        sc.id = 'cf-turnstile-js'; sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; sc.async = true
+        document.head.appendChild(sc)
+      }
+      sc.addEventListener('load', draw)
+    }
+    return () => { gone = true; if (id) (window as any).turnstile?.remove(id) }
+  }, [siteKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  return <div ref={box} className="mb-3 min-h-[65px]" />
+}
+
 // ───── Public booking page (§7.1) — ivory / gold / black, mobile-first ─────
 export function BookPage() {
   // F5: customers pick the branch first; ?branch=TAFT in a link (e.g. a Facebook post) skips the picker
@@ -152,15 +178,11 @@ export function BookPage() {
       .then(setAvail).catch((e) => setErr(e.message))
   }, [date, party, interest, branchCode])
 
-  // Cloudflare Turnstile anti-spam widget (production only; the Edge Function verifies the token)
+  // Cloudflare Turnstile anti-spam check; the Edge Function verifies the token. Each token works once,
+  // so the box is drawn again (new key) after a failed booking.
   const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY
-  useEffect(() => {
-    if (!siteKey || document.getElementById('cf-turnstile-js')) return
-    ;(window as any).onTurnstile = (token: string) => { (window as any).turnstileToken = token }
-    const sc = document.createElement('script')
-    sc.id = 'cf-turnstile-js'; sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js'; sc.async = true
-    document.head.appendChild(sc)
-  }, [siteKey])
+  const [token, setToken] = useState('')
+  const [tsKey, setTsKey] = useState(0)
 
   const submit = async () => {
     setErr('')
@@ -169,12 +191,13 @@ export function BookPage() {
       // The Edge Function verifies Cloudflare Turnstile, then creates the booking.
       const r = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/public-booking`, { method: 'POST',
         headers: { 'content-type': 'application/json', apikey: import.meta.env.VITE_SUPABASE_ANON_KEY ?? '' },
-        body: JSON.stringify({ branch_code: branchCode, booking, turnstile_token: (window as any).turnstileToken }) })
+        body: JSON.stringify({ branch_code: branchCode, booking, turnstile_token: token }) })
         .then(async (x) => { const j = await x.json().catch(() => ({})); if (!x.ok) throw new Error(j.message ?? `Booking failed (error ${x.status}).`); return j })
       setDone(r)
     } catch (e) {
       // A network-level failure (offline, blocked, server unreachable) shows as a TypeError: say so plainly.
       setErr(e instanceof TypeError ? 'We couldn’t reach the booking server. Check your internet connection and try again, or call the restaurant.' : (e as Error).message)
+      if (siteKey) { setToken(''); setTsKey((k) => k + 1) }
     }
   }
 
@@ -273,10 +296,11 @@ export function BookPage() {
                 <span>I agree that Golden Korean BBQ may use my name and contact details only to handle this reservation (Data Privacy Act, RA 10173).</span>
               </label>
             </div>
-            {siteKey && <div className="cf-turnstile mb-3" data-sitekey={siteKey} data-callback="onTurnstile" data-theme="dark" />}
+            {siteKey && <Turnstile key={tsKey} siteKey={siteKey} onToken={setToken} />}
             {err && <p className="rounded-xl bg-bad-bg text-bad p-3 mb-3 text-sm">{err}</p>}
             <button className="w-full min-h-14 rounded-xl bg-gold-400 text-charcoal-950 text-base font-bold disabled:opacity-40 hover:bg-gold-300 transition"
-              disabled={!slot || !form.customer_name || !form.phone || !form.consent_privacy || (needsFee && !form.deposit_ref.trim())} onClick={submit}>Book now</button>
+              disabled={!slot || !form.customer_name || !form.phone || !form.consent_privacy || (needsFee && !form.deposit_ref.trim()) || (!!siteKey && !token)} onClick={submit}>Book now</button>
+            {siteKey && !token && slot && form.customer_name && form.phone && form.consent_privacy && <p className="text-xs text-warn text-center mt-2">Finish the anti-spam check above to book.</p>}
             <p className="text-xs text-silver text-center mt-3">You'll get a confirmation by SMS once the restaurant confirms, and a reminder before your booking.</p>
           </div>
         )}
