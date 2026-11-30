@@ -123,8 +123,9 @@ export function Dashboard() {
 }
 
 /** ok / near (within 25% above the alert level) / low / out */
-export function displayStatus(s: { status: string; qty: number | string; reorder_level: number | string }) {
-  if (s.status !== 'ok') return s.status
+export function displayStatus(s: { status: string; qty?: number | string; reorder_level?: number | string }) {
+  // servers and cashiers get the status only, without quantities (F10)
+  if (s.status !== 'ok' || s.qty == null) return s.status
   return Number(s.qty) <= Number(s.reorder_level) * 1.25 ? 'near' : 'ok'
 }
 

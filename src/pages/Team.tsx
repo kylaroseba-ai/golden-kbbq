@@ -14,6 +14,7 @@ export function TimeClock() {
   const toast = useToast()
   const now = useNow()
   const me = useRpc<any>('get_my_time', { p_token: auth.token, p_branch: auth.branchId }, { refetchInterval: 30_000, cache: true })
+  const att = useRpc<any[]>('get_my_attendance', { p_token: auth.token, p_branch: auth.branchId, p_days: 14 }, { cache: true })
   const [busy, setBusy] = useState(false)
   const d = me.data
   if (!d) return <ErrorBox error={me.error ?? new Error('Loading…')} />
@@ -76,6 +77,17 @@ export function TimeClock() {
           <div key={s.id} className="flex flex-wrap items-baseline gap-x-4 py-2.5 border-b border-charcoal-800 last:border-0 text-sm">
             <span className="font-semibold w-24">{dayLabel(s.starts_at)}</span><span className="flex-1 whitespace-nowrap">{time(s.starts_at)} – {time(s.ends_at)}</span>
             <span className="text-silver text-xs">{s.position ?? ''} · break {s.break_minutes} min</span>
+          </div>
+        ))}
+      </Card>
+      <Card className="mt-4">
+        <CardTitle right={<span className="text-xs text-silver">Last 14 days</span>}>My attendance</CardTitle>
+        {(att.data ?? []).length === 0 && <p className="text-sm text-silver">No attendance yet.</p>}
+        {(att.data ?? []).map((r: any) => (
+          <div key={r.business_date} className="flex flex-wrap items-baseline gap-x-4 py-2.5 border-b border-charcoal-800 last:border-0 text-sm">
+            <span className="font-semibold w-24">{dayLabel(r.business_date + 'T12:00:00+08:00')}</span>
+            <span className="flex-1 whitespace-nowrap">{r.time_in ? `${time(r.time_in)} – ${r.time_out ? time(r.time_out) : '…'}` : <span className="text-bad">No time-in</span>}</span>
+            <span className="text-xs">{r.late_minutes ? <span className="text-warn">{r.late_minutes} min late · </span> : ''}<span className="text-silver">{Math.floor(r.worked_minutes / 60)} h {r.worked_minutes % 60} min</span></span>
           </div>
         ))}
       </Card>

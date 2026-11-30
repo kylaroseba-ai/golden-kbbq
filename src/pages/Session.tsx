@@ -112,7 +112,13 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
   const offlineBlocked = !online && (pendingRounds >= Number(settings.max_unsynced_rounds_per_table ?? 1) || waiting)
   const cutoffPassed = cutoffMs <= 0
   const lastCall = cutoffMs > 0 && cutoffMs < 10 * 60_000
-  const stockText = (i: any) => { const l = level.get(i.id); if (!l) return ''; const st = displayStatus(l); return { txt: `${st === 'low' || st === 'out' ? (st === 'out' ? 'Out: ' : 'Low: ') : ''}${qty(l.qty, l)} in stock`, bad: st === 'low' || st === 'out' } }
+  const stockText = (i: any) => {
+    const l = level.get(i.id); if (!l) return ''
+    const st = displayStatus(l), bad = st === 'low' || st === 'out'
+    // servers and cashiers see only Low / Out; kitchen and managers also see the amount (F10)
+    if (l.qty == null) return { txt: st === 'out' ? 'Out of stock' : st === 'low' ? 'Low stock' : '', bad }
+    return { txt: `${bad ? (st === 'out' ? 'Out: ' : 'Low: ') : ''}${qty(l.qty, l)} in stock`, bad }
+  }
 
   return (
     <div className={compact ? '' : 'grid lg:grid-cols-[1fr_300px] gap-4 items-start'}>

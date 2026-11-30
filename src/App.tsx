@@ -38,10 +38,10 @@ export default function App() {
             <Route path="shift" element={<Gate roles={['cashier', 'manager']}><ShiftPage /></Gate>} />
             <Route path="kitchen" element={<Gate roles={['kitchen', 'manager']}><Kitchen /></Gate>} />
             <Route path="reservations" element={<Gate roles={['cashier', 'manager']}><ReservationsPage /></Gate>} />
-            <Route path="stock" element={<StockPage />} />
+            <Route path="stock" element={<Gate roles={['kitchen', 'manager']}><StockPage /></Gate>} />
             <Route path="deliveries" element={<Gate roles={['kitchen', 'manager']}><DeliveryPage /></Gate>} />
             <Route path="prep" element={<Gate roles={['kitchen', 'manager']}><PrepPage /></Gate>} />
-            <Route path="waste" element={<WastePage />} />
+            <Route path="waste" element={<Gate roles={['kitchen', 'manager']}><WastePage /></Gate>} />
             <Route path="counts" element={<Gate roles={['kitchen', 'manager']}><CountsPage /></Gate>} />
             <Route path="counts/new/:type" element={<Gate roles={['kitchen', 'manager']}><CountSheet /></Gate>} />
             <Route path="counts/:id" element={<Gate roles={['kitchen', 'manager']}><CountDetail /></Gate>} />

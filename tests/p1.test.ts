@@ -1,0 +1,33 @@
+// P1 items and the go-live adjustments from Kyla's answers (Nov 30).
+import { beforeEach, describe, expect, it } from 'vitest'
+import { ids, makeDb, manila, uuid } from './harness'
+
+let t: Awaited<ReturnType<typeof makeDb>>
+beforeEach(async () => { t = await makeDb(); await t.clock(manila('2026-12-05 12:00')) })
+const expectCode = (p: Promise<unknown>, code: string) => expect(p).rejects.toMatchObject({ code })
+
+describe('F10 access', () => {
+  it('servers see only Low / Out, not quantities; Live stock and the Waste log stay with kitchen and managers', async () => {
+    const ben = await t.pin(ids.phone1, ids.server1)
+    const s = await t.rpc(ids.phone1.auth, 'get_live_stock', { p_branch: ids.candon }, ben)
+    expect(s.length).toBeGreaterThan(0)
+    expect(s.every((x: any) => x.qty === undefined && x.avg_unit_cost === undefined && x.status)).toBe(true)
+    expect(await t.rpc(ids.phone1.auth, 'get_near_expiry', { p_branch: ids.candon }, ben)).toEqual([])
+    const rico = await t.pin(ids.kitchenTab, ids.kitchen)
+    const k = await t.rpc(ids.kitchenTab.auth, 'get_live_stock', { p_branch: ids.candon }, rico)
+    expect(k[0].qty).not.toBeUndefined()
+    // leftover waste from a table is still allowed for a server
+    const item = s.find((x: any) => x.stage === 'prepared')
+    await t.rpc(ids.phone1.auth, 'log_waste', { p_client_uuid: uuid(), p_token: ben, p_branch: ids.candon, p_item_id: item.item_id, p_qty: 50, p_reason: 'plate_waste' }, ben)
+  })
+
+  it('My attendance lists the person’s own days', async () => {
+    const ben = await t.pin(ids.phone1, ids.server1)
+    await t.rpc(ids.phone1.auth, 'clock_event', { p_client_uuid: uuid(), p_token: ben, p_branch: ids.candon, p_kind: 'in' }, ben)
+    await t.clock(manila('2026-12-05 20:00'))
+    await t.rpc(ids.phone1.auth, 'clock_event', { p_client_uuid: uuid(), p_token: ben, p_branch: ids.candon, p_kind: 'out' }, ben)
+    const a = await t.rpc(ids.phone1.auth, 'get_my_attendance', { p_token: ben, p_branch: ids.candon }, ben)
+    expect(a[0].business_date).toBe('2026-12-05')
+    expect(Number(a[0].worked_minutes)).toBe(480)
+  })
+})
