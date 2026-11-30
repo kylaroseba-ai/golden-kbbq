@@ -31,3 +31,23 @@ describe('F10 access', () => {
     expect(Number(a[0].worked_minutes)).toBe(480)
   })
 })
+
+describe('F1 solo price', () => {
+  it('a manager edits the solo price; a 1-guest table pays it', async () => {
+    const m = await t.one<any>(`select * from menu_items where id = $1`, [ids.unliBeef])
+    await t.rpc(ids.manager.auth, 'upsert_menu_item', { p_branch: ids.candon, p_row: { ...m, solo_price: '650' } })
+    const ben = await t.pin(ids.phone1, ids.server1)
+    const tid = (await t.one<{ id: string }>(`select id from dining_tables where branch_id = $1 and label = '1'`, [ids.candon])).id
+    const sid = uuid()
+    await t.clock(manila('2026-12-05 18:00'))
+    await t.rpc(ids.phone1.auth, 'open_session', { p_client_uuid: uuid(), p_token: ben, p_branch: ids.candon, p_session_id: sid,
+      p_table_ids: [tid], p_package_id: ids.unliBeef, p_pax: [{ discount_type_id: ids.regular, pax_count: 1 }], p_override: null }, ben)
+    expect(Number((await t.rpc(ids.phone1.auth, 'preview_bill', { p_session_id: sid })).total)).toBe(650)
+    // leaving the price out keeps it; an empty value clears it
+    const { solo_price: _drop, ...noSolo } = m
+    await t.rpc(ids.manager.auth, 'upsert_menu_item', { p_branch: ids.candon, p_row: noSolo })
+    expect(Number((await t.one<any>(`select solo_price from menu_items where id = $1`, [ids.unliBeef])).solo_price)).toBe(650)
+    await t.rpc(ids.manager.auth, 'upsert_menu_item', { p_branch: ids.candon, p_row: { ...m, solo_price: '' } })
+    expect((await t.one<any>(`select solo_price from menu_items where id = $1`, [ids.unliBeef])).solo_price).toBeNull()
+  })
+})

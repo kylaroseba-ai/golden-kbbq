@@ -148,7 +148,10 @@ function OpenTableDialog({ tableId, tables, reservationId, onClose, onOpened }: 
         <div className="grid sm:grid-cols-3 gap-2">
           {packages.map((p: any) => (
             <button key={p.id} onClick={() => setPkg(p.id)} className={`rounded-xl border p-3 text-left ${pkg === p.id ? 'border-gold-400 bg-gold-400/10' : 'border-charcoal-700 bg-charcoal-800'}`}>
-              <div className="font-semibold">{p.name}</div><div className="text-sm text-silver">₱{Number(p.price).toFixed(0)}/person · 2 h</div>
+              <div className="font-semibold">{p.name}</div>
+              {totalPax === 1 && p.solo_price != null
+                ? <div className="text-sm text-gold-300">Solo diner · ₱{Number(p.solo_price).toFixed(0)} · 2 h</div>
+                : <div className="text-sm text-silver">₱{Number(p.price).toFixed(0)}/person · 2 h</div>}
             </button>
           ))}
           <button onClick={() => setPkg('')} className={`rounded-xl border p-3 text-left ${pkg === '' ? 'border-gold-400 bg-gold-400/10' : 'border-charcoal-700 bg-charcoal-800'}`}>

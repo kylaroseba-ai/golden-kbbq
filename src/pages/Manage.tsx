@@ -293,10 +293,15 @@ function MenuAdmin() {
     <Card>
       <p className="text-sm text-silver mb-3">Prices are per branch and snapshotted on each order line, so changing a price never changes past sales.</p>
       {(boot.data?.menu_items ?? []).map((m: any) => (
-        <div key={m.id} className="grid grid-cols-[1fr_120px_110px_auto] gap-2 items-center py-1.5 border-b border-charcoal-800">
+        <div key={m.id} className="grid grid-cols-[1fr_110px_110px_110px_auto] gap-2 items-center py-1.5 border-b border-charcoal-800">
           <span>{m.name} <span className="text-xs text-silver">{m.item_type}</span></span>
-          <input className={`${inputCls} !min-h-10`} inputMode="decimal" defaultValue={m.price} onBlur={(e) => Number(e.target.value) !== Number(m.price) &&
+          <input aria-label="Price" title="Price" className={`${inputCls} !min-h-10`} inputMode="decimal" defaultValue={m.price} onBlur={(e) => Number(e.target.value) !== Number(m.price) &&
             mutate('upsert_menu_item', { p_token: auth.token, p_branch: auth.branchId, p_row: { ...m, price: Number(e.target.value) } }).then(() => { toast('Price updated', 'ok'); boot.refetch() }).catch((x) => toast(x.message, 'error'))} />
+          {m.item_type === 'unli_package'
+            ? <input aria-label="Solo price" placeholder="Solo price" title="Price when 1 guest eats alone (blank = none)" className={`${inputCls} !min-h-10`} inputMode="decimal" defaultValue={m.solo_price ?? ''}
+                onBlur={(e) => (e.target.value === '' ? null : Number(e.target.value)) !== (m.solo_price == null ? null : Number(m.solo_price)) &&
+                  mutate('upsert_menu_item', { p_token: auth.token, p_branch: auth.branchId, p_row: { ...m, solo_price: e.target.value } }).then(() => { toast('Solo price updated', 'ok'); boot.refetch() }).catch((x) => toast(x.message, 'error'))} />
+            : <span />}
           <label className="text-sm flex items-center gap-1"><input type="checkbox" checked={m.is_active} onChange={(e) =>
             mutate('upsert_menu_item', { p_token: auth.token, p_branch: auth.branchId, p_row: { ...m, is_active: e.target.checked } }).then(() => boot.refetch())} /> active</label>
           {m.item_type === 'unli_package' ? <Button className="!min-h-9" onClick={() => setFirst(m)}>First serving</Button> : <span />}
