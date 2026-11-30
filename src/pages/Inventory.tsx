@@ -189,61 +189,113 @@ export function StockLogPage() {
 }
 
 // ───── 5.2 Deliveries ─────
+type DLine = { item_id: string; qty: string; unit_price: string; expiry_date: string }
+type DTab = { supplier_id: string; reference_no: string; payment_method: string; lines: DLine[] }
+const blankLine = (): DLine => ({ item_id: '', qty: '', unit_price: '', expiry_date: '' })
+const blankTab = (): DTab => ({ supplier_id: '', reference_no: '', payment_method: 'cash', lines: [blankLine()] })
+// local "now" for a datetime-local field
+const localNow = () => { const d = deviceNow(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16) }
+
+// F8: one delivery session, one tab per supplier; everything is checked, then saved together.
 export function DeliveryPage() {
   const auth = useAuth()
   const toast = useToast()
   const boot = useBoot()
   const items: any[] = (boot.data?.items ?? []).filter((i: any) => i.is_active)
   const suppliers: any[] = boot.data?.suppliers ?? []
-  const [supplier, setSupplier] = useState('')
-  const [ref, setRef] = useState('')
-  const [payment, setPayment] = useState('cash')
-  const [lines, setLines] = useState<{ item_id: string; qty: string; unit_price: string; expiry_date: string }[]>([{ item_id: '', qty: '', unit_price: '', expiry_date: '' }])
+  const [tabs, setTabs] = useState<DTab[]>([blankTab()])
+  const [cur, setCur] = useState(0)
+  const [received, setReceived] = useState(localNow())
+  const [confirming, setConfirming] = useState(false)
   const [err, setErr] = useState<unknown>(null)
-  const total = lines.reduce((a, l) => a + Number(l.qty || 0) * Number(l.unit_price || 0), 0)
+  const tab = tabs[cur] ?? tabs[0]
+  const setTab = (patch: Partial<DTab>) => setTabs(tabs.map((t, j) => j === cur ? { ...t, ...patch } : t))
+  const setLine = (i: number, patch: Partial<DLine>) => setTab({ lines: tab.lines.map((x, j) => j === i ? { ...x, ...patch } : x) })
+  const used = (t: DTab) => t.lines.filter((l) => l.item_id && Number(l.qty) > 0)
+  const tabTotal = (t: DTab) => used(t).reduce((a, l) => a + Number(l.qty) * Number(l.unit_price || 0), 0)
+  const filled = tabs.filter((t) => used(t).length > 0)
+  const grand = filled.reduce((a, t) => a + tabTotal(t), 0)
+  const nLines = filled.reduce((a, t) => a + used(t).length, 0)
+  const supName = (id: string) => suppliers.find((x) => x.id === id)?.name ?? 'No supplier'
+  // anything a save would refuse, listed before the summary (F8)
+  const problems = filled.flatMap((t, k) => used(t).filter((l) => items.find((x) => x.id === l.item_id)?.tracks_expiry && !l.expiry_date)
+    .map((l) => `${supName(t.supplier_id)} (tab ${k + 1}): ${items.find((x) => x.id === l.item_id)?.name} needs an expiry date`))
   const submit = async () => {
     setErr(null)
     try {
-      const r = await mutate('receive_delivery', { p_client_uuid: uuid(), p_token: auth.token, p_branch: auth.branchId, p_delivery: {
-        supplier_id: supplier || null, reference_no: ref, payment_method: payment, occurred_at: deviceNow().toISOString(),
-        lines: lines.filter((l) => l.item_id && Number(l.qty) > 0).map((l) => ({ item_id: l.item_id, qty: Number(l.qty), unit_price: Number(l.unit_price), expiry_date: l.expiry_date || null })) } },
+      const r = await mutate('receive_deliveries', { p_client_uuid: uuid(), p_token: auth.token, p_branch: auth.branchId, p_deliveries: filled.map((t) => ({
+        supplier_id: t.supplier_id || null, reference_no: t.reference_no, payment_method: t.payment_method,
+        received_at: new Date(received).toISOString(), occurred_at: deviceNow().toISOString(),
+        lines: used(t).map((l) => ({ item_id: l.item_id, qty: Number(l.qty), unit_price: Number(l.unit_price || 0), expiry_date: l.expiry_date || null })) })) },
         { queueable: true, label: 'Delivery', branch_id: auth.branchId! })
-      toast(r.queued ? 'Delivery saved offline — pending sync' : `Delivery saved · ${peso(r.result.total)}`, 'ok')
-      setLines([{ item_id: '', qty: '', unit_price: '', expiry_date: '' }]); setRef('')
-    } catch (e) { setErr(e) }
+      toast(r.queued ? 'Delivery saved offline — pending sync' : `Saved ${r.result.count} deliver${r.result.count === 1 ? 'y' : 'ies'} · ${peso(r.result.total)}`, 'ok')
+      setTabs([blankTab()]); setCur(0); setReceived(localNow()); setConfirming(false)
+    } catch (e) { setErr(e); setConfirming(false) }
   }
   return (
     <div>
       <PageHeader eyebrow="Inventory" title="Receive delivery" />
       <Card>
-        <div className="grid sm:grid-cols-3 gap-3">
-          <Field label="Supplier"><select className={inputCls} value={supplier} onChange={(e) => setSupplier(e.target.value)}>
-            <option value="">—</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
-          <Field label="Reference / invoice no."><input className={inputCls} value={ref} onChange={(e) => setRef(e.target.value)} /></Field>
-          <Field label="Payment"><select className={inputCls} value={payment} onChange={(e) => setPayment(e.target.value)}>
-            {['cash', 'gcash', 'bank', 'terms'].map((m) => <option key={m}>{m}</option>)}</select></Field>
+        <div className="grid sm:grid-cols-3 gap-3 mb-2">
+          <Field label="Received (date and time)"><input type="datetime-local" className={inputCls} value={received} max={localNow()} onChange={(e) => setReceived(e.target.value)} /></Field>
         </div>
-        {lines.map((l, i) => {
+        <div className="flex flex-wrap gap-2 mb-4 border-b border-charcoal-700 pb-3">
+          {tabs.map((t, j) => (
+            <button key={j} onClick={() => setCur(j)} className={`min-h-11 px-4 rounded-xl text-sm ${j === cur ? 'bg-gold-400 text-charcoal-950 font-semibold' : 'bg-charcoal-800'}`}>
+              {t.supplier_id ? supName(t.supplier_id) : `Supplier ${j + 1}`}{used(t).length ? ` · ${used(t).length}` : ''}</button>))}
+          <Button variant="ghost" onClick={() => { setTabs([...tabs, blankTab()]); setCur(tabs.length) }}>+ Supplier</Button>
+          {tabs.length > 1 && <Button variant="ghost" onClick={() => { if (confirm('Remove this supplier tab?')) { setTabs(tabs.filter((_, j) => j !== cur)); setCur(0) } }}>Remove this tab</Button>}
+        </div>
+        <div className="grid sm:grid-cols-3 gap-3">
+          <Field label="Supplier"><select className={inputCls} value={tab.supplier_id} onChange={(e) => setTab({ supplier_id: e.target.value })}>
+            <option value="">—</option>{suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
+          <Field label="Reference / invoice no."><input className={inputCls} value={tab.reference_no} onChange={(e) => setTab({ reference_no: e.target.value })} /></Field>
+          <Field label="Payment"><select className={inputCls} value={tab.payment_method} onChange={(e) => setTab({ payment_method: e.target.value })}>
+            {[['cash', 'Cash'], ['gcash', 'GCash'], ['bank', 'Bank transfer'], ['terms', 'Terms (pay later)']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+        </div>
+        <div className="hidden sm:grid sm:grid-cols-[2fr_1fr_1fr_1fr_auto] gap-2 text-xs text-silver mb-1 px-1">
+          <span>Item</span><span>Quantity</span><span>Price per unit</span><span>Expiry date</span><span className="w-10" /></div>
+        {tab.lines.map((l, i) => {
           const it = items.find((x) => x.id === l.item_id)
+          const base = it && Number(l.qty) > 0 ? amount(Number(l.qty) * Number(it.count_unit_factor), it).main : ''
           return (
-            <div key={i} className="grid grid-cols-2 sm:grid-cols-[2fr_1fr_1fr_1fr_auto] gap-2 mb-2 items-end">
-              <select className={`${inputCls} col-span-2 sm:col-span-1`} value={l.item_id} onChange={(e) => setLines(lines.map((x, j) => j === i ? { ...x, item_id: e.target.value } : x))}>
-                <option value="">Item…</option>{items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-              <input className={inputCls} inputMode="decimal" placeholder={`Qty (${it?.count_unit ?? 'unit'})`} value={l.qty} onChange={(e) => setLines(lines.map((x, j) => j === i ? { ...x, qty: e.target.value } : x))} />
-              <input className={inputCls} inputMode="decimal" placeholder={`₱ per ${it?.count_unit ?? 'unit'}`} value={l.unit_price} onChange={(e) => setLines(lines.map((x, j) => j === i ? { ...x, unit_price: e.target.value } : x))} />
-              <input className={inputCls} type="date" title={it?.tracks_expiry ? 'Expiry date (required)' : 'Expiry date'} required={it?.tracks_expiry}
-                value={l.expiry_date} onChange={(e) => setLines(lines.map((x, j) => j === i ? { ...x, expiry_date: e.target.value } : x))} />
-              <button className="min-h-12 px-3 text-red-300" onClick={() => setLines(lines.filter((_, j) => j !== i))}>✕</button>
+            <div key={i} className="grid grid-cols-2 sm:grid-cols-[2fr_1fr_1fr_1fr_auto] gap-2 mb-3 items-start">
+              <label className="col-span-2 sm:col-span-1"><span className="sm:hidden text-xs text-silver">Item</span>
+                <select className={inputCls} value={l.item_id} onChange={(e) => setLine(i, { item_id: e.target.value })}>
+                  <option value="">Item…</option>{items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+              <label><span className="sm:hidden text-xs text-silver">Quantity ({it?.count_unit ?? 'unit'})</span>
+                <input className={inputCls} inputMode="decimal" placeholder={`Qty (${it?.count_unit ?? 'unit'})`} value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} />
+                {base && it?.count_unit_factor != 1 && <span className="block text-xs text-gold-300 mt-1">= {base}</span>}</label>
+              <label><span className="sm:hidden text-xs text-silver">₱ per {it?.count_unit ?? 'unit'}</span>
+                <input className={inputCls} inputMode="decimal" placeholder={`₱ per ${it?.count_unit ?? 'unit'}`} value={l.unit_price} onChange={(e) => setLine(i, { unit_price: e.target.value })} /></label>
+              <label><span className="sm:hidden text-xs text-silver">Expiry date{it?.tracks_expiry ? ' (required)' : ''}</span>
+                <input className={`${inputCls} ${it?.tracks_expiry && !l.expiry_date && l.item_id ? '!border-warn' : ''}`} type="date" required={it?.tracks_expiry}
+                  value={l.expiry_date} onChange={(e) => setLine(i, { expiry_date: e.target.value })} />
+                <span className="block text-xs text-silver mt-1">{it ? (it.tracks_expiry ? 'Expiry required' : 'Expiry optional') : ''}</span></label>
+              <button className="min-h-12 px-3 text-red-300" aria-label="Remove line" onClick={() => setTab({ lines: tab.lines.filter((_, j) => j !== i) })}>✕</button>
             </div>
           )
         })}
         <div className="flex flex-wrap items-center gap-3 mt-3">
-          <Button variant="ghost" onClick={() => setLines([...lines, { item_id: '', qty: '', unit_price: '', expiry_date: '' }])}>+ Line</Button>
-          <span className="ml-auto text-lg">Total <strong>{peso(total)}</strong></span>
-          <Button variant="gold" onClick={submit}>Save delivery</Button>
+          <Button variant="ghost" onClick={() => setTab({ lines: [...tab.lines, blankLine()] })}>+ Line</Button>
+          <span className="ml-auto text-sm text-silver">This supplier <strong className="text-[#ece6da]">{peso(tabTotal(tab))}</strong></span>
+          <span className="text-lg">All suppliers <strong>{peso(grand)}</strong></span>
+          <Button variant="gold" disabled={!nLines} onClick={() => setConfirming(true)}>Save delivery</Button>
         </div>
         <ErrorBox error={err} />
       </Card>
+      {confirming && (
+        <Modal open onClose={() => setConfirming(false)} title="Save this delivery?">
+          <p className="mb-3">{filled.length} supplier{filled.length === 1 ? '' : 's'}, {nLines} line{nLines === 1 ? '' : 's'}, {peso(grand)} · received {dateTime(new Date(received).toISOString())}</p>
+          {filled.map((t, k) => (
+            <div key={k} className="flex justify-between border-b border-charcoal-700 py-2 text-sm"><span>{supName(t.supplier_id)}{t.reference_no ? ` · ${t.reference_no}` : ''} · {t.payment_method}</span><span>{used(t).length} lines · {peso(tabTotal(t))}</span></div>))}
+          {problems.length > 0 && <div className="rounded-xl bg-bad-bg text-bad p-3 my-3 text-sm">{problems.map((x) => <div key={x}>{x}</div>)}</div>}
+          <div className="flex gap-2 mt-4">
+            <Button className="flex-1" onClick={() => setConfirming(false)}>Back</Button>
+            <Button variant="gold" className="flex-1" disabled={problems.length > 0} onClick={submit}>Save all</Button>
+          </div>
+        </Modal>
+      )}
     </div>
   )
 }

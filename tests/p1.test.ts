@@ -96,3 +96,22 @@ describe('F9 stock log', () => {
     await expectCode(t.rpc(ids.phone1.auth, 'list_stock_movements', { p_branch: ids.candon, p_from: '2026-12-01', p_to: '2026-12-31' }, ben), 'FORBIDDEN')
   })
 })
+
+describe('F8 deliveries', () => {
+  it('saves several suppliers together, in grams, or nothing if one line is wrong', async () => {
+    const rico = await t.pin(ids.kitchenTab, ids.kitchen)
+    const raw = (await t.db.query<any>(`select id, name, tracks_expiry, count_unit_factor from items where branch_id = $1 and stage = 'raw' and base_unit = 'g' and is_active order by tracks_expiry, name limit 2`, [ids.candon])).rows
+    const sup = (await t.db.query<any>(`select id from suppliers where branch_id = $1 limit 2`, [ids.candon])).rows
+    const before = async (id: string) => Number((await t.one<any>(`select coalesce((select qty_on_hand from item_stock_levels where item_id = $1), 0) q`, [id])).q)
+    const q0 = await before(raw[0].id)
+    const line = (it: any, qty: number) => ({ item_id: it.id, qty, unit_price: 100, expiry_date: it.tracks_expiry ? '2026-12-20' : null })
+    const bad = [{ supplier_id: sup[0]?.id ?? null, lines: [line(raw[0], 2)] }, { supplier_id: sup[1]?.id ?? null, lines: [{ item_id: raw[1].id, qty: 0, unit_price: 1 }] }]
+    await expectCode(t.rpc(ids.kitchenTab.auth, 'receive_deliveries', { p_client_uuid: uuid(), p_token: rico, p_branch: ids.candon, p_deliveries: bad }, rico), 'BAD_INPUT')
+    expect(await before(raw[0].id)).toBe(q0)
+    const r = await t.rpc(ids.kitchenTab.auth, 'receive_deliveries', { p_client_uuid: uuid(), p_token: rico, p_branch: ids.candon,
+      p_deliveries: [{ supplier_id: sup[0]?.id ?? null, received_at: '2026-12-05T08:00:00+08:00', lines: [line(raw[0], 2.5)] },
+                     { supplier_id: sup[1]?.id ?? null, lines: [line(raw[1], 1)] }] }, rico)
+    expect(r.count).toBe(2)
+    expect(await before(raw[0].id)).toBe(q0 + 2.5 * Number(raw[0].count_unit_factor))
+  })
+})
