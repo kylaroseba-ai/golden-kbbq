@@ -5,6 +5,7 @@ import { deviceNow, useNow, useRpc, useWakeLock } from '../lib/hooks'
 import { mutate } from '../lib/outbox'
 import { time } from '../lib/format'
 import { Button, Empty, StatusChip, useToast } from '../components/ui'
+import { DeliveryPage, PrepPage, StockPage, WastePage } from './Inventory'
 
 let audio: AudioContext | null = null
 function chime(volume: number) {
@@ -26,7 +27,11 @@ export function Kitchen() {
   const { t } = useTranslation()
   const toast = useToast()
   const now = useNow()
-  const [started, setStarted] = useState(false)
+  // F4: service mode is remembered on the device, so a reload or another screen doesn't end it
+  const [started, setStartedState] = useState(localStorage.getItem('gkb-service') === '1')
+  const setStarted = (v: boolean) => { setStartedState(v); if (v) localStorage.setItem('gkb-service', '1'); else localStorage.removeItem('gkb-service') }
+  const [soundOn, setSoundOn] = useState(!!audio && audio.state === 'running')
+  const [panel, setPanel] = useState<'' | 'deliveries' | 'prep' | 'stock' | 'waste'>('')
   const [volume, setVolume] = useState(Number(localStorage.getItem('gkb-volume') ?? 0.6))
   const wake = useWakeLock(started)
   // Dispatch prepares and plates meat and side dishes; the kitchen cooks. Each has its own screen (v0.6).
@@ -51,7 +56,7 @@ export function Kitchen() {
     if (seen.current) {
       const added = [...ids].filter((id) => !seen.current!.has(id))
       if (added.length) {
-        if (started) chime(volume)
+        if (started && audio?.state === 'running') chime(volume)
         setFresh(new Set(added))
         setTimeout(() => setFresh(new Set()), 5000)
       }
@@ -59,12 +64,21 @@ export function Kitchen() {
     seen.current = ids
   }, [q.data]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Browsers block sound until someone taps; this also turns on the wake lock.
-  if (!started || (audio && audio.state !== 'running')) {
+  // Browsers block sound until someone taps the page. After a reload the queue shows at once,
+  // and the first tap anywhere turns the chime back on.
+  const unlock = async () => { audio ??= new AudioContext(); await audio.resume(); setSoundOn(audio.state === 'running') }
+  useEffect(() => {
+    if (!started || soundOn) return
+    const h = () => { unlock() }
+    window.addEventListener('pointerdown', h, { once: true })
+    return () => window.removeEventListener('pointerdown', h)
+  }, [started, soundOn]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!started) {
     return (
       <div className="grid place-items-center min-h-[60vh]">
         <button className="rounded-3xl bg-gold-400 text-charcoal-950 font-display text-3xl font-bold px-14 py-10 shadow-[0_0_60px_rgba(212,176,98,.25)]"
-          onClick={async () => { audio ??= new AudioContext(); await audio.resume(); chime(volume); setStarted(true) }}>
+          onClick={async () => { await unlock(); chime(volume); setStarted(true) }}>
           ▶ {t('start_service')}
         </button>
       </div>
@@ -95,7 +109,25 @@ export function Kitchen() {
           <input type="range" min={0.05} max={1} step={0.05} value={volume} onChange={(e) => { setVolume(Number(e.target.value)); localStorage.setItem('gkb-volume', e.target.value) }} />
         </label>
         <Button onClick={() => chime(volume)}>Test chime</Button>
+        <Button onClick={() => { if (confirm('End service on this tablet?')) setStarted(false) }}>End service</Button>
       </div>
+      {!soundOn && <button onClick={unlock} className="w-full mb-3 rounded-xl bg-warn-bg text-warn border border-warn/40 px-4 py-3 text-left font-semibold">🔇 Tap anywhere to turn the chime back on</button>}
+      <div className="flex flex-wrap gap-2 mb-4">
+        {([['deliveries', 'Deliveries'], ['prep', 'Prep'], ['stock', 'Live stock'], ['waste', 'Waste']] as const).map(([k, l]) => (
+          <button key={k} onClick={() => setPanel(k)} className="min-h-11 px-4 rounded-xl bg-charcoal-800 border border-charcoal-700 text-sm">{l} ›</button>))}
+      </div>
+      {panel && (
+        // F4: these open as a panel over the queue; tickets keep updating and chiming underneath
+        <div className="fixed inset-0 z-40 flex justify-end bg-black/50" onClick={() => setPanel('')}>
+          <div className="h-full w-full max-w-4xl overflow-y-auto bg-charcoal-950 border-l border-charcoal-700 p-4 sm:p-6" onClick={(e) => e.stopPropagation()}>
+            <div className="flex justify-between items-center mb-2">
+              <span className="text-sm text-silver">{tickets.length} ticket(s) waiting on the queue</span>
+              <Button onClick={() => setPanel('')}>✕ Back to queue</Button>
+            </div>
+            {panel === 'deliveries' ? <DeliveryPage /> : panel === 'prep' ? <PrepPage /> : panel === 'stock' ? <StockPage /> : <WastePage />}
+          </div>
+        </div>
+      )}
       {tickets.length === 0 && <Empty>{station === 'dispatch' ? 'Nothing to plate. Meat and side-dish refills appear here automatically.' : 'Nothing to cook. Cooked items appear here automatically.'}</Empty>}
       <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
         {tickets.map((tk) => {
