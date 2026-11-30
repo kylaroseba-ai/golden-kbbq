@@ -33,3 +33,4 @@ supabase/.branches
 
 # Generated from business spreadsheets (sales, stock): never committed
 supabase/setup/generated/
+report-samples/

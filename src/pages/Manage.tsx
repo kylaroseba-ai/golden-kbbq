@@ -6,6 +6,7 @@ import { DevicesAdmin, PeopleAdmin } from './SetupPeople'
 import { deviceNow, useRpc } from '../lib/hooks'
 import { flushOutbox, localDb, mutate } from '../lib/outbox'
 import { dateTime, manilaDate, peso, qty, time } from '../lib/format'
+import { buildReport, fileName, fmt, period, saveBlob, toCsv, toPdf, totals } from '../lib/reportExport'
 import { Avatar, Button, Card, CardTitle, Empty, ErrorBox, Field, LevelBar, Modal, PageHeader, Pill, Stat, StatusChip, inputCls, useToast } from '../components/ui'
 
 // ───── 8.1 Owner dashboard ─────
@@ -129,31 +130,29 @@ export function displayStatus(s: { status: string; qty?: number | string; reorde
   return Number(s.qty) <= Number(s.reorder_level) * 1.25 ? 'near' : 'ok'
 }
 
-// ───── 8.2 Reports (CSV export) ─────
+// ───── 8.2 Reports (CSV + PDF export, R-EXPORT) ─────
 const REPORTS = [
-  ['report_sales_summary', 'Sales summary'], ['report_usage', 'Weekly usage tracker'], ['report_avg_cost', 'Average ingredient cost'],
-  ['report_waste', 'Waste summary'], ['report_variance', 'Variance report'], ['report_refills', 'Refill analytics'],
-  ['report_attendance', 'Attendance (for payroll)'],
+  ['report_sales_summary', 'Sales summary'], ['report_avg_cost', 'Average ingredient cost'], ['report_usage', 'Weekly usage tracker'],
+  ['report_attendance', 'Attendance (for payroll)'], ['report_waste', 'Waste summary'], ['report_variance', 'Variance report'], ['report_refills', 'Refill analytics'],
 ] as const
-
-function toCsv(rows: any[]): string {
-  if (!rows.length) return ''
-  const cols = [...new Set(rows.flatMap((r) => Object.keys(r)))]
-  const esc = (v: unknown) => { const s = typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s }
-  return [cols.join(','), ...rows.map((r) => cols.map((c) => esc(r[c])).join(','))].join('\n')
-}
 
 export function Reports() {
   const auth = useAuth()
+  const toast = useToast()
   const [rep, setRep] = useState<string>('report_sales_summary')
   const [from, setFrom] = useState(manilaDate(new Date(deviceNow().getTime() - 6 * 86400_000)))
   const [to, setTo] = useState(manilaDate(deviceNow()))
+  const [busy, setBusy] = useState(false)
   const r = useRpc<any>(rep, { p_branch: auth.branchId, p_from: from, p_to: to })
-  const tables: [string, any[]][] = !r.data ? [] : Array.isArray(r.data) ? [['rows', r.data]]
-    : Object.entries(r.data).map(([k, v]) => [k, Array.isArray(v) ? v : v && typeof v === 'object' ? Object.entries(v).map(([kk, vv]) => ({ key: kk, value: vv })) : [{ value: v }]])
-  const download = (name: string, rows: any[]) => {
-    const blob = new Blob([toCsv(rows)], { type: 'text/csv' })
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${rep}-${name}-${from}-${to}.csv`; a.click()
+  const branch = auth.branches.find((b) => b.id === auth.branchId)?.name ?? 'Branch'
+  const doc = r.data === undefined ? null : buildReport(rep, r.data, { branch, from, to, preparedBy: auth.userName ?? 'Staff' })
+  const csv = () => { if (doc) saveBlob(new Blob([toCsv({ ...doc, preparedAt: new Date() })], { type: 'text/csv;charset=utf-8' }), fileName(doc, 'csv')) }
+  const pdf = async () => {
+    if (!doc) return
+    setBusy(true)
+    try { saveBlob(await toPdf({ ...doc, preparedAt: new Date() }), fileName(doc, 'pdf')) }
+    catch (e) { toast(`Could not make the PDF: ${(e as Error).message}`, 'error') }
+    finally { setBusy(false) }
   }
   return (
     <div>
@@ -161,21 +160,27 @@ export function Reports() {
         <select className={`${inputCls} !w-60`} value={rep} onChange={(e) => setRep(e.target.value)}>{REPORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         <input type="date" className={`${inputCls} !w-40`} value={from} onChange={(e) => setFrom(e.target.value)} />
         <input type="date" className={`${inputCls} !w-40`} value={to} onChange={(e) => setTo(e.target.value)} />
+        <Button variant="ghost" disabled={!doc} onClick={csv}>Download CSV</Button>
+        <Button disabled={!doc || busy} onClick={pdf}>{busy ? 'Making PDF…' : 'Download PDF'}</Button>
       </PageHeader>
       <ErrorBox error={r.error} />
-      {tables.map(([name, rows]) => (
-        <Card key={name} className="mb-4">
-          <div className="flex justify-between items-center mb-2"><h3 className="font-bold capitalize">{name.replace(/_/g, ' ')}</h3>
-            {rows.length > 0 && <Button variant="ghost" onClick={() => download(name, rows)}>Export CSV</Button>}</div>
-          {rows.length === 0 ? <p className="text-silver text-sm">No data.</p> : (
-            <div className="overflow-x-auto"><table className="w-full text-sm">
-              <thead className="text-silver text-left"><tr>{Object.keys(rows[0]).filter((k) => k !== 'trend').map((k) => <th key={k} className="p-1.5 whitespace-nowrap">{k.replace(/_/g, ' ')}</th>)}</tr></thead>
-              <tbody>{rows.slice(0, 300).map((row, i) => <tr key={i} className="border-t border-charcoal-800">{Object.entries(row).filter(([k]) => k !== 'trend').map(([k, v]) =>
-                <td key={k} className="p-1.5 whitespace-nowrap">{typeof v === 'number' || (typeof v === 'string' && /^-?\d+\.\d+$/.test(v)) ? Number(v).toLocaleString('en-PH', { maximumFractionDigits: 2 }) : typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? '—')}</td>)}</tr>)}</tbody>
-            </table></div>
-          )}
-        </Card>
-      ))}
+      {doc && <>
+        <p className="text-silver text-sm mb-3">{doc.subtitle} · {period(from, to)}</p>
+        {doc.summary.length > 0 && <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-3 mb-4">{doc.summary.map((s) => <Stat key={s.label} label={s.label} value={s.value} />)}</div>}
+        {doc.sections.map((s) => { const t = totals(s); const right = (k?: string) => (k && k !== 'text' ? 'text-right' : 'text-left'); return (
+          <Card key={s.title} className="mb-4">
+            <h3 className="font-bold mb-2">{s.title}</h3>
+            {s.rows.length === 0 ? <p className="text-silver text-sm">{s.empty ?? 'No data.'}</p> : (
+              <div className="overflow-x-auto"><table className="w-full text-sm">
+                <thead className="text-silver"><tr>{s.cols.map((c) => <th key={c.key} className={`p-1.5 whitespace-nowrap ${right(c.kind)}`}>{c.label}</th>)}</tr></thead>
+                <tbody>{s.rows.slice(0, 300).map((row, i) => <tr key={i} className={`border-t border-charcoal-800 ${s.highlight?.(row) ? 'bg-amber-500/10' : ''}`}>
+                  {s.cols.map((c) => <td key={c.key} className={`p-1.5 whitespace-nowrap ${right(c.kind)}`}>{fmt(row[c.key], c.kind) || '—'}</td>)}</tr>)}</tbody>
+                {t && <tfoot><tr className="border-t-2 border-gold-400 font-bold">{s.cols.map((c) => <td key={c.key} className={`p-1.5 whitespace-nowrap ${right(c.kind)}`}>{fmt(t[c.key], c.kind)}</td>)}</tr></tfoot>}
+              </table></div>
+            )}
+          </Card>) })}
+        {doc.notes.map((x) => <p key={x} className="text-silver text-xs mb-1">{x}</p>)}
+      </>}
     </div>
   )
 }
