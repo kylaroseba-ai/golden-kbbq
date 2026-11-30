@@ -133,7 +133,7 @@ SUPPLY_SECTIONS = {
     "CHARCOAL": ("Charcoal, Gas & Ice", PC),
     "DELIVERY MATERIALS": ("Take-out & Delivery Packaging", PC),
 }
-SUPPLY_UNITS = {"WOODEN CHOPSTICK": PC,  # counted in pieces from go-live (P1-3); the Excel counts packs
+SUPPLY_UNITS = {"WOODEN CHOPSTICK": PACK,  # a pack is one pair (Kyla, Nov 30)
                 "PREMIUM CHARCOAL": SACK, "LOCAL CHARCOAL": SACK, "TUBE ICE": SACK, "LPG": ("pc", "tank", 1),
                 "ICE CREAM SPOON": PACK, "10*14 KIMCHI POUCH": PACK, "8*12 LETTUCE POUCH": PACK}
 SUPPLY_RENAME = {"BLUE BALDE": "Blue Pail", "ZONROX": "Zonrox (bleach)", "DOWNY": "Downy (fabric softener)",
@@ -269,6 +269,7 @@ if unmapped:
 TEN_KG = {"Pork Belly (frozen)", "Pork Shoulder (frozen)", "Beef Shortplate (frozen)", "Chicken (frozen)", "Cabbage",
           "Potato Marble (raw)", "Cooking Oil", "Korean Fishcake (raw)", "Melted Cheese", "Rice (uncooked)", "Frying Powder",
           "Chili Paste (gochujang)", "Ssamjang", "Kimchi (bulk)", "Glass Noodles"}
+TWO_KG = {"Cooking Alcohol", "Thick Chili Powder"}
 
 cat_order = []
 item_rows, opening_rows, no_cost = [], [], []
@@ -283,11 +284,14 @@ for sort, (section, xname, name, cat, stage, unit, flags) in enumerate(items, 1)
     reorder = par = 0
     if stage in ("raw", "resale", "supply") and avg > 0:
         reorder, par = round(avg * 3), round(avg * 7)
-    # F2 (Kyla, Nov 30): 10 kg alert on the big bought items; 5 pcs on piece items; chopsticks 100 pcs.
+    # F2 (Kyla, Nov 30): 10 kg alert on the big bought items; 2 kg on cooking alcohol and thick chili powder;
+    # 5 pcs on piece items; chopsticks stay in packs (a pack is one pair), alert at 50 packs.
     if name in TEN_KG:
         reorder = 10000
+    elif name in TWO_KG:
+        reorder = 2000
     elif base == "pc" and stage in ("raw", "resale", "supply"):
-        reorder = 100 if name == "Wooden Chopstick" else max(reorder, 5)
+        reorder = 50 if name == "Wooden Chopstick" else max(reorder, 5)
     if par and par < reorder:
         par = 0   # suggested order then uses 2 × alert level
     item_rows.append({"name": name, "category": cat, "stage": stage, "base": base, "unit": cu, "factor": factor,
@@ -300,9 +304,7 @@ for sort, (section, xname, name, cat, stage, unit, flags) in enumerate(items, 1)
     if rec:
         _u, opening, new, closing, _use = rec
         qty = closing if closing is not None else opening   # supply rows often only fill "opening"
-        if name == "Wooden Chopstick":
-            report.append("Wooden Chopstick: the Excel counts packs, the system counts pieces; no opening stock loaded (count pieces on go-live day).")
-        elif qty and qty > 0:
+        if qty and qty > 0:
             cost = COST_PER_G.get(name)
             opening_rows.append({"name": name, "qty": qty, "cost": round(cost, 6) if cost else None,
                                  "shelf": flags.get("shelf") if flags.get("expiry") else None})
@@ -316,7 +318,8 @@ MENU = [
          "meats": ["Samgyupsal", "Daepae", "Moksal", "Yangyum Samgyupsal", "Gochujang Samgyupsal",
                    "Woo Samgyupsal (beef)", "Yangyum Woo Samgyupsal (beef)"],
          # First serving per person (Kyla, Nov 30): meat with sauce 120 g, meat without sauce 80 g, side dishes 50 g.
-         # "Plain Beef" = Woo Samgyupsal (beef). Kimchi Soup is not an inventory item yet, so it isn't deducted.
+         # "Plain Beef" = Woo Samgyupsal (beef); Yangyum Woo Beef = Yangyum Woo Samgyupsal (beef). Salad and Kimchi Soup
+         # are not inventory items, so they aren't deducted: 1,410 g per person (Kyla, Nov 30).
          "first_serving": [(n, 120) for n in ["Gochujang Samgyupsal", "Yangyum Samgyupsal", "Yangyum Woo Samgyupsal (beef)"]]
                           + [(n, 80) for n in ["Samgyupsal", "Daepae", "Enoki", "Moksal", "Woo Samgyupsal (beef)"]]
                           + [(n, 50) for n in ["Kimchi", "Potato Marble", "Chicken Poppers", "Japchae", "Korean Salad", "Meatballs",
