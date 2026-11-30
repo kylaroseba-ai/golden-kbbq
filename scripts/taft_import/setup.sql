@@ -78,9 +78,9 @@ begin
       is_refillable = excluded.is_refillable, is_meat = excluded.is_meat, is_watch = excluded.is_watch,
       tracks_expiry = excluded.tracks_expiry, shelf_life_days = excluded.shelf_life_days, near_expiry_days = excluded.near_expiry_days,
       station = excluded.station, sort_order = excluded.sort_order, is_active = true,
-      -- levels and supplier: keep what a manager already set
-      reorder_level = case when it.reorder_level = 0 then excluded.reorder_level else it.reorder_level end,
-      par_level = case when it.par_level = 0 then excluded.par_level else it.par_level end,
+      -- levels and supplier: keep what a manager already set, unless this run was built with GKB_REPLACE_LEVELS=1
+      reorder_level = case when it.reorder_level = 0 or coalesce((d->>'replace_levels')::boolean, false) then excluded.reorder_level else it.reorder_level end,
+      par_level = case when it.par_level = 0 or coalesce((d->>'replace_levels')::boolean, false) then excluded.par_level else it.par_level end,
       default_supplier_id = coalesce(it.default_supplier_id, excluded.default_supplier_id)
     returning id into v_id;
     insert into item_stock_levels(branch_id, item_id) values (v_branch, v_id) on conflict do nothing;
@@ -137,6 +137,16 @@ begin
         select v_branch, v_menu, i2.id from items i2
          where i2.branch_id = v_branch and i2.is_active and i2.is_refillable
            and (not i2.is_meat or i2.name in (select jsonb_array_elements_text(y->'meats')));
+        -- first serving per person: what goes to the table when it opens (B2), deducted from stock
+        if y ? 'first_serving' then
+          if exists (select 1 from jsonb_array_elements(y->'first_serving') e where not v_items ? (e->>0)) then
+            raise exception 'First serving names an item that is not loaded: %',
+              (select string_agg(e->>0, ', ') from jsonb_array_elements(y->'first_serving') e where not v_items ? (e->>0));
+          end if;
+          delete from portion_rules where menu_item_id = v_menu;
+          insert into portion_rules(branch_id, menu_item_id, item_id, qty, basis)
+          select v_branch, v_menu, (v_items->>(e->>0))::uuid, (e->>1)::numeric, 'per_person' from jsonb_array_elements(y->'first_serving') e;
+        end if;
       else
         delete from portion_rules where menu_item_id = v_menu;
         if y ? 'deducts' then
