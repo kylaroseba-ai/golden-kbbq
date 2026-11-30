@@ -47,7 +47,7 @@ export default function App() {
             <Route path="counts/new/:type" element={<Gate roles={['kitchen', 'manager']}><CountSheet /></Gate>} />
             <Route path="counts/:id" element={<Gate roles={['kitchen', 'manager']}><CountDetail /></Gate>} />
             <Route path="suppliers" element={<Gate roles={['manager', 'kitchen']}><SuppliersPage /></Gate>} />
-            <Route path="reorder" element={<Gate roles={['manager']}><ReorderPage /></Gate>} />
+            <Route path="reorder" element={<Gate roles={['kitchen', 'manager']}><ReorderPage /></Gate>} />
             <Route path="reports" element={<Gate roles={['manager']}><Reports /></Gate>} />
             <Route path="admin" element={<Gate roles={['manager']}><AdminPage /></Gate>} />
             <Route path="time" element={<TimeClock />} />

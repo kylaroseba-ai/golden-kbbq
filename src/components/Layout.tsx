@@ -22,7 +22,7 @@ const NAV: NavItem[] = [
   { to: '/prep', key: 'prep', label: 'Prep', icon: '✂', roles: ['kitchen', 'manager'], group: 'Inventory' },
   { to: '/waste', key: 'waste', label: 'Waste log', icon: '⌫', roles: ['kitchen', 'manager', 'owner'], group: 'Inventory' },
   { to: '/counts', key: 'counts', label: 'Counts', icon: '#', roles: ['kitchen', 'manager'], badge: 'counts', group: 'Inventory' },
-  { to: '/reorder', key: 'reorder', label: 'Reorder', icon: '↻', roles: ['manager', 'owner'], badge: 'reorder', group: 'Inventory' },
+  { to: '/reorder', key: 'reorder', label: 'Reorder', icon: '↻', roles: ['kitchen', 'manager', 'owner'], badge: 'reorder', group: 'Inventory' },
   { to: '/suppliers', key: 'suppliers', label: 'Suppliers', icon: '☎', roles: ['manager', 'owner', 'kitchen'], group: 'Inventory' },
   { to: '/shifts', key: 'shifts', label: 'Staff & shifts', icon: '☰', roles: ['manager', 'owner'], badge: 'staff', group: 'Back office' },
   { to: '/reports', key: 'reports', label: 'Reports', icon: '◫', roles: ['manager', 'owner'], group: 'Back office' },

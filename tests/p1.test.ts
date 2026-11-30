@@ -115,3 +115,40 @@ describe('F8 deliveries', () => {
     expect(await before(raw[0].id)).toBe(q0 + 2.5 * Number(raw[0].count_unit_factor))
   })
 })
+
+describe('F3 reorder workflow', () => {
+  it('kitchen lists low items and submits; manager approval waits for every physical check; manager can approve for JD with a note', async () => {
+    // make one bought item low, with no par level (it used to be skipped)
+    const it = await t.one<any>(`select id, count_unit_factor from items where branch_id = $1 and stage = 'raw' and is_active order by name limit 1`, [ids.candon])
+    await t.db.query(`update items set par_level = 0, reorder_level = 999999 where id = $1`, [it.id])
+    const rico = await t.pin(ids.kitchenTab, ids.kitchen)
+    const k = (name: string, args: object) => t.rpc(ids.kitchenTab.auth, name, { p_token: rico, ...args }, rico)
+    const list = await k('generate_reorder_list', { p_branch: ids.candon })
+    const line = list.lines.find((x: any) => x.item_id === it.id)
+    expect(Number(line.suggested_qty)).toBeGreaterThan(0)
+    // running it again adds nothing twice
+    const again = await k('generate_reorder_list', { p_branch: ids.candon })
+    expect(again.id).toBe(list.id)
+    expect(again.lines.length).toBe(list.lines.length)
+    expect((await k('add_to_reorder', { p_branch: ids.candon, p_item_id: it.id })).status).toBe('already')
+    await k('submit_reorder', { p_list_id: list.id })
+    const n = await t.rpc(ids.manager.auth, 'get_notifications', { p_branch: ids.candon })
+    expect(n.some((x: any) => x.kind === 'reorder_submitted' && x.ref_id === list.id)).toBe(true)
+    // manager can't approve until every line is checked
+    await expectCode(t.rpc(ids.manager.auth, 'approve_reorder', { p_list_id: list.id, p_level: 'manager' }), 'NOT_CHECKED')
+    for (const x of again.lines) await k('check_reorder_line', { p_list_id: list.id, p_item_id: x.item_id, p_counted_count: 1 })
+    const checked = await t.rpc(ids.manager.auth, 'get_reorder_list', { p_list_id: list.id })
+    expect(checked.lines.every((x: any) => x.checked_at && x.checked_by_name)).toBe(true)
+    await t.rpc(ids.manager.auth, 'approve_reorder', { p_list_id: list.id, p_level: 'manager' })
+    // kitchen can no longer change it; a manager approves for JD only with a note
+    await expectCode(k('check_reorder_line', { p_list_id: list.id, p_item_id: it.id, p_counted_count: 2 }), 'LOCKED')
+    await expectCode(t.rpc(ids.manager.auth, 'approve_reorder_for_owner', { p_list_id: list.id, p_note: ' ' }), 'REASON_REQUIRED')
+    const done = await t.rpc(ids.manager.auth, 'approve_reorder_for_owner', { p_list_id: list.id, p_note: 'JD away until Dec 9' })
+    expect(done.status).toBe('owner_approved')
+    expect(done.owner_away_note).toBe('JD away until Dec 9')
+    expect(done.owner_is_owner).toBe(false)
+    // servers still can't open reorder lists
+    const ben = await t.pin(ids.phone1, ids.server1)
+    await expectCode(t.rpc(ids.phone1.auth, 'list_reorder_lists', { p_branch: ids.candon }, ben), 'FORBIDDEN')
+  })
+})

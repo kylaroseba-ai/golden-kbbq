@@ -104,6 +104,8 @@ describe('§5 inventory', () => {
     const list = await t.rpc(ids.manager.auth, 'generate_reorder_list', { p_branch: ids.candon })
     const line = list.lines.find((l: any) => l.item_id === pork)
     expect(Number(line.suggested_qty)).toBe(35000 - 10000)
+    // every line is physically checked before the manager approves (F3)
+    for (const l of list.lines) await t.rpc(ids.manager.auth, 'check_reorder_line', { p_list_id: list.id, p_item_id: l.item_id, p_counted_count: 1 })
     await t.rpc(ids.manager.auth, 'approve_reorder', { p_list_id: list.id, p_level: 'manager' })
     await expectCode(t.rpc(ids.manager.auth, 'mark_reorder_ordered', { p_list_id: list.id }), 'NEEDS_OWNER')
     await expectCode(t.rpc(ids.manager.auth, 'approve_reorder', { p_list_id: list.id, p_level: 'owner' }), 'FORBIDDEN')

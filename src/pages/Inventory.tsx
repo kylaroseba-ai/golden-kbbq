@@ -613,66 +613,89 @@ export function ReorderPage() {
   const auth = useAuth()
   const toast = useToast()
   const lists = useRpc<any[]>('list_reorder_lists', { p_branch: auth.branchId })
-  const [openId, setOpenId] = useState<string | null>(null)
+  const [openId, setOpenId] = useState<string | null>(new URLSearchParams(location.search).get('list'))
+  const STATUS: Record<string, string> = { draft: 'Draft', submitted: 'Submitted · waiting for manager', manager_approved: 'Manager approved · waiting for JD',
+    owner_approved: 'Approved', ordered: 'Ordered', received: 'Received', rejected: 'Rejected' }
   return (
     <div>
-      <PageHeader eyebrow="Inventory" title="Reorder lists">
-        {isManager(auth.role) && auth.role !== 'owner' && <Button variant="gold" onClick={() => mutate('generate_reorder_list', { p_token: auth.token, p_branch: auth.branchId })
-          .then((r) => { setOpenId(r.result.id); lists.refetch() }).catch((e) => toast(e.message, 'error'))}>Generate from low stock</Button>}
+      <PageHeader eyebrow="Inventory" title="Reorder requests">
+        {auth.can('kitchen', 'manager') && auth.role !== 'owner' && <Button variant="gold" onClick={() => mutate('generate_reorder_list', { p_token: auth.token, p_branch: auth.branchId })
+          .then((r) => { setOpenId(r.result.id); lists.refetch(); toast(`${r.result.lines.length} item(s) on the request`, 'ok') }).catch((e) => toast(e.message, 'error'))}>List all low and out items</Button>}
       </PageHeader>
-      <p className="text-sm text-silver mb-3">draft → manager approves → JD approves → ordered → received. A manager's approval alone never releases an order.</p>
+      <p className="text-sm text-silver mb-3">Kitchen adds items and submits → staff physically check each line → manager approves → JD gives final approval (or a manager approves for JD when he is away, with a note) → ordered → received.</p>
       <Card>
-        {(lists.data ?? []).length === 0 && <Empty>No reorder lists.</Empty>}
+        {(lists.data ?? []).length === 0 && <Empty>No reorder requests yet. Tap "List all low and out items", or use "Add to reorder list" on a Low / Out alert.</Empty>}
         {(lists.data ?? []).map((l) => (
-          <button key={l.id} className="w-full flex justify-between border-b border-charcoal-700 py-3 px-2 hover:bg-charcoal-800 rounded" onClick={() => setOpenId(l.id)}>
-            <span>{dateTime(l.created_at)} · {l.lines} items</span><span>{peso(l.est_total)} · <strong className="capitalize">{l.status.replace('_', ' ')}</strong></span>
+          <button key={l.id} className="w-full flex flex-wrap justify-between gap-2 border-b border-charcoal-700 py-3 px-2 hover:bg-charcoal-800 rounded text-left" onClick={() => setOpenId(l.id)}>
+            <span>{dateTime(l.created_at)} · {l.lines} items</span><span>{l.est_total != null ? `${peso(l.est_total)} · ` : ''}<strong>{STATUS[l.status] ?? l.status}</strong></span>
           </button>
         ))}
       </Card>
-      {openId && <ReorderDetail id={openId} onClose={() => { setOpenId(null); lists.refetch() }} />}
+      {openId && <ReorderDetail id={openId} status={STATUS} onClose={() => { setOpenId(null); lists.refetch() }} />}
     </div>
   )
 }
 
-function ReorderDetail({ id, onClose }: { id: string; onClose: () => void }) {
+function ReorderDetail({ id, status, onClose }: { id: string; status: Record<string, string>; onClose: () => void }) {
   const auth = useAuth()
   const toast = useToast()
   const l = useRpc<any>('get_reorder_list', { p_list_id: id })
   const d = l.data
-  const act = (name: string, args: Record<string, unknown>) => mutate(name, { p_token: auth.token, p_list_id: id, ...args }).then(() => l.refetch()).catch((e) => toast(e.message, 'error'))
-  const editable = d && (d.status === 'draft' || (d.status === 'manager_approved' && auth.role === 'owner'))
+  const act = (name: string, args: Record<string, unknown>, ok?: string) => mutate(name, { p_token: auth.token, p_list_id: id, ...args })
+    .then(() => { l.refetch(); if (ok) toast(ok, 'ok') }).catch((e) => toast(e.message, 'error'))
+  const isMgr = auth.can('manager'), isOwner = auth.role === 'owner' || auth.role === 'admin'
+  const open = d && (d.status === 'draft' || d.status === 'submitted')
+  const editable = d && (d.status === 'draft' || (d.status === 'submitted' && isMgr) || (d.status === 'manager_approved' && isOwner))
+  const unchecked = (d?.lines ?? []).filter((x: any) => !x.checked_at).length
+  const [counts, setCounts] = useState<Record<string, string>>({})
   const bySupplier = useMemo(() => {
     const m = new Map<string, any[]>()
     for (const x of d?.lines ?? []) m.set(x.supplier_name ?? 'No supplier', [...(m.get(x.supplier_name ?? 'No supplier') ?? []), x])
     return [...m.entries()]
   }, [d])
   if (!d) return null
+  const cu = (x: any, v: number | string | null | undefined) => v == null ? '—' : `${(Number(v) / Number(x.count_unit_factor)).toLocaleString('en-PH', { maximumFractionDigits: 2 })} ${x.count_unit}`
   return (
-    <Modal open onClose={onClose} title={`Reorder · ${d.status.replace('_', ' ')}`} wide>
+    <Modal open onClose={onClose} title={`Reorder · ${status[d.status] ?? d.status}`} wide>
+      {open && unchecked > 0 && <p className="rounded-xl bg-warn-bg text-warn p-3 mb-3 text-sm font-semibold">Have staff double-check before approving: {unchecked} line(s) not physically checked yet.</p>}
+      {(d.lines ?? []).length === 0 && <Empty>No items yet.</Empty>}
       {bySupplier.map(([sup, lines]) => (
         <div key={sup} className="mb-4">
           <div className="flex justify-between items-center mb-1"><h3 className="font-bold">{sup}</h3>
             {['owner_approved', 'ordered'].includes(d.status) && <Button variant="ghost" onClick={() => {
-              const text = `Hi! Order from Golden Korean BBQ Candon:\n${lines.map((x) => `• ${x.name}: ${(x.final_qty / x.count_unit_factor).toFixed(2)} ${x.count_unit}`).join('\n')}\nThank you!`
+              const text = `Hi! Order from Golden Korean BBQ:\n${lines.map((x) => `• ${x.name}: ${(x.final_qty / x.count_unit_factor).toFixed(2)} ${x.count_unit}`).join('\n')}\nThank you!`
               if (navigator.share) navigator.share({ text }).catch(() => {}); else navigator.clipboard.writeText(text).then(() => toast('Message copied', 'ok'))
             }}>Copy / share message</Button>}</div>
           {lines.map((x) => (
-            <div key={x.item_id} className="grid grid-cols-[1fr_110px_100px] gap-2 items-center py-1 border-b border-charcoal-800 text-sm">
-              <span>{x.name} <span className="text-silver">(suggested {(x.suggested_qty / x.count_unit_factor).toFixed(2)})</span></span>
-              {editable ? <input className={`${inputCls} !min-h-10`} inputMode="decimal" defaultValue={(x.final_qty / x.count_unit_factor).toFixed(2)}
-                onBlur={(e) => act('update_reorder_line', { p_item_id: x.item_id, p_final_qty_count: Number(e.target.value) })} />
-                : <span>{(x.final_qty / x.count_unit_factor).toFixed(2)} {x.count_unit}</span>}
-              <span className="text-right">{peso(x.est_cost)}</span>
+            <div key={x.item_id} className="grid sm:grid-cols-[1fr_110px_1.3fr_90px] gap-2 items-center py-2 border-b border-charcoal-800 text-sm">
+              <span>{x.name}<span className="block text-xs text-silver">System says {cu(x, x.on_hand)} · suggested {cu(x, x.suggested_qty)}</span></span>
+              {editable ? <label className="text-xs text-silver">Order ({x.count_unit})<input className={`${inputCls} !min-h-10`} inputMode="decimal" defaultValue={(x.final_qty / x.count_unit_factor).toFixed(2)}
+                onBlur={(e) => Number(e.target.value) !== Number((x.final_qty / x.count_unit_factor).toFixed(2)) && act('update_reorder_line', { p_item_id: x.item_id, p_final_qty_count: Number(e.target.value) })} /></label>
+                : <span>Order {cu(x, x.final_qty)}</span>}
+              <div>
+                {x.checked_at
+                  ? <span className="text-ok text-xs">✓ Physically checked: {cu(x, x.checked_qty)} on hand · {x.checked_by_name} · {dateTime(x.checked_at)}</span>
+                  : open ? <div className="flex gap-1">
+                      <input className={`${inputCls} !min-h-10`} inputMode="decimal" placeholder={`Counted (${x.count_unit})`} value={counts[x.item_id] ?? ''} onChange={(e) => setCounts({ ...counts, [x.item_id]: e.target.value })} />
+                      <Button className="!min-h-10" disabled={counts[x.item_id] == null || counts[x.item_id] === ''} onClick={() => act('check_reorder_line', { p_item_id: x.item_id, p_counted_count: Number(counts[x.item_id]) })}>✓ Checked</Button>
+                    </div> : <span className="text-xs text-silver">Not checked</span>}
+                {x.checked_at && open && <button className="text-xs underline text-silver ml-2" onClick={() => { const v = prompt(`Counted quantity (${x.count_unit})`, String(Number(x.checked_qty) / Number(x.count_unit_factor))); if (v != null && v !== '') act('check_reorder_line', { p_item_id: x.item_id, p_counted_count: Number(v) }) }}>recount</button>}
+              </div>
+              <span className="text-right">{x.est_cost != null ? peso(x.est_cost) : ''}{open && <button className="block ml-auto text-xs text-red-300 underline" onClick={() => { if (confirm(`Remove ${x.name}?`)) act('remove_reorder_line', { p_item_id: x.item_id }) }}>remove</button>}</span>
             </div>
           ))}
         </div>
       ))}
-      <p className="text-sm text-silver mb-3">{d.manager_name && `Manager: ${d.manager_name} ✓ `}{d.owner_name && `· Owner: ${d.owner_name} ✓`}{d.reject_reason && `Rejected: ${d.reject_reason}`}</p>
+      <p className="text-sm text-silver mb-3">
+        {d.submitted_name && `Submitted by ${d.submitted_name} · `}{d.manager_name && `Manager: ${d.manager_name} ✓ `}
+        {d.owner_name && (d.owner_is_owner ? `· JD: ${d.owner_name} ✓` : `· Approved for JD by ${d.owner_name}: “${d.owner_away_note}”`)}{d.reject_reason && `Rejected: ${d.reject_reason}`}</p>
       <div className="flex flex-wrap gap-2">
-        {d.status === 'draft' && isManager(auth.role) && <Button variant="gold" onClick={() => act('approve_reorder', { p_level: 'manager' })}>Approve (manager)</Button>}
+        {d.status === 'draft' && auth.can('kitchen', 'manager') && <Button variant="gold" disabled={!(d.lines ?? []).length} onClick={() => act('submit_reorder', {}, 'Sent to the manager and JD')}>Submit to manager</Button>}
+        {open && isMgr && <Button variant="gold" disabled={unchecked > 0} title={unchecked ? 'Every line must be physically checked first' : ''} onClick={() => act('approve_reorder', { p_level: 'manager' })}>Approve (manager){unchecked ? ` · ${unchecked} unchecked` : ''}</Button>}
         {d.status === 'manager_approved' && auth.role === 'owner' && <Button variant="gold" onClick={() => act('approve_reorder', { p_level: 'owner' })}>Final approval (JD)</Button>}
-        {d.status === 'owner_approved' && isManager(auth.role) && <Button variant="gold" onClick={() => act('mark_reorder_ordered', {})}>Mark ordered</Button>}
-        {['draft', 'manager_approved'].includes(d.status) && isManager(auth.role) && <Button variant="danger" onClick={() => { const r = prompt('Reason for rejecting?'); if (r) act('reject_reorder', { p_reason: r }) }}>Reject</Button>}
+        {d.status === 'manager_approved' && isMgr && auth.role !== 'owner' && <Button onClick={() => { const n = prompt('Approve for JD (owner away). Why can’t JD approve? e.g. “JD away until Dec 9”'); if (n?.trim()) act('approve_reorder_for_owner', { p_note: n }) }}>Approve for JD (owner away)</Button>}
+        {d.status === 'owner_approved' && isMgr && <Button variant="gold" onClick={() => act('mark_reorder_ordered', {})}>Mark ordered</Button>}
+        {['draft', 'submitted', 'manager_approved'].includes(d.status) && isMgr && <Button variant="danger" onClick={() => { const r = prompt('Reason for rejecting?'); if (r) act('reject_reorder', { p_reason: r }) }}>Reject</Button>}
       </div>
     </Modal>
   )

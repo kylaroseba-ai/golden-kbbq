@@ -183,18 +183,37 @@ export function Reports() {
 // ───── Alerts / notifications ─────
 export function AlertsPage() {
   const auth = useAuth()
+  const toast = useToast()
+  const nav = useNavigate()
   const n = useRpc<any[]>('get_notifications', { p_token: auth.token, p_branch: auth.branchId, p_limit: 100 })
   const unread = (n.data ?? []).filter((x) => !x.read).map((x) => x.id)
+  const markRead = (ids: string[]) => mutate('mark_notifications_read', { p_token: auth.token, p_ids: ids }).then(() => n.refetch())
+  // F3: tap an alert to open what it is about (and mark it read)
+  const target = (x: any) => x.ref_table === 'reorder_lists' ? `/reorder?list=${x.ref_id}` : x.ref_table === 'items' ? (auth.can('kitchen', 'manager') ? '/stock' : null)
+    : x.ref_table === 'reservations' ? '/reservations' : null
+  const canReorder = auth.can('kitchen', 'manager') && auth.role !== 'owner'
   return (
     <div>
-      <PageHeader title="Alerts">{unread.length > 0 && <Button onClick={() => mutate('mark_notifications_read', { p_token: auth.token, p_ids: unread }).then(() => n.refetch())}>Mark all read</Button>}</PageHeader>
+      <PageHeader title="Alerts">{unread.length > 0 && <Button onClick={() => markRead(unread)}>Mark all read</Button>}</PageHeader>
       {(n.data ?? []).length === 0 && <Empty>No alerts.</Empty>}
-      {(n.data ?? []).map((x) => (
-        <Card key={x.id} className={`mb-2 ${!x.read ? (x.priority === 'high' ? '!border-amber-500' : '!border-gold-600') : 'opacity-70'}`}>
-          <div className="flex justify-between gap-2"><strong>{x.title}</strong><span className="text-xs text-silver">{dateTime(x.created_at)}</span></div>
-          {x.body && <p className="text-sm text-silver">{x.body}</p>}
-        </Card>
-      ))}
+      {(n.data ?? []).map((x) => {
+        const to = target(x)
+        return (
+          <Card key={x.id} className={`mb-2 ${!x.read ? (x.priority === 'high' ? '!border-amber-500' : '!border-gold-600') : 'opacity-70'}`}>
+            <button className="w-full text-left" onClick={() => { if (!x.read) markRead([x.id]); if (to) nav(to) }}>
+              <div className="flex justify-between gap-2"><strong>{x.title}</strong><span className="text-xs text-silver whitespace-nowrap">{dateTime(x.created_at)}</span></div>
+              {x.body && <p className="text-sm text-silver">{x.body}</p>}
+            </button>
+            <div className="flex flex-wrap gap-2 mt-2">
+              {canReorder && (x.kind === 'stock_low' || x.kind === 'stock_out') && x.ref_id && <Button className="!min-h-9" onClick={() => mutate('add_to_reorder', { p_token: auth.token, p_branch: auth.branchId, p_item_id: x.ref_id })
+                .then((r) => { toast(r.result.status === 'already' ? `${r.result.name} is already on the reorder list` : `${r.result.name} added to the reorder list`, 'ok'); if (!x.read) markRead([x.id]) })
+                .catch((e) => toast(e.message, 'error'))}>Add to reorder list</Button>}
+              {to && <Button className="!min-h-9" variant="ghost" onClick={() => { if (!x.read) markRead([x.id]); nav(to) }}>Open</Button>}
+              {!x.read && <Button className="!min-h-9" variant="ghost" onClick={() => markRead([x.id])}>Mark read</Button>}
+            </div>
+          </Card>
+        )
+      })}
     </div>
   )
 }
