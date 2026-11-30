@@ -111,7 +111,8 @@ export function Kitchen() {
         <Button onClick={() => chime(volume)}>Test chime</Button>
         <Button onClick={() => { if (confirm('End service on this tablet?')) setStarted(false) }}>End service</Button>
       </div>
-      {!soundOn && <button onClick={unlock} className="w-full mb-3 rounded-xl bg-warn-bg text-warn border border-warn/40 px-4 py-3 text-left font-semibold">🔇 Tap anywhere to turn the chime back on</button>}
+      {/* fixed at the bottom so the buttons don't move when it disappears after the first tap */}
+      {!soundOn && <button onClick={unlock} className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 rounded-xl bg-warn-bg text-warn border border-warn/40 px-5 py-3 font-semibold shadow-lg">🔇 Tap anywhere to turn the chime back on</button>}
       <div className="flex flex-wrap gap-2 mb-4">
         {([['deliveries', 'Deliveries'], ['prep', 'Prep'], ['stock', 'Live stock'], ['waste', 'Waste']] as const).map(([k, l]) => (
           <button key={k} onClick={() => setPanel(k)} className="min-h-11 px-4 rounded-xl bg-charcoal-800 border border-charcoal-700 text-sm">{l} ›</button>))}
