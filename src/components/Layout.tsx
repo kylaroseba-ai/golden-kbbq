@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -143,7 +143,7 @@ export function Layout() {
               <NavLink to="/time" className="ml-auto rounded-xl bg-gold-400 text-charcoal-950 font-semibold px-4 h-10 grid place-items-center text-sm">Time in</NavLink>
             </div>
           )}
-          <main className="flex-1 min-w-0 px-4 sm:px-6 py-6 pb-28 lg:pb-8 max-w-[1500px] w-full"><Outlet /></main>
+          <main className="flex-1 min-w-0 px-4 sm:px-6 py-6 pb-28 lg:pb-8 max-w-[1500px] w-full"><Suspense fallback={<div className="grid place-items-center min-h-[40vh]"><Logo className="h-12 opacity-60 animate-pulse" /></div>}><Outlet /></Suspense></main>
         </div>
       </div>
 

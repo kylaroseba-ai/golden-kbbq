@@ -122,29 +122,57 @@ function StaffBooking({ onClose }: { onClose: () => void }) {
 }
 
 // Cloudflare Turnstile, drawn when the form appears (it may appear after the page loads, e.g. after picking a branch).
+const TS_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+
+/** Cloudflare's anti-spam check. PERF-1: if it can't load (weak signal, blocked), say so and offer Retry instead of an empty box. */
 function Turnstile({ siteKey, onToken }: { siteKey: string; onToken: (t: string) => void }) {
   const box = useRef<HTMLDivElement>(null)
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let id: string | undefined, gone = false
+    setState('loading')
+    const fail = () => { if (!gone && !id) { setState('failed'); onToken('') } }
+    const timer = window.setTimeout(() => { if (!id) fail() }, 15_000)
     const draw = () => {
       const ts = (window as any).turnstile
       if (gone || !box.current || !ts) return
+      window.clearTimeout(timer)
       id = ts.render(box.current, { sitekey: siteKey, theme: 'dark', callback: onToken,
-        'expired-callback': () => onToken(''), 'error-callback': () => onToken('') })
+        'expired-callback': () => onToken(''), 'error-callback': () => { onToken(''); return false } })
+      setState('ready')
     }
+    let sc: HTMLScriptElement | null = null
     if ((window as any).turnstile) draw()
     else {
-      let sc = document.getElementById('cf-turnstile-js') as HTMLScriptElement | null
+      sc = document.getElementById('cf-turnstile-js') as HTMLScriptElement | null
+      if (sc && attempt > 0) { sc.remove(); sc = null }   // Retry: fetch the script again
       if (!sc) {
         sc = document.createElement('script')
-        sc.id = 'cf-turnstile-js'; sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; sc.async = true
+        sc.id = 'cf-turnstile-js'; sc.src = TS_SRC; sc.async = true
         document.head.appendChild(sc)
       }
       sc.addEventListener('load', draw)
+      sc.addEventListener('error', fail)
     }
-    return () => { gone = true; if (id) (window as any).turnstile?.remove(id) }
-  }, [siteKey]) // eslint-disable-line react-hooks/exhaustive-deps
-  return <div ref={box} className="mb-3 min-h-[65px]" />
+    return () => {
+      gone = true; window.clearTimeout(timer)
+      sc?.removeEventListener('load', draw); sc?.removeEventListener('error', fail)
+      if (id) (window as any).turnstile?.remove(id)
+    }
+  }, [siteKey, attempt]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="relative mb-3">
+      <div ref={box} className={state === 'failed' ? 'hidden' : 'min-h-[65px]'} />
+      {state === 'loading' && <p className="absolute left-0 top-6 text-xs text-silver pointer-events-none">Loading the security check…</p>}
+      {state === 'failed' && (
+        <div className="rounded-xl border border-red-400/40 bg-red-950/30 p-3 text-sm">
+          <p className="mb-2">Couldn't load the security check. Please check your internet connection.</p>
+          <button type="button" className="rounded-lg bg-gold-400 text-charcoal-950 font-semibold px-4 py-2" onClick={() => setAttempt((n) => n + 1)}>Retry</button>
+        </div>
+      )}
+    </div>
+  )
 }
 
 // ───── Public booking page (§7.1) — ivory / gold / black, mobile-first ─────
