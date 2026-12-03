@@ -273,6 +273,9 @@ TWO_KG = {"Cooking Alcohol", "Thick Chili Powder"}
 
 cat_order = []
 item_rows, opening_rows, no_cost = [], [], []
+refresh_rows = []   # TEST-DATA-1: every counted item, zeros included, for taft_stock_refresh.sql
+# GKB_STOCK_COLUMN=opening reads the sheet's OPENING column (use it when the day's closing count isn't finished yet)
+STOCK_COL = os.environ.get("GKB_STOCK_COLUMN", "closing")
 for sort, (section, xname, name, cat, stage, unit, flags) in enumerate(items, 1):
     if cat not in cat_order:
         cat_order.append(cat)
@@ -303,7 +306,9 @@ for sort, (section, xname, name, cat, stage, unit, flags) in enumerate(items, 1)
     rec = latest.get((section, xname))
     if rec:
         _u, opening, new, closing, _use = rec
-        qty = closing if closing is not None else opening   # supply rows often only fill "opening"
+        qty = opening if STOCK_COL == "opening" else (closing if closing is not None else opening)   # supply rows often only fill "opening"
+        refresh_rows.append({"name": name, "qty": qty if qty and qty > 0 else 0, "cost": round(COST_PER_G[name], 6) if COST_PER_G.get(name) else None,
+                             "shelf": flags.get("shelf") if flags.get("expiry") else None})
         if qty and qty > 0:
             cost = COST_PER_G.get(name)
             opening_rows.append({"name": name, "qty": qty, "cost": round(cost, 6) if cost else None,
@@ -526,6 +531,11 @@ TEMPLATE_DIR = Path(__file__).parent
 (OUT / "taft_opening_stock.sql").write_text(
     (TEMPLATE_DIR / "opening_stock.sql").read_text()
     .replace(":DATA", dollar({"as_of": "2026-10-29", "lines": opening_rows})), encoding="utf-8")
+_as_of = sheet_date(latest_ws.title)
+(OUT / "taft_stock_refresh.sql").write_text(
+    (TEMPLATE_DIR / "stock_refresh.sql").read_text()
+    .replace(":DATA", dollar({"as_of": _as_of.isoformat() if _as_of else latest_ws.title.strip(), "column": STOCK_COL,
+                              "sheet": latest_ws.title.strip(), "lines": refresh_rows})), encoding="utf-8")
 (OUT / "taft_sales_history.sql").write_text(
     (TEMPLATE_DIR / "sales_history.sql").read_text().replace(":DATA", dollar({"days": days})), encoding="utf-8")
 
@@ -546,5 +556,5 @@ lines += [f"- {d}: {m} ₱{a:,.2f}" for d, m, a in pay_unmatched] or ["- none"]
 lines += ["", "## Sheet columns not loaded", ""] + [f"- {k}: {v} days" for k, v in skipped_cols.most_common()]
 (OUT / "import_report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 print("\n".join(report))
-print(f"items={len(item_rows)} opening_lines={len(opening_rows)} no_cost={len(no_cost)} mismatches={len(mismatches)} unmatched_pay={len(pay_unmatched)}")
+print(f"items={len(item_rows)} opening_lines={len(opening_rows)} refresh_lines={len(refresh_rows)} stock_column={STOCK_COL} no_cost={len(no_cost)} mismatches={len(mismatches)} unmatched_pay={len(pay_unmatched)}")
 print("skipped:", dict(skipped_cols))
