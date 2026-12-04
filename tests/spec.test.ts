@@ -199,11 +199,13 @@ describe('§6 POS', () => {
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
   })
 
-  it('6.1 time windows: unli from opening until last seating, no lunch sets from 3 PM; manager override is recorded', async () => {
+  it('6.1 time windows: unli from opening until last seating, lunch-only items not from 3 PM; manager override is recorded', async () => {
     const server = await t.pin(ids.phone1, ids.server1)
     await expectCode(openTable(server, '5', '2026-12-05 10:30'), 'TIME_WINDOW')       // before opening
     await openTable(server, '4', '2026-12-05 11:30')                                    // unli at lunchtime is fine now (v0.6)
     await expectCode(openTable(server, '3', '2026-12-05 20:45'), 'TIME_WINDOW')       // Candon last unli seating 8:30 PM
+    // LUNCH-1: only items marked "lunch only" keep the lunch window
+    await t.db.query('update menu_items set lunch_only = true where id = $1', [ids.bulgogiBowl])
     const lunch = await openTable(server, '6', '2026-12-05 14:00', null as unknown as string, [])
     await t.rpc(ids.phone1.auth, 'post_order_lines', { p_client_uuid: uuid(), p_token: server, p_session_id: lunch, p_lines: [{ menu_item_id: ids.bulgogiBowl, qty: 1 }] })
     await t.clock(manila('2026-12-05 15:00'))

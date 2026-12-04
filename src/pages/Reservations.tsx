@@ -113,7 +113,7 @@ function StaffBooking({ onClose }: { onClose: () => void }) {
       <Field label="Mobile"><input className={inputCls} inputMode="tel" value={f.phone ?? ''} onChange={set('phone')} /></Field>
       <Field label="Package"><select className={inputCls} value={f.package_menu_item_id} onChange={(e) => {
           const m = pkgs.find((x: any) => x.id === e.target.value)
-          setF({ ...f, package_menu_item_id: e.target.value, package_interest: !m ? 'not_sure' : m.item_type === 'unli_package' ? 'unli' : 'lunch' })
+          setF({ ...f, package_menu_item_id: e.target.value, package_interest: !m ? 'not_sure' : m.item_type === 'unli_package' ? 'unli' : m.lunch_only ? 'lunch' : 'set' })
         }}>
         {pkgs.map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}<option value="">Not sure</option></select></Field>
       <Field label="Notes"><input className={inputCls} value={f.notes ?? ''} onChange={set('notes')} /></Field>
@@ -298,7 +298,7 @@ export function BookPage() {
             {party > Number(avail?.max_online_party ?? 50) && <p className="text-sm text-bad mb-3">For groups over {avail?.max_online_party}, please call {avail?.branch?.phone}.</p>}
             {avail?.closed && <p className="rounded-xl bg-warn-bg text-warn p-3 mb-3 text-sm">We are closed on this day. Please pick another date.</p>}
             <div className="grid grid-cols-2 gap-2 mb-4">
-              {[...packages.map((p) => [p.id, p.name, p.interest === 'lunch' ? `₱${Number(p.price).toFixed(0)} · lunch ${t12(branch?.lunch_from)}–${t12(branch?.lunch_to)}` : `₱${Number(p.price).toFixed(0)}/person`]), ['', 'Not sure', '']].map(([v, l, sub]) => (
+              {[...packages.map((p) => [p.id, p.name, p.interest === 'lunch' ? `₱${Number(p.price).toFixed(0)} · lunch ${t12(branch?.lunch_from)}–${t12(branch?.lunch_to)}` : p.interest === 'set' ? `₱${Number(p.price).toFixed(0)}` : `₱${Number(p.price).toFixed(0)}/person`]), ['', 'Not sure', '']].map(([v, l, sub]) => (
                 <button key={v} onClick={() => setPkgId(v)} className={`min-h-11 rounded-xl border text-sm px-2 py-1.5 ${pkgId === v ? 'border-gold-400 bg-gold-400/10 text-gold-200 font-semibold' : 'border-charcoal-700 bg-charcoal-800'}`}>
                   {l}{sub ? <span className="block text-xs text-silver font-normal">{sub}</span> : null}</button>))}
             </div>

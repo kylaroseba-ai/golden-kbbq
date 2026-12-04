@@ -185,3 +185,36 @@ describe('BOOK-2 email required, mobile optional', () => {
     await expectCode(book({ email: 'SAME@example.com' }), 'RATE_LIMIT')
   })
 })
+
+describe('LUNCH-1 set meals any time', () => {
+  it('set meals and bowls are ordered and booked any time the branch is open; only lunch-only items keep 11–3', async () => {
+    const server = await t.pin(ids.phone1, ids.server1)
+    await t.clock(manila('2026-12-05 19:00'))
+    const s = uuid()
+    const tbl = await t.one<{ id: string }>(`select id from dining_tables where branch_id = $1 order by label limit 1 offset 7`, [ids.candon])
+    const regular = await t.one<{ id: string }>(`select id from discount_types where branch_id = $1 and kind = 'none'`, [ids.candon])
+    await t.rpc(ids.phone1.auth, 'open_session', { p_client_uuid: uuid(), p_token: server, p_branch: ids.candon, p_session_id: s,
+      p_table_ids: [tbl.id], p_package_id: null, p_pax: [{ discount_type_id: regular.id, pax_count: 2 }], p_reservation_id: null,
+      p_occurred_at: new Date().toISOString(), p_override: null })
+    // a bowl at 7 PM is fine now
+    await t.rpc(ids.phone1.auth, 'post_order_lines', { p_client_uuid: uuid(), p_token: server, p_session_id: s, p_lines: [{ menu_item_id: ids.bulgogiBowl, qty: 1 }] })
+    // ticking "lunch only" brings the window back
+    await t.db.query('update menu_items set lunch_only = true where id = $1', [ids.bulgogiBowl])
+    await expectCode(t.rpc(ids.phone1.auth, 'post_order_lines', { p_client_uuid: uuid(), p_token: server, p_session_id: s,
+      p_lines: [{ menu_item_id: ids.bulgogiBowl, qty: 1 }] }), 'TIME_WINDOW')
+
+    // booking: set meals are 'set' (any open hour); the lunch-only bowl is 'lunch'
+    await t.clock(manila('2026-12-05 12:00'))
+    const pk = (await t.rpc(null, 'public_branches', {})).find((b: any) => b.code === 'CANDON').packages
+    const bowl = pk.find((p: any) => p.id === ids.bulgogiBowl)
+    const other = pk.find((p: any) => p.interest === 'set')
+    expect(bowl.interest).toBe('lunch')
+    expect(other).toBeTruthy()
+    const book = (id: string, time: string, email: string) => t.rpc(null, 'create_public_reservation', { p_branch_code: 'CANDON', p_booking: {
+      date: '2026-12-07', time, party_size: 2, package_menu_item_id: id, customer_name: 'Dee', email, consent_privacy: true } })
+    const r = await book(other.id, '19:00', 'dee1@example.com')
+    expect((await t.one<any>('select package_interest from reservations where code = $1', [r.code])).package_interest).toBe('set')
+    await expectCode(book(bowl.id, '19:00', 'dee2@example.com'), 'SLOT_UNAVAILABLE')
+    await book(bowl.id, '12:00', 'dee3@example.com')
+  })
+})

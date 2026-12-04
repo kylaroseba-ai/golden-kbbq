@@ -326,7 +326,12 @@ function MenuAdmin() {
             ? <input aria-label="Solo price" placeholder="Solo price" title="Price when 1 guest eats alone (blank = none)" className={`${inputCls} !min-h-10`} inputMode="decimal" defaultValue={m.solo_price ?? ''}
                 onBlur={(e) => (e.target.value === '' ? null : Number(e.target.value)) !== (m.solo_price == null ? null : Number(m.solo_price)) &&
                   mutate('upsert_menu_item', { p_token: auth.token, p_branch: auth.branchId, p_row: { ...m, solo_price: e.target.value } }).then(() => { toast('Solo price updated', 'ok'); boot.refetch() }).catch((x) => toast(x.message, 'error'))} />
-            : <span />}
+            : m.item_type === 'set_meal'
+              // LUNCH-1: only items ticked here are limited to the lunch window (ordering and booking)
+              ? <label className="text-sm flex items-center gap-1" title="Only orderable and bookable during lunch hours (11 AM–3 PM)"><input type="checkbox" checked={!!m.lunch_only} onChange={(e) =>
+                  mutate('upsert_menu_item', { p_token: auth.token, p_branch: auth.branchId, p_row: { ...m, lunch_only: e.target.checked } })
+                    .then(() => { toast(e.target.checked ? `${m.name}: lunch only` : `${m.name}: any time`, 'ok'); boot.refetch() }).catch((x) => toast(x.message, 'error'))} /> lunch only</label>
+              : <span />}
           <label className="text-sm flex items-center gap-1"><input type="checkbox" checked={m.is_active} onChange={(e) =>
             mutate('upsert_menu_item', { p_token: auth.token, p_branch: auth.branchId, p_row: { ...m, is_active: e.target.checked } }).then(() => boot.refetch())} /> active</label>
           {m.item_type === 'unli_package' ? <Button className="!min-h-9" onClick={() => setFirst(m)}>First serving</Button> : <span />}

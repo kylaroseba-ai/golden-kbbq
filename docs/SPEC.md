@@ -11,6 +11,7 @@
 ### Change log
 | Version | Date | Changes |
 |---|---|---|
+| 0.9 | Dec 4, 2026 | Kyla: **set meals, bentos, solo sets and bowls are served and bookable any time the branch is open, at both branches** (LUNCH-1); only menu items ticked **Lunch only** in Setup → Menu keep 11 AM – 3 PM (for Candon's lunch sets when its final menu arrives). Online bookings need an **email**; the mobile is optional until SMS is set up (BOOK-2). Reorder lines without a known price show “No price yet” (RO-1). Where older sections below say lunch sets are 11 AM – 3 PM only, this row wins. |
 | 0.8 | Dec 1, 2026 | R-EXPORT: every report downloads as an owner-friendly CSV (header block, plain-English columns with units, kg/L instead of g/ml, totals row, CHECK column, ₱-safe for Excel) or a branded A4 PDF made on the device (summary boxes, totals, highlights, page numbers, “Internal report · not an official receipt”; signature lines on Attendance). No separate .xlsx file. |
 | 0.7 | Nov 30, 2026 | Kyla's answers to the P0/P1 questions; **Taft goes live Dec 7, 2026**, Candon later. Serve needs every line ticked; Taft first serving per person; alert levels: 10 kg on big bought items, 2 kg on Cooking Alcohol and Thick Chili Powder, 5 pcs on piece items, chopsticks counted in packs (1 pack = 1 pair) with alert at 50 packs, no alert on prepared items, admin-editable; solo price editable; booking page picks the branch and its own packages; Live stock in grams with Low/Out/Getting low/Expiring cards and a stock log; multi-supplier deliveries with received date; kitchen-started reorder requests with a physical check per line, submit step, and manager approval for JD (with a note) when he is away; Live stock and Waste log for kitchen and managers only; My attendance on the Time clock. |
 | 0.6 | Nov 25, 2026 | Answers to the §15.6 questions — see **§15.7, which overrides §15.5 and earlier sections**. Birthday 50% (₱324.50) any day in the birth month; "no unli before 3 PM" dropped; Candon last unli booking 8:30 PM; Taft closed Sundays; Athlete 20% off; same discount rules at each branch's prices; reservation fee deducted from the bill, non-refundable; Annalyn cashier only; Zion added; JD's login confirmed; Android tablet; **Vercel Pro**; **Taft switches fully** to this system; beef cuts same as Taft (Woo Samgyupsal = beef). |
@@ -243,7 +244,7 @@ Replaces LoyVerse ✅. The POS has three jobs in the MVP: **capture what was sol
 - **Prices are per branch** and **snapshotted** onto each order line at the time of sale.
 - **Proposed Ilocos menu** (from the brand proposal — *prices pending costing* 🔄):
   - Unlimited Grill 3 PM–10 PM: **Pork ₱499/person**, **Beef + Pork ₱599/person**; refills only with unlimited; staff-served.
-  - Lunch 11 AM–3 PM (single serving, no refills): **Korean Bowls ₱149** (Bulgogi, Gochujang, Chicken), **Bento ₱270**, **Solo Set ₱350**.
+  - Set meals (single serving, no refills), **any time the branch is open** (v0.9): **Korean Bowls ₱149** (Bulgogi, Gochujang, Chicken), **Bento ₱270**, **Solo Set ₱350**. Only items marked *Lunch only* are limited to 11 AM–3 PM.
 - **Time windows are strictly enforced ✅** ("follow business rules"):
   - 11:00–14:59 → lunch sets only; unli packages are hidden/disabled.
   - 15:00–22:00 → unli packages only; lunch sets are hidden/disabled.
