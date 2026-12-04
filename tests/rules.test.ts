@@ -49,7 +49,7 @@ describe('pricing rules', () => {
 describe('reservations', () => {
   const book = (branch: string, date: string, time: string, party: number, extra: object = {}) =>
     t.rpc(null, 'create_public_reservation', { p_branch_code: branch, p_booking: { date, time, party_size: party,
-      package_interest: 'unli_pork', customer_name: 'Group', phone: `0917${Math.floor(1e6 + Math.random() * 8e6)}`, consent_privacy: true, ...extra } })
+      package_interest: 'unli_pork', customer_name: 'Group', phone: `0917${Math.floor(1e6 + Math.random() * 8e6)}`, email: `g${Math.floor(1e9 * Math.random())}@example.com`, consent_privacy: true, ...extra } })
 
   it('10+ pax pay a ₱1,000 GCash fee: required to book, checked before confirming, deducted from the bill, kept on no-show', async () => {
     await expectCode(book('CANDON', '2026-12-06', '18:00', 12), 'DEPOSIT_REQUIRED')

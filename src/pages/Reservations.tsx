@@ -46,8 +46,10 @@ export function ReservationsPage() {
           <span className="text-2xl">🔔</span>
           <div className="flex-1 min-w-48"><div className="font-semibold text-gold-200">New booking · waiting for confirmation</div>
             <div className="text-sm">{pending[0].customer_name} · {pending[0].party_size} pax · {dateTime(pending[0].reserved_for)}{pending[0].notes ? ` · ${pending[0].notes}` : ''}</div></div>
-          <a href={`tel:${pending[0].phone}`} className="min-h-11 px-4 rounded-xl bg-charcoal-800 border border-charcoal-700 grid place-items-center text-sm font-medium">Call guest</a>
-          <Button variant="gold" disabled={pending[0].deposit_status === 'pending'} onClick={() => act('confirm_reservation', { p_reservation_id: pending[0].id })}>Confirm &amp; send SMS{pending[0].email ? ' + email' : ''}</Button>
+          {pending[0].phone
+            ? <a href={`tel:${pending[0].phone}`} className="min-h-11 px-4 rounded-xl bg-charcoal-800 border border-charcoal-700 grid place-items-center text-sm font-medium">Call guest</a>
+            : pending[0].email && <a href={`mailto:${pending[0].email}`} className="min-h-11 px-4 rounded-xl bg-charcoal-800 border border-charcoal-700 grid place-items-center text-sm font-medium">Email guest</a>}
+          <Button variant="gold" disabled={pending[0].deposit_status === 'pending'} onClick={() => act('confirm_reservation', { p_reservation_id: pending[0].id })}>Confirm &amp; send {pending[0].email ? 'email' : ''}{pending[0].email && pending[0].phone ? ' + ' : ''}{pending[0].phone ? 'SMS' : ''}</Button>
         </div>
       )}
       <PageHeader eyebrow="Service" title="Reservations">
@@ -195,6 +197,8 @@ export function BookPage() {
   const interest = packages.find((p) => p.id === pkgId)?.interest ?? 'not_sure'
   const [slot, setSlot] = useState('')
   const [form, setForm] = useState({ customer_name: '', phone: '', email: '', notes: '', consent_privacy: false, deposit_ref: '' })
+  // BOOK-2: email is required (confirmations go by email until SMS is set up); mobile is optional
+  const emailOk = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email.trim())
   const [avail, setAvail] = useState<any>(null)
   const [done, setDone] = useState<any>(null)
   const [err, setErr] = useState('')
@@ -251,7 +255,7 @@ export function BookPage() {
           <p className="text-silver mb-8 max-w-md">Samgyupsal, marinated meats and banchan refills for two full hours.{branch ? ` Open ${t12(branch.opening_time)} – ${t12(branch.closing_time)} · last unlimited seating ${t12(branch.last_unli_seating_time)}${closedText(branch)}.` : ''}</p>
           <div className="flex gap-10"><div><div className="font-display text-2xl font-bold">2 hrs</div><div className="text-xs text-silver">dining time</div></div>
             <div><div className="font-display text-2xl font-bold">{branch ? t12(branch.last_unli_seating_time) : '—'}</div><div className="text-xs text-silver">last unli seating</div></div>
-            <div><div className="font-display text-2xl font-bold">SMS</div><div className="text-xs text-silver">confirmation</div></div></div>
+            <div><div className="font-display text-2xl font-bold">Email</div><div className="text-xs text-silver">confirmation</div></div></div>
         </div>
         {!branchCode || (branches && !branch) ? (
           <div className="rounded-3xl bg-charcoal-900 border border-charcoal-700 p-6">
@@ -272,15 +276,15 @@ export function BookPage() {
           <div className="rounded-3xl bg-charcoal-900 border border-charcoal-700 p-7 text-center">
             <div className="size-16 rounded-full bg-gold-400 text-charcoal-950 grid place-items-center text-3xl mx-auto mb-4">✓</div>
             <h2 className="font-display text-2xl font-bold mb-1">Request received, {form.customer_name.split(' ')[0]}</h2>
-            <p className="text-silver text-sm mb-6">The restaurant will confirm shortly. We'll text you at {form.phone}.</p>
+            <p className="text-silver text-sm mb-6">The restaurant will confirm shortly. We'll email you at {form.email}.</p>
             <div className="rounded-2xl border border-charcoal-700 divide-y divide-charcoal-800 text-sm text-left mb-6">
               {[['Branch', branchName], ['Date', when], ['Time', slotLabel], ['Guests', String(party)], ['Package', packages.find((p) => p.id === pkgId)?.name ?? 'Not sure'], ['Reference', done.code]].map(([k, v]) => (
                 <div key={k} className="flex justify-between px-4 py-3"><span className="text-silver">{k}</span><span className={`font-semibold ${k === 'Reference' ? 'text-gold-300 tracking-wider' : ''}`}>{v}</span></div>))}
             </div>
             <ol className="text-left text-sm space-y-3">
               <li className="flex gap-3"><span className="size-3 mt-1 rounded-full bg-gold-400" /><span><b>Booking received</b><br /><span className="text-silver">Just now</span></span></li>
-              <li className="flex gap-3"><span className="size-3 mt-1 rounded-full border border-gold-400" /><span><b>Confirmed by staff</b><br /><span className="text-silver">You'll get an SMS{form.email ? ' and email' : ''}</span></span></li>
-              <li className="flex gap-3"><span className="size-3 mt-1 rounded-full border border-gold-400" /><span><b>Reminder</b><br /><span className="text-silver">We'll text you before your booking</span></span></li>
+              <li className="flex gap-3"><span className="size-3 mt-1 rounded-full border border-gold-400" /><span><b>Confirmed by staff</b><br /><span className="text-silver">You'll get an email{form.phone ? ' (and a text, once SMS is set up)' : ''}</span></span></li>
+              <li className="flex gap-3"><span className="size-3 mt-1 rounded-full border border-gold-400" /><span><b>Reminder</b><br /><span className="text-silver">We'll email you before your booking</span></span></li>
             </ol>
             <p className="text-xs text-silver mt-6">Questions or changes? Call {avail?.branch?.phone}.</p>
           </div>
@@ -308,9 +312,10 @@ export function BookPage() {
             <div className="space-y-3 mb-4">
               <label className="block"><span className="text-sm text-silver">Full name</span><input className={ic} autoComplete="name" placeholder="Juan Dela Cruz" value={form.customer_name} onChange={(e) => setForm({ ...form, customer_name: e.target.value })} /></label>
               <div className="grid grid-cols-2 gap-3">
-                <label className="block"><span className="text-sm text-silver">Mobile</span><input className={ic} inputMode="tel" autoComplete="tel" placeholder="09XX XXX XXXX" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></label>
-                <label className="block"><span className="text-sm text-silver">Email (optional)</span><input className={ic} type="email" autoComplete="email" placeholder="you@email.com" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
+                <label className="block"><span className="text-sm text-silver">Email</span><input className={ic} type="email" autoComplete="email" placeholder="you@email.com" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
+                <label className="block"><span className="text-sm text-silver">Mobile (optional)</span><input className={ic} inputMode="tel" autoComplete="tel" placeholder="09XX XXX XXXX" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></label>
               </div>
+              {form.email.trim() !== '' && !emailOk && <p className="text-xs text-warn -mt-1">Check the email address — we'll send your confirmation there.</p>}
               <label className="block"><span className="text-sm text-silver">Notes (birthday, high chair, PWD access)</span><input className={ic} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
               {fee && party >= Number(fee.min_party) && (
                 <div className="rounded-xl border border-gold-600/60 bg-gold-400/5 p-3 text-sm">
@@ -327,9 +332,9 @@ export function BookPage() {
             {siteKey && <Turnstile key={tsKey} siteKey={siteKey} onToken={setToken} />}
             {err && <p className="rounded-xl bg-bad-bg text-bad p-3 mb-3 text-sm">{err}</p>}
             <button className="w-full min-h-14 rounded-xl bg-gold-400 text-charcoal-950 text-base font-bold disabled:opacity-40 hover:bg-gold-300 transition"
-              disabled={!slot || !form.customer_name || !form.phone || !form.consent_privacy || (needsFee && !form.deposit_ref.trim()) || (!!siteKey && !token)} onClick={submit}>Book now</button>
-            {siteKey && !token && slot && form.customer_name && form.phone && form.consent_privacy && <p className="text-xs text-warn text-center mt-2">Finish the anti-spam check above to book.</p>}
-            <p className="text-xs text-silver text-center mt-3">You'll get a confirmation by SMS once the restaurant confirms, and a reminder before your booking.</p>
+              disabled={!slot || !form.customer_name || !emailOk || !form.consent_privacy || (needsFee && !form.deposit_ref.trim()) || (!!siteKey && !token)} onClick={submit}>Book now</button>
+            {siteKey && !token && slot && form.customer_name && emailOk && form.consent_privacy && <p className="text-xs text-warn text-center mt-2">Finish the anti-spam check above to book.</p>}
+            <p className="text-xs text-silver text-center mt-3">You'll get a confirmation by email once the restaurant confirms, and a reminder before your booking.</p>
           </div>
         )}
       </main>

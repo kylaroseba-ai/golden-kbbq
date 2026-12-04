@@ -62,9 +62,9 @@ describe('F5 booking per branch', () => {
     // a package from another branch is refused
     const tp = taft.packages[0]
     if (tp) await expectCode(t.rpc(null, 'create_public_reservation', { p_branch_code: 'CANDON', p_booking: { date: '2026-12-07', time: '18:00',
-      party_size: 2, package_menu_item_id: tp.id, customer_name: 'Ana', phone: '09171234567', consent_privacy: true } }), 'BAD_INPUT')
+      party_size: 2, package_menu_item_id: tp.id, customer_name: 'Ana', phone: '09171234567', email: 'ana1@example.com', consent_privacy: true } }), 'BAD_INPUT')
     const r = await t.rpc(null, 'create_public_reservation', { p_branch_code: 'CANDON', p_booking: { date: '2026-12-07', time: '18:00',
-      party_size: 2, package_menu_item_id: unli.id, customer_name: 'Ana', phone: '09171234567', consent_privacy: true } })
+      party_size: 2, package_menu_item_id: unli.id, customer_name: 'Ana', phone: '09171234567', email: 'ana2@example.com', consent_privacy: true } })
     const row = await t.one<any>('select package_interest, package_menu_item_id from reservations where code = $1', [r.code])
     expect(row.package_interest).toBe('unli')
     expect(row.package_menu_item_id).toBe(unli.id)
@@ -72,7 +72,7 @@ describe('F5 booking per branch', () => {
     expect(list.find((x: any) => x.code === r.code).package_name).toBe(unli.name)
     // unli hours still apply to the new value
     await expectCode(t.rpc(null, 'create_public_reservation', { p_branch_code: 'CANDON', p_booking: { date: '2026-12-07', time: '21:30',
-      party_size: 2, package_menu_item_id: unli.id, customer_name: 'Ana', phone: '09181234567', consent_privacy: true } }), 'SLOT_UNAVAILABLE')
+      party_size: 2, package_menu_item_id: unli.id, customer_name: 'Ana', phone: '09181234567', email: 'ana3@example.com', consent_privacy: true } }), 'SLOT_UNAVAILABLE')
   })
 })
 
@@ -150,5 +150,38 @@ describe('F3 reorder workflow', () => {
     // servers still can't open reorder lists
     const ben = await t.pin(ids.phone1, ids.server1)
     await expectCode(t.rpc(ids.phone1.auth, 'list_reorder_lists', { p_branch: ids.candon }, ben), 'FORBIDDEN')
+  })
+})
+
+describe('BOOK-2 email required, mobile optional', () => {
+  const book = (extra: object) => t.rpc(null, 'create_public_reservation', { p_branch_code: 'CANDON', p_booking: {
+    date: '2026-12-07', time: '18:00', party_size: 2, package_interest: 'unli_pork', customer_name: 'Cora', consent_privacy: true, ...extra } })
+
+  it('books with an email and no mobile; emails only, and the staff alert still has the contact', async () => {
+    await t.db.query(`update branches set email = 'reservations@example.com' where id = $1`, [ids.candon])
+    const r = await book({ email: ' Cora@Example.com ' })
+    const row = await t.one<any>('select id, phone, email from reservations where code = $1', [r.code])
+    expect(row.phone).toBeNull()
+    expect(row.email).toBe('cora@example.com')
+    const staff = await t.one<any>(`select body from outbound_messages where reservation_id = $1 and event = 'staff_new_booking'`, [row.id])
+    expect(staff.body).toContain('cora@example.com')
+    const cashier = await t.pin(ids.counter, ids.cashier)
+    await t.rpc(ids.counter.auth, 'confirm_reservation', { p_token: cashier, p_reservation_id: row.id })
+    const ch = (await t.db.query<{ channel: string }>(`select distinct channel from outbound_messages where reservation_id = $1 and event = 'confirmed'`, [row.id])).rows
+    expect(ch.map((c) => c.channel)).toEqual(['email'])
+  })
+
+  it('needs a valid email; a mobile, when given, must be a PH mobile', async () => {
+    await expectCode(book({ phone: '09171234567' }), 'BAD_EMAIL')
+    await expectCode(book({ email: 'not-an-email' }), 'BAD_EMAIL')
+    await expectCode(book({ email: 'cora@example.com', phone: '12345' }), 'BAD_PHONE')
+    const r = await book({ email: 'cora2@example.com', phone: '0917 123 4567' })
+    const row = await t.one<any>('select phone from reservations where code = $1', [r.code])
+    expect(row.phone).toBe('639171234567')
+  })
+
+  it('limits each email to 3 bookings an hour', async () => {
+    for (let i = 0; i < 3; i++) await book({ email: 'same@example.com' })
+    await expectCode(book({ email: 'SAME@example.com' }), 'RATE_LIMIT')
   })
 })

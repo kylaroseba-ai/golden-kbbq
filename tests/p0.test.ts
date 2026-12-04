@@ -9,7 +9,7 @@ const expectCode = (p: Promise<unknown>, code: string) => expect(p).rejects.toMa
 describe('B9 booking messages', () => {
   it('a booking is saved even when its messages fail, and a cashier can retry a failed message', async () => {
     const r = await t.rpc(null, 'create_public_reservation', { p_branch_code: 'CANDON', p_booking: { date: '2026-12-06', time: '18:00',
-      party_size: 4, package_interest: 'unli_pork', customer_name: 'Ana', phone: '09171234567', consent_privacy: true } })
+      party_size: 4, package_interest: 'unli_pork', customer_name: 'Ana', phone: '09171234567', email: 'ana@example.com', consent_privacy: true } })
     const res = (await t.one<{ id: string }>('select id from reservations where code = $1', [r.code])).id
     expect(res).toBeTruthy()
     await t.rpc(ids.manager.auth, 'confirm_reservation', { p_reservation_id: res })

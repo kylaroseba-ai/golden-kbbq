@@ -1,5 +1,6 @@
 // Sends queued reservation messages (§7.3): SMS via Semaphore, email via Resend. Called every minute by pg_cron.
-// Secrets (Edge Function env only, §11): SEMAPHORE_API_KEY, SEMAPHORE_SENDER, RESEND_API_KEY, EMAIL_FROM.
+// Secrets (Edge Function env only, §11): SEMAPHORE_API_KEY, SEMAPHORE_SENDER, RESEND_API_KEY, EMAIL_FROM,
+// EMAIL_REPLY_TO (BOOK-2: customer replies go to this inbox, e.g. reservations@goldenkoreanbbq.com).
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
@@ -18,7 +19,8 @@ async function sendEmail(to: string, subject: string, body: string) {
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${Deno.env.get('RESEND_API_KEY')}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ from: Deno.env.get('EMAIL_FROM'), to, subject, text: body.replace(/\\n/g, '\n') }),
+    body: JSON.stringify({ from: Deno.env.get('EMAIL_FROM'), to, subject, text: body.replace(/\\n/g, '\n'),
+      ...(Deno.env.get('EMAIL_REPLY_TO') ? { reply_to: Deno.env.get('EMAIL_REPLY_TO') } : {}) }),
   })
   const j = await r.json()
   if (!r.ok) throw new Error(JSON.stringify(j))

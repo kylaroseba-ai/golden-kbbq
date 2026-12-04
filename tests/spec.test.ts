@@ -345,7 +345,7 @@ describe('§7 reservations', () => {
   it('booking alerts staff; confirm queues SMS + reminder; capacity spans overlapping slots', async () => {
     await t.clock(manila('2026-12-05 12:00'))
     const book = (time: string, party: number, phone = '09171234567') => t.rpc(null, 'create_public_reservation', { p_branch_code: 'CANDON', p_booking: {
-      date: '2026-12-05', time, party_size: party, package_interest: 'unli_pork', customer_name: 'Ana', phone, consent_privacy: true } })
+      date: '2026-12-05', time, party_size: party, package_interest: 'unli_pork', customer_name: 'Ana', phone, email: `a${phone}@example.com`, consent_privacy: true } })
     const r = await book('19:00', 6)
     expect(r.code).toMatch(/^GKB-[2-9A-Z]{4}$/)
     const n = await t.one<{ n: string }>(`select count(*) n from notifications where kind = 'reservation_new'`)
@@ -367,13 +367,13 @@ describe('§7 reservations', () => {
     // lead time: 3 hours
     await expectCode(book('14:30', 2, '09170000015'), 'SLOT_UNAVAILABLE')
     await expectCode(t.rpc(null, 'create_public_reservation', { p_branch_code: 'CANDON', p_booking: {
-      date: '2026-12-06', time: '19:00', party_size: 51, customer_name: 'Big group', phone: '09170000016', consent_privacy: true } }), 'PARTY_TOO_LARGE')
+      date: '2026-12-06', time: '19:00', party_size: 51, customer_name: 'Big group', phone: '09170000016', email: 'big@example.com', consent_privacy: true } }), 'PARTY_TOO_LARGE')
   })
 
   it('no reminder when confirmed less than 3 h 30 min before', async () => {
     await t.clock(manila('2026-12-05 16:00'))
     const r = await t.rpc(null, 'create_public_reservation', { p_branch_code: 'CANDON', p_booking: {
-      date: '2026-12-05', time: '19:00', party_size: 2, customer_name: 'Ben', phone: '09170000020', consent_privacy: true } })
+      date: '2026-12-05', time: '19:00', party_size: 2, customer_name: 'Ben', phone: '09170000020', email: 'ben@example.com', consent_privacy: true } })
     const res = (await t.one<{ id: string }>('select id from reservations where code = $1', [r.code])).id
     const cashier = await t.pin(ids.counter, ids.cashier)
     await t.rpc(ids.counter.auth, 'confirm_reservation', { p_token: cashier, p_reservation_id: res })
