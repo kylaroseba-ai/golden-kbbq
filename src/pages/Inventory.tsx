@@ -681,14 +681,14 @@ function ReorderDetail({ id, status, onClose }: { id: string; status: Record<str
                     </div> : <span className="text-xs text-silver">Not checked</span>}
                 {x.checked_at && open && <button className="text-xs underline text-silver ml-2" onClick={() => { const v = prompt(`Counted quantity (${x.count_unit})`, String(Number(x.checked_qty) / Number(x.count_unit_factor))); if (v != null && v !== '') act('check_reorder_line', { p_item_id: x.item_id, p_counted_count: Number(v) }) }}>recount</button>}
               </div>
-              <span className="text-right">{x.est_cost == null ? '' : x.est_unit_price == null ? <span className="text-xs text-silver">No price yet</span> : peso(x.est_cost)}{open && <button className="block ml-auto text-xs text-red-300 underline" onClick={() => { if (confirm(`Remove ${x.name}?`)) act('remove_reorder_line', { p_item_id: x.item_id }) }}>remove</button>}</span>
+              <span className="text-right">{x.est_cost == null ? '' : !(Number(x.est_unit_price) > 0) ? <span className="text-xs text-silver">No price yet</span> : peso(x.est_cost)}{open && <button className="block ml-auto text-xs text-red-300 underline" onClick={() => { if (confirm(`Remove ${x.name}?`)) act('remove_reorder_line', { p_item_id: x.item_id }) }}>remove</button>}</span>
             </div>
           ))}
         </div>
       ))}
       {(d.lines ?? []).some((x: any) => x.est_cost != null) && (() => {
         // RO-1: the estimate only counts items with a known price; say how many have none yet
-        const priced = (d.lines ?? []).filter((x: any) => x.est_unit_price != null)
+        const priced = (d.lines ?? []).filter((x: any) => Number(x.est_unit_price) > 0)
         const missing = (d.lines ?? []).length - priced.length
         return <p className="text-right font-semibold mb-2">≈ {peso(priced.reduce((a: number, x: any) => a + Number(x.est_cost), 0))}
           {missing > 0 && <span className="text-silver font-normal text-sm"> · {missing} item{missing === 1 ? '' : 's'} without a price</span>}</p>
