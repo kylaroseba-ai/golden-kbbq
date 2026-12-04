@@ -166,6 +166,8 @@ RECIPES = [
     ("Moksal", 1000, [("Pork Shoulder (frozen)", 1000)], "Slice from frozen shoulder"),
     ("Woo Samgyupsal (beef)", 1000, [("Beef Shortplate (frozen)", 1000)], "Slice from frozen shortplate"),
     ("Chicken Poppers", 1000, [("Chicken (frozen)", 1000)], "Cut, bread and fry"),
+    # LETTUCE-1 (Dec 4): bought lettuce becomes the served side dish; weigh what comes out, the rest is prep trim
+    ("Lettuce", 1000, [("Lettuce (fresh)", 1000)], "Wash and trim fresh lettuce (weigh what comes out)"),
 ]
 
 # Suppliers found in the 2026 expense sheets (contact details are not in the files).
