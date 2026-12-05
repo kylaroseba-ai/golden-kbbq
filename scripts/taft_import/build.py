@@ -369,7 +369,7 @@ DISCOUNTS = [  # in Taft's POS today, not in the earlier list
 STAFF = [  # Taft team confirmed earlier (SPEC §15.5); the Excel files have no staff list
     ("Jessie Dayawon", ["kitchen"]), ("Robin", ["server", "dispatch"]), ("Norjay Magboo", ["kitchen"]),
     ("Mary Rose Guevarra", ["dispatch"]), ("Annalyn Roxas", ["cashier"]), ("Jenny", ["server"]), ("Elbe", ["server"]),
-    ("Zion", ["manager"]),
+    ("Zion", ["manager", "admin"]),   # manager + admin like JD; not timed (Dec 5)
 ]
 
 setup = {

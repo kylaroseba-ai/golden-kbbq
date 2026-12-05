@@ -199,4 +199,4 @@ select pg_temp.person('Mary Rose Guevarra', 'TAFT', array['dispatch']);
 select pg_temp.person('Annalyn Roxas', 'TAFT', array['cashier']);           -- Assistant Restaurant Manager; cashier rights only (§15.7)
 select pg_temp.person('Jenny', 'TAFT', array['server']);
 select pg_temp.person('Elbe', 'TAFT', array['server']);
-select pg_temp.person('Zion', 'TAFT', array['manager']);                    -- manager; gets an email login when invited
+select pg_temp.person('Zion', 'TAFT', array['manager','admin']);            -- manager + admin like JD (not timed); gets an email login when invited
