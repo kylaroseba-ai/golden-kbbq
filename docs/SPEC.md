@@ -4,13 +4,14 @@
 **Business:** Golden Korean BBQ (Candon City, Ilocos Sur) (Taft branch rebranded from Golden Baboy to Golden Korean BBQ — Taft in Nov 2026)
 **Owner / CEO:** JD (Jose Wilfredo John Dizon)
 **Developer:** Kyla
-**Target go-live:** First week of December 2026 (Ilocos Sur branch opening) — ⚠️ at risk: see §14.4 for what is still missing before production
-**Spec version:** 0.7 (draft) — November 30, 2026
+**Target go-live:** **Taft on PROD, Monday December 14, 2026** (moved from Dec 7 so the GKB Bridge for the printer, cash drawer and ZKTeco is built first). Candon follows later, once its final menu is in.
+**Spec version:** 1.0 — December 6, 2026 (body sections §1–§14 now state the current rules; §15 is kept as the history of answers)
 **Status legend:** ✅ Confirmed by JD · 🔄 Initial answer / still to confirm during build & testing · ⚠️ Developer default (change if JD disagrees)
 
 ### Change log
 | Version | Date | Changes |
 |---|---|---|
+| 1.0 | Dec 6, 2026 | Kyla: **body brought up to date.** Rules decided in §15.5 – §15.7 and in rows 0.7 – 0.9 are now written into §3 – §14 directly, so the body is the current rule set and §15 is history. Taft go-live **Mon Dec 14, 2026**. Hosting **Cloudflare Pages** (Vercel kept as a free fallback); Supabase Pro on PROD only. Domain **goldenkoreanbbq.com**, bookings at `/book`, replies to `reservations@goldenkoreanbbq.com`; SMS deferred until the business registration. Zion is **manager + admin**, not timed. Taft cashier printer **LogicOwl OJ-8030** (80 mm, LAN) with a cash drawer, and the **ZKTeco WL20** time clock, both connected through the **GKB Bridge** (BRIDGE-1) on the Taft laptop: drawer opens for cash only, manager-PIN **Open drawer** with a reason, receipt has no logo. Owner-friendly summary: `docs/owner/GKB-Taft-System-Rules.pdf`. |
 | 0.9 | Dec 4, 2026 | Kyla: **set meals, bentos, solo sets and bowls are served and bookable any time the branch is open, at both branches** (LUNCH-1); only menu items ticked **Lunch only** in Setup → Menu keep 11 AM – 3 PM (for Candon's lunch sets when its final menu arrives). Online bookings need an **email**; the mobile is optional until SMS is set up (BOOK-2). Reorder lines without a known price show “No price yet” (RO-1). Where older sections below say lunch sets are 11 AM – 3 PM only, this row wins. |
 | 0.8 | Dec 1, 2026 | R-EXPORT: every report downloads as an owner-friendly CSV (header block, plain-English columns with units, kg/L instead of g/ml, totals row, CHECK column, ₱-safe for Excel) or a branded A4 PDF made on the device (summary boxes, totals, highlights, page numbers, “Internal report · not an official receipt”; signature lines on Attendance). No separate .xlsx file. |
 | 0.7 | Nov 30, 2026 | Kyla's answers to the P0/P1 questions; **Taft goes live Dec 7, 2026**, Candon later. Serve needs every line ticked; Taft first serving per person; alert levels: 10 kg on big bought items, 2 kg on Cooking Alcohol and Thick Chili Powder, 5 pcs on piece items, chopsticks counted in packs (1 pack = 1 pair) with alert at 50 packs, no alert on prepared items, admin-editable; solo price editable; booking page picks the branch and its own packages; Live stock in grams with Low/Out/Getting low/Expiring cards and a stock log; multi-supplier deliveries with received date; kitchen-started reorder requests with a physical check per line, submit step, and manager approval for JD (with a note) when he is away; Live stock and Waste log for kitchen and managers only; My attendance on the Time clock. |
@@ -31,7 +32,8 @@ This document is the single source of truth for building the MVP. It is written 
 - §4–8 define **what** the MVP does (features, rules, acceptance criteria).
 - §9–12 define **how** (architecture, offline, security, data model).
 - §13–14 cover **data import, testing, and the timeline** to the December opening.
-- §15 lists **everything still unconfirmed**. Anything marked 🔄 or ⚠️ must not be treated as final; all open items are confirmed during building and testing.
+- §15 is the **history of questions and answers**. Since v1.0 every answer is already written into §3–§14; §15.9 lists what is still open. Anything marked 🔄 or ⚠️ must not be treated as final.
+- `docs/owner/GKB-Taft-System-Rules.pdf` is the plain-language version of the current rules for the owner. When a rule changes, update both.
 
 ---
 
@@ -100,13 +102,13 @@ CRM / loyalty, marketing & SEO tracking, accounting (expenses, payables, P&L), C
 | **Cashier** | Front desk | POS billing and payments, reservations (confirm, seat), table open/close | Tablet / laptop at counter |
 | **Server** | Floor staff | Open tables, take orders, tap refills, mark rounds served, view own branch's live stock for refill items | Company phone |
 | **Kitchen / Dispatch** | Kitchen staff | **Kitchen/Dispatch screen** (new orders + refill rounds, mark Served), receive deliveries, log production (marinating/prep), log waste, do counts | Own tablet or phone at dispatch |
-| **Admin** | Developer (Kyla) | Users, roles, branches, settings, menu & portion setup, imports, audit log | Laptop |
+| **Admin** | Developer (Kyla); Zion (Taft, also manager) | Users, roles, branches, settings, menu & portion setup, imports, audit log. Owner and admins are **not timed** for attendance | Laptop, phone |
 | **Customer** | Diners (no login) | Public booking page only | Own phone |
 
 Rules:
 - A user belongs to one or more branches with one role per branch (`user_branch_roles`). Data visibility is enforced in the database (§11), not only in the UI.
 - Shared company devices are expected. Staff switch the active user with a **4-digit PIN** (exactly 4 since Nov 2026 — B8) so every action is attributed to a person. ⚠️ How this works (§11.1): each shared device signs in once with its own **device account**; staff identity comes from a PIN that the **server** verifies. Owner, Manager and Admin also have personal email + password logins for their own phones and laptops.
-- Devices: laptop, tablet, phone ✅; exact number of each 🔄. Internet: **fiber** ✅. The POS and counts still work offline for short outages (§10).
+- Devices ✅ (Taft): cashier **iPad**, kitchen/dispatch tablet, server phones, and the **Windows laptop** (on during service; runs the GKB Bridge for the printer, cash drawer and ZKTeco, §6.7, §13). Internet: **fiber** ✅. The POS and counts still work offline for short outages (§10).
 - UI language: **English by default** ✅, with **Tagalog/Ilocano labels for staff** screens 🔄 (§9.5).
 
 ### 3.1 Screen access by role ✅ (v0.4)
@@ -119,19 +121,21 @@ Staff only see the screens for their own job. The **owner dashboard is never sho
 | Billing, payments, cashier shift, X/Z reading | — | — | ✓ | ✓ | view | ✓ |
 | Kitchen / Dispatch screen | — | ✓ | — | ✓ | — | ✓ |
 | Reservations (staff list, confirm, seat) | — | — | ✓ | ✓ | ✓ | ✓ |
-| Live stock (levels only, **no costs**) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Live stock (quantities) | — | ✓ | — | ✓ | ✓ | ✓ |
+| Low / Out badges on order and refill screens | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Deliveries, prep, counts | — | ✓ | — | ✓ | — | ✓ |
-| Waste log | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Waste log | — | ✓ | — | ✓ | ✓ | ✓ |
+| Reorder requests (list low/out, physical check, submit) | — | ✓ | — | ✓ | ✓ | ✓ |
 | Item costs, suppliers | — | ✓ (entering deliveries) | — | ✓ | ✓ | ✓ |
-| Reorder list and approvals | — | — | — | ✓ (1st approval) | ✓ (final) | ✓ |
+| Reorder approvals | — | — | — | ✓ (1st; may approve **for JD** with a note when he is away) | ✓ (final) | ✓ |
 | Staff & shifts board, schedule editor | — | — | — | ✓ | ✓ | ✓ |
 | Reports | — | — | — | ✓ (own branch) | ✓ (all branches) | ✓ |
-| **Owner dashboard** (sales, food cost %, all branches) | — | — | — | own branch only ⚠️ | ✓ | ✓ |
+| **Owner dashboard** (sales, food cost %, all branches) | — | — | — | own branch only ✅ | ✓ | ✓ |
 | Setup (menu, prices, promos, staff, devices) | — | — | — | ✓ (own branch) | ✓ | ✓ |
 
 Rules:
-- The table is enforced **in the database**, not only by hiding menu items. Every dashboard and report function must check the caller's role (`app.require_role`) as well as the branch. ❗ **Gap found Nov 25:** `get_dashboard` and the `report_*` functions currently check the branch only, so a server on a shared device could fetch them through the API. Fix before production (§14.4).
-- Servers and cashiers see stock **levels and status** (OK / low / out), not unit costs.
+- The table is enforced **in the database**, not only by hiding menu items. Every dashboard and report function checks the caller's role (`app.require_role`) as well as the branch (gap found Nov 25, fixed in the migrations from 0100).
+- Servers and cashiers see only **Low / Out** status, never quantities or unit costs (v0.7).
 - ✅ The branch manager sees the dashboard for **their branch only**, including food cost and profit (JD, v0.5).
 
 ---
@@ -175,6 +179,7 @@ Understanding these ideas is required before building:
 **Acceptance:** Admin/Manager can create, edit, deactivate items; deactivated items disappear from POS and count sheets but keep their history.
 
 ### 5.2 Stock in — deliveries
+- One delivery screen can hold **several suppliers at once** (a tab per supplier) with the **received date and time** (v0.7); the system checks every line and lists problems before saving.
 - Record a delivery: supplier, date/time, received by, reference/invoice no., payment method (cash, GCash, bank, etc.), and lines: item, quantity (in count unit), unit price **or** line total, expiry date (required when `tracks_expiry`), notes.
 - Each line creates a **batch** and a `delivery_in` movement.
 - Optional: attach a photo of the delivery receipt. ⚠️
@@ -190,13 +195,15 @@ Understanding these ideas is required before building:
 **Acceptance:** A prep run of 5.5 kg Y-Sam removes 4 kg raw pork and 1.5 kg sauce from stock and adds 5.5 kg Y-Sam w/ sauce, all in one transaction.
 
 ### 5.4 Live stock
-- Live stock view per branch: item, on-hand (in a friendly unit), status chip (OK / Low / Out / Near-expiry), last movement time. Filter by category; search.
+- Live stock view per branch: item, on-hand (grams shown as g and kg, e.g. 29,029 g / 29.03 kg; ml/L; pcs/packs), status chip (OK / **Getting low** = within 25% above the alert level / Low / Out / Expiring soon), last movement time, and a **Stock log** per item (what changed it, who). Summary cards for Low, Out, Getting low and Expiring. Filter by category; search.
+- Visible to kitchen, managers, owner and admin only (§3.1).
 - Updates in real time when any device posts a sale, refill, delivery, waste or count (Supabase Realtime, §9).
 - Owner can open this on his phone.
 
 ### 5.5 Low-stock alerts
-- An item is **Low** when on-hand ≤ reorder level; **Out** when ≤ 0.
-- During service, a Low/Out on any prepared meat or side dish triggers: in-app banner + push notification to Manager/Head Chef and Kitchen roles on that branch, and the item is highlighted on the server's refill screen.
+- An item is **Low** when on-hand ≤ its alert level (`reorder_level`); **Out** when ≤ 0.
+- **Taft alert levels ✅ (v0.7, admin-editable):** 10 kg on the big bought items (Pork Belly, Pork Shoulder, Beef Shortplate, Chicken, Cabbage, Potato Marble, Cooking Oil, Fishcake, Melted Cheese, Rice, Frying Powder, Chili Paste, Ssamjang, Kimchi bulk, Glass Noodles); 2 kg on Cooking Alcohol and Thick Chili Powder; 5 pcs on items counted in pieces; Wooden Chopsticks counted in packs (1 pack = 1 pair) with the alert at 50 packs; other items about 3 days of normal use. **Prepared items have no alert** (they are made daily to the prep target).
+- During service, a Low/Out on any item with an alert level triggers: in-app banner + push notification to Manager/Head Chef and Kitchen roles on that branch, and the item is highlighted on the server's refill screen.
 - Alerts are de-duplicated (one alert per item per threshold crossing, re-armed after restock).
 - For **prepared** items, `reorder_level` holds the *service low alert* and `par_level` holds the *prep target at opening* from Appendix A.2; for purchased items they hold the A.1 reorder and par levels.
 - Starting reorder levels, par levels and service low-stock alerts are **proposed from Taft usage in Appendix A** ✅ (JD asked for proposed values); they are tuned after the first two weeks of Ilocos data 🔄.
@@ -228,8 +235,9 @@ Understanding these ideas is required before building:
 - Seed examples from Taft expenses (PJC Meat Trading, 3KA Vegetables Store, JK Essentials, YMOO Consumer Goods Trading, Fortunes Mart, Top Creamery, Flame 1 Gas Corp, Aurea Ventures) — **Ilocos will have its own suppliers** ✅.
 
 ### 5.10 Reorder list
-- Auto-suggested list: items at or below reorder level, suggested quantity = par level − on-hand, grouped by default supplier, with last price and estimated cost.
-- **Dual approval ✅:** the branch manager reviews and approves first, and **JD gives the final approval**. A manager's approval alone never releases an order. Status: `draft → manager_approved → owner_approved → ordered → received` (or `rejected` with reason at either step). JD gets a push notification when a list is waiting for him.
+- **Started by kitchen or a manager (v0.7):** "List all low and out items" (or "Add to reorder list" on an alert) builds a request. Suggested quantity = top-up to the par level, or twice the alert level when there is no par, at least 1 unit; grouped by default supplier with last price and estimated cost. Lines without a known price show **"No price yet"** and are left out of the estimate (v0.9).
+- Staff **physically check each line** and enter what is on hand, then **Submit** to the manager. The manager can approve only when every line is checked.
+- **Dual approval ✅:** the branch manager approves first, and **JD gives the final approval**. When JD is away, a manager may **approve for JD with a written note**; JD sees every such approval. Status: `draft → manager_approved → owner_approved → ordered → received` (or `rejected` with reason at either step). JD gets a push notification when a list is waiting for him.
 - Manager edits quantities before approving; JD can adjust quantities when approving (changes are audited). Receiving links to a delivery.
 - From an approved list, generate a message per supplier (copy to clipboard / share sheet) for sending via Viber/Messenger. The system does **not** send it automatically.
 
@@ -237,36 +245,39 @@ Understanding these ideas is required before building:
 
 ## 6. MVP features — In-house POS (order screen)
 
-Replaces LoyVerse ✅. The POS has three jobs in the MVP: **capture what was sold and served so inventory is right**, **send orders and refills to kitchen/dispatch instantly**, and **bill the table with a BIR-compliant sales invoice** (the Ilocos branch will be VAT-registered ✅).
+Replaces LoyVerse ✅. The POS has three jobs in the MVP: **capture what was sold and served so inventory is right**, **send orders and refills to kitchen/dispatch instantly**, and **bill the table** with an internal, unofficial receipt. ✅ v0.5: the POS is **not BIR-registered**; official receipts stay on the BIR manual booklet (§6.7).
 
 ### 6.1 Menu and pricing setup (Admin/Manager)
 - **Menu item types:** `unli_package` (priced per person), `set_meal` (lunch bowl, bento, solo set), `add_on`, `drink`, `fee` (leftover fee, takeout fee), `raw_meat_takeout`.
 - **Prices are per branch** and **snapshotted** onto each order line at the time of sale.
-- **Proposed Ilocos menu** (from the brand proposal — *prices pending costing* 🔄):
-  - Unlimited Grill 3 PM–10 PM: **Pork ₱499/person**, **Beef + Pork ₱599/person**; refills only with unlimited; staff-served.
+- **Taft menu ✅ (live Dec 14):** **Unlimited Korean Grill ₱649/person** (a table with one guest pays the **solo price ₱749**, editable), from opening until the last seating at **9:30 PM**; refills only with unlimited; staff-served. Set meals: **Solo Set ₱350**, **Bento Set ₱270** (150 g meat each). Add-ons: 1 kg Kimchi ₱200, 500 g Meat ₱300, Steamed Egg ₱60, Extra Cheese ₱50, Ice Cream ₱20, Staff Rice ₱10; free ice cream on bill-out (₱0 line that still deducts the cup). Drinks: canned ₱60, Bottled Water ₱25, Iced Tea ₱100. Fees: Leftover ₱200 per table, Overtime ₱200 per table, Take-out container ₱15. Hours **Mon–Sat 11 AM – 11 PM, closed Sundays**.
+- **Candon menu** 🔄: pending the owner's final menu. Earlier proposal: Unlimited Pork ₱499, Beef + Pork ₱599.
   - Set meals (single serving, no refills), **any time the branch is open** (v0.9): **Korean Bowls ₱149** (Bulgogi, Gochujang, Chicken), **Bento ₱270**, **Solo Set ₱350**. Only items marked *Lunch only* are limited to 11 AM–3 PM.
-- **Time windows are strictly enforced ✅** ("follow business rules"):
-  - 11:00–14:59 → lunch sets only; unli packages are hidden/disabled.
-  - 15:00–22:00 → unli packages only; lunch sets are hidden/disabled.
-  - Enforcement uses the **time the order line is created**, measured on the corrected device clock (§10.1). Time windows apply only to lunch sets and unli packages; drinks, add-ons and fees can be added at any time while the session is open. A lunch table still seated after 3 PM can keep eating but cannot add lunch sets or start unli without opening a new unli session (manager decision).
-  - Manager PIN can override in exceptional cases; every override is audited.
-  - 🔄 Last unli seating: with a 2-hour timer and a 10 PM close, what is the latest time a new unli table may be opened (e.g. 8:00 PM, or allowed with a shorter timer)?
-- **One unli package per session** ⚠️ 🔄: everyone at a table is on the same package (pax *types* and discounts can still differ). A group that wants both Pork and Beef + Pork opens two sessions. This keeps the allowed refill items unambiguous.
+- **Time rules ✅ (v0.6 / v0.9; the v0.2 strict lunch/unli windows are dropped):**
+  - Unlimited can be opened any time the branch is open, up to the **last unli seating** (Taft 9:30 PM, Candon 8:30 PM). Later needs a manager PIN (audited).
+  - Set meals, bentos, solo sets and bowls can be ordered any time the branch is open. Only items ticked **Lunch only** in Setup → Menu are limited to 11 AM – 3 PM (no Taft item uses it).
+  - Checks use the **time the order line is created**, on the corrected device clock (§10.1). Drinks, add-ons and fees can be added any time while the session is open.
+- **One unli package per session** ✅: everyone at a table is on the same package (pax *types* and discounts can still differ). A group that wants both Pork and Beef + Pork opens two sessions. This keeps the allowed refill items unambiguous.
 - **Package → allowed refill items:** e.g. Pork package cannot order beef plates. 🔄 Exact cuts and side dishes per package for Ilocos. Until confirmed, the setup screen allows all items and the restriction is turned on once JD confirms.
 
 ### 6.2 Discounts and pax types
-All Taft discount types **carry over to Ilocos except the Solo Diner rate** ✅. The POS models them as **discount rules** applied per person on a package or per set:
+The same discount types apply at both branches, at each branch's own prices (v0.6) ✅. The POS models them as **discount rules** applied per person on a package or per set:
 
 | Pax / discount type | Rule | Notes |
 |---|---|---|
 | Regular | full price | |
-| Senior Citizen / PWD | price ÷ 1.12 × 0.80 (VAT-exempt + 20%) — e.g. ₱499 → ₱356.43 | Legally required; record SC/PWD ID no. and name on the invoice |
-| Kids | 50% | 🔄 age/height rule |
-| Athlete | 20% | 🔄 proof required? |
-| Employee / Birthday | 30% | 🔄 birthday proof rule |
-| Manager discount | 10% | Requires manager PIN |
-| SC/PWD on sets (Bento PWD, Solo Set PWD) | SC/PWD formula on the set price | |
-| ~~Solo diner rate~~ | **Not used at Ilocos** ✅ | Solo guests pay the regular per-person price |
+| Senior Citizen / PWD | price ÷ 1.12 × 0.80 (VAT-exempt + 20%) — Taft ₱649 → **₱463.57** (solo ₱535.00) | Legally required; record SC/PWD ID no. and name |
+| Kids under 3 ft | free (₱0.00) | ✅ |
+| Kids 3 ft to under 4 ft | 50% — Taft **₱324.50** | ✅ 4 ft and above pay full |
+| Athlete | 20% — Taft **₱519.20** | ✅ valid athlete/team ID |
+| Birthday 50% | celebrant with 3 full-paying adults — Taft **₱324.50** | ✅ once in the birth month, valid ID, not combinable |
+| Birthday free | celebrant with 7 full-paying adults — ₱0.00 | ✅ same conditions |
+| Employee / Birthday 30% | 30% — Taft **₱454.30** | as in Taft's current POS 🔄 keep now that Birthday has its own rules? |
+| Manager discount | 10% — Taft **₱584.10** | Requires manager PIN |
+| SC/PWD on sets | SC/PWD formula on the set price | |
+| Solo diner | one guest at an unlimited table — Taft **₱749** | ✅ Taft; Candon per its menu |
+
+The same rules apply at each branch's own prices.
 
 - **Calculation order** ⚠️ (verify with JD's accountant 🔄):
   1. Menu prices are **VAT-inclusive**.
@@ -278,27 +289,27 @@ All Taft discount types **carry over to Ilocos except the Solo Diner rate** ✅.
 - The discount table is data, not code: rates can be changed per branch without a new release.
 
 ### 6.3 Tables and sessions
-- Floor view: grid of tables (label, seats — 4 per table per proposal, status: free / seated / billing / dirty, timer). 🔄 Number of tables, labels and seats for Candon (~80 seats target, unverified). Tables are set up in Admin, so the layout can be entered when the floor plan is final.
+- Floor view: grid of tables (label, seats, status: free / seated / billing / dirty, timer). Tables ✅: **Taft 20**, Candon 21. Tables are set up in Admin, so the layout can be entered when the floor plan is final.
 - **Open table:** choose table → enter headcount by pax type → choose package (or lunch sets) → link a reservation if any. Merging tables (Taft records "1&2") is supported as one session over several tables.
 - **Unli timer ✅:** opening an unli session starts a **2-hour countdown** (configurable per branch).
 - **Last-refill cutoff ✅:** refills close **45 minutes before the 2-hour limit**, i.e. at **1 h 15 min** after the table opened. The server's Refill button shows the time left until cutoff, warns 10 minutes before ("Last call for refills"), and is disabled after cutoff. Manager PIN can allow one late round (audited).
-- **End of time:** warnings at 15 and 5 minutes left; overtime shown in red on the floor view. 🔄 Overtime charge (amount and rule) — the bill supports an `overtime fee` line, switched off until JD confirms.
+- **End of time:** warnings at 15 and 5 minutes left; overtime shown in red on the floor view. **Overtime fee ✅ ₱200 per table** past 2 hours (v0.5).
 - **Close / reset:** after payment the table becomes `dirty`, then `free` when bussed. Table status is stored on `dining_tables.status` (§12.3).
 
 ### 6.4 Refills — the core cost-control feature
 - Servers use a company phone. Tap table → **Refill** → tap meat plates and side-dish plates → submit. One submission = one **round**.
 - **Limit ✅:** max **3 meat plates per table per round** (configurable per branch). The order screen blocks exceeding it; manager PIN can override (logged).
-  - **Merged tables** ⚠️ 🔄: a session over several tables gets the limit × number of tables (e.g. tables 1&2 → 6 plates per round). JD to confirm, or whether the limit should scale with pax instead.
+  - **Merged tables** ✅: a session over several tables gets the limit × number of tables (e.g. tables 1&2 → 6 plates per round).
 - **Next-round rule ✅:** a table can submit a new round only after the previous round is marked **Served** on the Kitchen/Dispatch screen (§6.5).
   - The next round unlocks when **all lines** (meat and side dishes) of the previous round are served (Kyla, Nov 2026 — B4; replaces "all meat lines"). Kitchen/Dispatch tick each line; **Serve unlocks only when every line on that station's ticket is ticked** — no partial serving (Kyla, Nov 30). A line that can't be served is voided from the table screen first.
   - **Stuck round:** if a round is still unserved after `stuck_round_minutes` (default 10 ⚠️, same as the red ticket colour), the server's screen shows "Waiting on dispatch — ask the kitchen", and a manager PIN can mark it served from the server's phone (audited). The refill cutoff clock keeps running either way.
 - **Offline refills** ⚠️: an offline phone can't see whether the kitchen marked the last round served. It may queue **at most one unsynced round per table**, and only when its last-synced data shows the previous round served. The server re-checks every rule on sync; a rejected round is flagged to the manager, never silently dropped. While offline, the server tells dispatch verbally (§6.5).
-- **Deduction (v0.5 ✅, replaces 80 g for all):** **meat with sauce 120 g, meat without sauce 80 g, side dishes 50 g** per plate. *Earlier v0.2 text:* every plate deducts 80 g — this applies to **every meat cut and every side-dish refill plate** (JD: average from weighing 100 plates). The value is stored per item (`grams_per_plate`, default 80) so a cut can be changed later after re-weighing without code changes.
-- 🔄 Side-dish plates per round: do side-dish refills count toward the 3-plate limit, or have their own limit? Default: **separate**, no limit, still recorded and deducted ⚠️.
+- **Deduction ✅ (v0.5):** **meat with sauce 120 g, meat without sauce 80 g, side dishes 50 g** per plate, stored per item (`grams_per_plate`) so it can be changed after re-weighing without code changes.
+- **Side-dish refills ✅:** unlimited and separate from the 3-plate meat limit; still recorded and deducted.
 - **First serving (Kyla, Nov 2026 — B2; replaces "first serving is Round 1"):** opening an unlimited table sends a **"New table" ticket** (table, headcount, package, first-serving items) to Kitchen/Dispatch and **deducts the first serving** right away. The first serving is the package's portion rules, set by admin in Setup → Menu → First serving (item, grams, per person or per table). It does not count as refill Round 1. Ticket target: `kitchen_ticket_target_min` (default 10), warning at 70%. ✅ Taft (Kyla, Nov 30): per person, meat with sauce 120 g, meat without sauce 80 g, each side dish and dip 50 g (1,410 g per person; Salad and Kimchi Soup are not inventory items, so they aren't deducted). Plain Beef = Woo Samgyupsal (beef); Yangyum Woo Beef is a separate cut. Package name stays **Unlimited Korean Grill**. Candon: pending the owner's final menu.
 - After cutoff, the Refill button is disabled (see §6.3).
 
-**Acceptance:** Table 7 (4 pax, Pork package, opened 6:00 PM) submits Round 2 with 2 Samgyupsal + 1 Daepae + 1 Kimchi. Samgyupsal stock drops by 160 g, Daepae by 80 g and Kimchi (served) by 80 g immediately on all devices; a 4th meat plate is blocked with "Limit is 3 plates per round"; Round 3 cannot be submitted until Round 2 is marked Served; at 7:15 PM the Refill button is disabled with "Refill cutoff reached".
+**Acceptance:** Table 7 (4 pax, Unlimited, opened 6:00 PM) submits Round 2 with 2 Samgyupsal + 1 Daepae + 1 Kimchi. Samgyupsal stock drops by 160 g, Daepae by 80 g and Kimchi (served) by 50 g immediately on all devices; a 4th meat plate is blocked with "Limit is 3 plates per round"; Round 3 cannot be submitted until Round 2 is marked Served; at 7:15 PM the Refill button is disabled with "Refill cutoff reached".
 
 ### 6.5 Kitchen / Dispatch screen (no paper slips ✅)
 Kitchen and dispatch use **their own tablet or phone** running the same PWA. New orders from the cashier and refill rounds tapped by servers **appear automatically** — no printed slips.
@@ -308,7 +319,7 @@ Kitchen and dispatch use **their own tablet or phone** running the same PWA. New
 - **Actions:** tick every line, then **Serve**; served time is recorded and unlocks the table's next refill round.
 - **Service mode (F4):** stays on after a reload or leaving the screen; one tap anywhere turns the chime back on. Deliveries, Prep, Live stock and Waste open as panels over the queue.
 - **Low stock on the line:** if an item on a ticket is Low/Out, the card shows a badge so dispatch can tell the server immediately.
-- **Views:** filter by station if needed later (meat dispatch / hot kitchen / drinks); MVP has one combined queue ⚠️.
+- **Two stations ✅:** **Dispatch** (meat plates, side dishes, sauces, drinks, ice cream) and **Kitchen** (cooked items such as steamed egg, bento and solo sets). Each menu item is routed to its station; a ticket shows only that station's lines.
 - **Offline caveat:** a ticket only reaches the kitchen screen once the server's phone is online. If a server's screen shows "pending sync", the server tells dispatch verbally. Fiber internet ✅ makes this rare.
 - Kitchen/dispatch tickets are **not printed** in the MVP. Station printing can be added later without changing the data model.
 
@@ -320,18 +331,20 @@ Kitchen and dispatch use **their own tablet or phone** running the same PWA. New
 **Launch mode ✅ (v0.4): internal sales tracking.** ✅ v0.5: JD will **not** register the POS with BIR. The system is an internal sales tracker only:
 - The POS is the restaurant's **internal record** of every sale: tables, pax, orders, refills, discounts, payments and stock deductions. X-reading and Z-reading still run as internal end-of-shift and end-of-day reports.
 - Official invoices are written from the **existing BIR-registered manual booklet**, as today. The cashier types the booklet invoice number into the POS when settling, so the two records can be matched.
-- The cashier printer prints only an **unofficial receipt ("Order Summary — NOT AN OFFICIAL RECEIPT")** with no BIR invoice fields (layout in §15.5). 🔄 The accountant confirms the exact wording BIR requires on such slips, and whether using a computerized system internally must be reported to the RDO. (Not tax advice — the accountant decides.)
+- The cashier printer prints only an **unofficial receipt ("Order Summary — NOT AN OFFICIAL RECEIPT")**, **no logo**, with no BIR invoice fields (layout in §15.5). 🔄 The accountant confirms the exact wording BIR requires on such slips, and whether using a computerized system internally must be reported to the RDO. (Not tax advice — the accountant decides.)
 - Tax records for BIR stay with JD's accountant, outside this system. The daily sales journal can be exported for them.
-- Hardware needed at launch: one cashier device running Chrome (Windows laptop/mini-PC recommended) and one **80 mm ESC/POS thermal printer**; phones for servers; a tablet for the kitchen; Wi-Fi with mobile-data backup; optional cash drawer.
+- **Taft hardware ✅:** cashier iPad; **LogicOwl OJ-8030** 80 mm ESC/POS printer on the LAN (192.168.1.102, port 9100) with cutter and a **cash drawer** attached; phones for servers; kitchen tablet; the Windows laptop running the **GKB Bridge**.
+- **GKB Bridge (BRIDGE-1, installed and tested at Taft Dec 10):** a small Windows program that picks up the print queue from the database and prints to the LAN printer, and pulls ZKTeco scans (§13). Each printout records Printed / **Not printed** with **Reprint**; the manual booklet is the backup, and the sale is recorded either way. The app shows a warning when the Bridge is offline.
+- **Cash drawer ✅:** opens automatically **only for cash payments** (not GCash, Maya or card). **Open drawer** without a sale needs a **manager PIN and a reason** and is logged in the shift report. **Reprints never open the drawer.**
 - If JD later registers the POS with BIR, official invoice printing is switched on per terminal in Setup; the invoice rules below are already built and tested.
 
-**Earlier decision (v0.2), now on hold:** the Ilocos branch is VAT-registered and the in-house POS **prints the official sales invoice**.
+**Earlier decision (v0.2), on hold — the invoice rules below are built but switched off:** the Ilocos branch is VAT-registered and the in-house POS **prints the official sales invoice**.
 
 **Payment**
-- Bill preview shows: per-person package lines by pax type, sets, add-ons, fees (leftover ₱200 ✅, takeout), discounts, VAT breakdown, total.
+- Bill preview shows: per-person package lines by pax type, sets, add-ons, fees (leftover ₱200 ✅, overtime ₱200 ✅, take-out container), discounts, total. A **reservation fee** (₱1,000 for 10+ guests) is deducted from that table's bill.
 - **Payment methods:** Cash, GCash, Maya (PayMaya), Credit/Debit Card, Bank transfer; **split payments** allowed. Record reference no. for non-cash. Cash: amount tendered → change.
 - MVP records payments only; it does **not** integrate with GCash/Maya/card terminals.
-- **Leftover fee ✅ ₱200:** adding it prompts the server to log estimated plate waste for that table (§5.7). Charged **once per table session** and treated as a **VATable** sale ⚠️ 🔄 (confirm per-table vs per-person with JD, VAT treatment with the accountant).
+- **Leftover fee ✅ ₱200:** adding it prompts the server to log estimated plate waste for that table (§5.7). Charged **once per table session** ✅.
 
 **Sales invoice requirements** (typical BIR rules for a VAT-registered POS — the exact list must be **verified with JD's accountant and the BIR Revenue District Office** before printing the first invoice) 🔄:
 - Header: registered business name, trade name ("Golden Korean BBQ"), branch address, **VAT REG TIN** with branch code, document title **SALES INVOICE**.
@@ -350,14 +363,11 @@ Kitchen and dispatch use **their own tablet or phone** running the same PWA. New
 - the cashier issues the official invoice from a **BIR-approved manual invoice booklet** (or another registered method), and the booklet invoice number is typed into the POS so both records match (ask the accountant whether the booklet may also be used during internet outages after the POS permit is approved 🔄);- when the permit arrives, invoice printing is switched on per terminal in Settings (no code change).
 - JD/accountant should **start the BIR application in Week 0** (§14.3).
 
-**Printer (cashier only) 🔄:** model still undecided. Only the cashier station needs a printer now that kitchen slips are dropped.
-- Requirement: 80 mm thermal, ESC/POS compatible, reliable driver for the cashier device.
-- Simplest setup to recommend: cashier station on a **Windows laptop or mini-PC + USB thermal printer** using the OS driver; the PWA prints an 80 mm invoice layout via the browser, with Chrome's kiosk-printing mode so it prints without a dialog. Avoid Bluetooth-only printers if the cashier device will be an iPad.
-- Test the chosen printer in Week 3 before the dry run.
+**Printer (cashier only) ✅:** Taft uses the LogicOwl OJ-8030 through the GKB Bridge (above). Only the cashier station prints; kitchen slips are not printed. Candon's printer 🔄 is chosen when Candon is set up (the earlier Poseidon/Android plan in §15.5–15.7 is replaced by the Bridge).
 
 ### 6.8 Shift and day close
 - **Cashier shift:** opening cash float, cash-in/out, expected cash vs counted cash, **X-reading** at end of shift.
-- **Day close:** **Z-reading** (BIR) + sales summary in the structure JD already reads: pax by type, sets, add-ons, totals by payment method (Cash / GCash / Maya / Card / Bank), over/short, invoice number range used, voids and reprints.
+- **Day close:** **Z-reading** (internal) + sales summary in the structure JD already reads: pax by type, sets, add-ons, totals by payment method (Cash / GCash / Maya / Card / Bank), over/short, booklet number range typed in, voids and reprints, and the **Open drawer** log.
 
 ---
 
@@ -365,34 +375,34 @@ Kitchen and dispatch use **their own tablet or phone** running the same PWA. New
 
 ### 7.0 Keeping customer booking separate from POS and inventory ✅ (v0.4)
 The customer side and the staff side share one database but are **walled off**:
-- **Separate address.** Customers use the public site (e.g. `goldenkoreanbbq.ph` → booking, menu, promos). Staff use the app (`app.goldenkoreanbbq.ph`). The public site has no login and no link to staff screens. It can be deployed as its own Vercel project so a problem in one never takes down the other.
+- **Separate page.** Customers use **`goldenkoreanbbq.com/book`** ✅. It loads only the booking code (no staff screens, no service worker) and has no login and no link to staff screens. Staff use the app on the same domain.
 - **No direct table access.** Customers never read or write POS, inventory, staff or sales tables. The booking form goes through one Edge Function (`public-booking`) with Turnstile anti-spam and rate limits. The menu and promos come from **read-only public views** (`public_menu`, `public_promos`, availability) that expose only names, photos, descriptions, prices and dates — never costs, stock or recipes.
 - **One-way link into the POS.** A booking lands in `reservations` as *pending*. Staff confirm it. When guests arrive, **Seat** opens a table session linked to the reservation. Nothing in POS or inventory changes until a staff member acts.
-- **Customer data stays minimal:** name, mobile, optional email, notes, consent. Contacts are anonymised after the retention period (§15.4).
+- **Customer data stays minimal:** name, **email (required)**, mobile (optional), notes, consent. Contacts are anonymised after the retention period (§15.4).
 
 ### 7.1 Public booking page (replaces the current ChatGPT-made site ✅)
 - Mobile-first page in brand style (§9.5), linkable from Facebook/Instagram/TikTok bios.
-- Fields: date, time slot, party size, package interest (Unli Pork / Unli Beef+Pork / Lunch / Not sure), full name, mobile number (PH format), email (optional ⚠️), notes (birthday, high chair, PWD access), **privacy consent checkbox** (Data Privacy Act).
-- **Operating hours ✅: 11:00 AM – 10:00 PM** daily (lunch 11–3, unli 3–10, per the proposal).
-- Rules (configurable per branch; developer defaults ⚠️ until confirmed 🔄): slots every 30 min; last bookable slot 8:00 PM for unli (so a 2-hour session ends by 10 PM); booking lead time ≥ 2 hours; max party size online = 16 (larger → "call us"); capacity per slot by number of tables/seats available; same-day bookings allowed.
-- **Capacity over overlapping slots** ⚠️: a booking holds seats for its whole seating — **120 min** for unli, **60 min** for lunch — so it counts against every 30-min slot it overlaps, not just its start slot. Online bookings may use at most **70% of seats** per slot (`online_capacity_pct`); the rest is kept for walk-ins and phone bookings, which staff enter themselves and which are not blocked by the online limit.
+- Fields: **branch** (first), package interest from that branch's own packages (Taft: Unlimited / Solo Set / Bento / Not sure), date, time slot, party size, full name, **email (required ✅ v0.9)**, mobile (optional until SMS is set up), notes (birthday, high chair, PWD access), **privacy consent checkbox** (Data Privacy Act).
+- **Operating hours ✅:** Taft Mon–Sat 11 AM – 11 PM, **closed Sundays** (no Sunday bookings); Candon per its settings.
+- Rules ✅ (configurable per branch): slots every 30 min; last unli booking Taft **9:30 PM** (Candon 8:30 PM); set meals any time the branch is open; lead time **≥ 3 hours**; up to **50 guests** online (larger → "call us"); same-day bookings allowed.
+- **Capacity over overlapping slots** ✅: a booking holds seats for its whole seating — **120 min** for unli, **60 min** for set meals — so it counts against every 30-min slot it overlaps. Online bookings may use at most **50% of seats** (`online_capacity_pct`); the rest is kept for walk-ins and phone bookings, which staff enter themselves and which are not blocked by the online limit.
 - Anti-spam: rate limit + Cloudflare Turnstile (or hCaptcha).
 - On submit: customer sees "Request received — we'll confirm shortly" with a reference code (e.g. `GKB-7Q4K`).
-- 🔄 Deposits/down-payments for large groups — not in the MVP unless JD requires it.
+- **Groups of 10+ ✅:** ₱1,000 reservation fee by GCash; the guest enters the reference and staff check it before confirming. Deducted from the bill; non-refundable (kept on no-show or cancellation).
 
 ### 7.2 Instant staff alert + one-tap confirm
-- New booking → **realtime in-app alert with sound** on the front-desk device, **web push** to Cashier/Manager phones of that branch, and an **email** to the branch inbox as backup.
+- New booking → **realtime in-app alert with sound** on the front-desk device, **web push** to Cashier/Manager phones of that branch, and an **email** to the branch inbox (`reservations@goldenkoreanbbq.com`, forwarded by Cloudflare Email Routing) as backup.
 - Staff open it and tap **Confirm** (optionally assign a table) or **Decline** (with reason, e.g. fully booked → suggest another time).
 - Unconfirmed bookings older than 15 minutes re-alert the Manager. ⚠️
 
 ### 7.3 Customer messages
-- On **Confirm**: automatic confirmation by **SMS via Semaphore ✅** (primary — most local guests use mobile) and **email** if given.
-- **Reminder**: SMS/email before the booking (default 3 hours before ⚠️). If the booking is confirmed less than 3 h 30 min before the reserved time, **no reminder is sent** — the confirmation already states the time, and it saves an SMS.
+- On **Confirm**: automatic confirmation by **email** (Resend, from the verified `goldenkoreanbbq.com` domain; replies go to the reservations inbox via `EMAIL_REPLY_TO`). **SMS via Semaphore is deferred** until the business name / DTI registration is done; messages skip SMS when there is no mobile number.
+- **Reminder**: email (and SMS once enabled) before the booking (default 3 hours before ⚠️). If the booking is confirmed less than 3 h 30 min before the reserved time, **no reminder is sent** — the confirmation already states the time, and it saves an SMS.
 - **After-hours bookings** ⚠️: staff alerts for bookings made while the restaurant is closed are held until 30 minutes before opening (the email backup still goes out at once); the 15-minute re-alert (§7.2) counts from opening.
 - On **Decline/Cancel**: message with reason and the restaurant's contact number.
 - Message templates editable by Admin. Every send is logged (status: queued / sent / failed).
-- Paid PH SMS gateway approved ✅ — **Semaphore**, account under JD's business email ✅. Register the sender name (e.g. "GOLDENKBBQ") in Week 0 because approval can take several days; until approved, messages go out with the gateway's default sender.
-- Branch email for backup alerts ✅ (address to be created under the new domain 🔄).
+- SMS gateway: **Semaphore** 🔄 — set up after the DTI registration; register the sender name then (approval can take several days).
+- Branch email ✅: `reservations@goldenkoreanbbq.com` (Taft).
 - SMS cost control: 2 SMS per booking (confirmation + reminder); a monthly SMS cap with a warning to the Owner at 80% ⚠️.
 
 ### 7.4 Reservation list (staff)
@@ -401,13 +411,13 @@ The customer side and the staff side share one database but are **walled off**:
 - No-show: mark manually, or auto-suggest after 15 minutes past the time ⚠️.
 - Staff can also create reservations taken by phone or Facebook (source field).
 
-**Acceptance:** A customer books for 6 pax at 7:00 PM. Within seconds the front-desk tablet chimes and the manager's phone gets a push. The cashier taps Confirm; the customer receives an SMS confirmation; at 4:00 PM they receive a reminder; when they arrive, the cashier taps Seat and the table session opens pre-filled with 6 pax.
+**Acceptance:** A customer books for 6 pax at 7:00 PM. Within seconds the front-desk tablet chimes and the manager's phone gets a push. The cashier taps Confirm; the customer receives an email confirmation; at 4:00 PM they receive a reminder; when they arrive, the cashier taps Seat and the table session opens pre-filled with 6 pax.
 
 ---
 
 ### 7.5 Public menu and promos — **Phase 2** (v0.5: back out of the MVP; design kept for later)
 Customers can browse the menu and current promos before booking.
-- **Menu page:** unli packages (Pork ₱499, Beef + Pork ₱599), lunch sets (₱149 / ₱270 / ₱350), add-ons and drinks, grouped by category, with photo, short description, price and when it is served (e.g. "Unli from 3 PM"). Prices come from the same `menu_items` the POS uses, so the website never shows a stale price.
+- **Menu page:** each branch's packages, set meals, add-ons and drinks, grouped by category, with photo, short description, price and when it is served. Prices come from the same `menu_items` the POS uses, so the website never shows a stale price.
 - Each menu item has a **"Show on website"** switch, a photo, a public description and a sort order. Items that are switched off or unavailable are hidden.
 - **Promos:** title, banner photo, description, terms, branch, start and end date/time, and optional days and hours (e.g. weekdays 3–5 PM). Expired or future promos are hidden automatically. A promo can optionally link to a POS discount type so the cashier applies the same rule; otherwise it is display-only.
 - **Booking link:** "Book a table" from the menu or a promo opens the booking form with the package or promo pre-selected as *package interest*. No online ordering or payment in the MVP.
@@ -449,17 +459,17 @@ Per branch (switcher ready for multiple branches):
 | Frontend | **React + TypeScript + Vite**, `vite-plugin-pwa` (Workbox), React Router, TanStack Query, Tailwind CSS | Installable PWA on phones/tablets/laptops, one codebase |
 | Offline store | **IndexedDB via Dexie** | Local copy of menu/items/tables and an outbox of unsynced actions |
 | Backend | **Supabase**: Postgres, Auth, Row Level Security, Realtime, Edge Functions, Storage, scheduled jobs (pg_cron) | Realtime stock and alerts; branch isolation in the database; little server code to maintain |
-| Hosting | Vercel or Cloudflare Pages (frontend) + Supabase (managed) | Cheap; HTTPS by default (required for PWA) |
+| Hosting | **Cloudflare Pages ✅** (project `golden-kbbq` in JD's Cloudflare account; production branch `main` → PROD, previews → TEST and locked with Cloudflare Access) + Supabase (managed). Vercel kept as a free fallback | Free for commercial use; HTTPS by default (required for PWA) |
 | Email | **Resend, free plan ✅ (v0.4)** — about 3,000 emails/month and 100/day (verify current limits); needs our own domain verified by DNS before it can email customers | Reservation confirmations, reminders and staff backup alerts |
-| SMS | **Semaphore** ✅ | Confirmations and reminders to PH mobile numbers |
+| SMS | **Semaphore** 🔄 (after DTI registration) | Confirmations and reminders to PH mobile numbers |
 | Push | Web Push (VAPID) sent from an Edge Function | Staff alerts on phones; on iPhone/iPad, push works only after the PWA is added to the Home Screen |
 | Anti-spam | Cloudflare Turnstile | Public booking form |
 
 The earlier Streamlit + MySQL prototype is **not used** ✅; this is a fresh build.
 
-**Accounts and ownership ✅:** domain, Supabase, Semaphore, email provider, hosting and the Git repository are all registered under **JD's business email**. The developer is added as a member/collaborator, never the sole owner.
+**Accounts and ownership ✅ (v0.5):** Kyla owns Supabase and GitHub; the domain, Cloudflare (Pages, Turnstile, Email Routing) are in JD's Cloudflare account; JD is invited as a member/collaborator on Supabase. Supabase **Pro** is on the PROD organization only; TEST is in a separate free organization.
 
-**Domain ✅:** a dedicated domain for the booking page and app (e.g. `goldenkoreanbbq.ph` or `goldenkoreanbbq.com`) 🔄 final name to choose and buy in Week 0. Suggested layout: `goldenkoreanbbq.xx` → public booking page; `app.goldenkoreanbbq.xx` → staff PWA.
+**Domain ✅:** **`goldenkoreanbbq.com`** (Cloudflare DNS), verified for Resend and Turnstile. Booking page at `/book`; the domain is attached to Cloudflare Pages at release (§14.4).
 
 **Budget ✅: ₱30,000 covers development *and* hosting/SMS.** Recurring costs come out of the same budget, so track them monthly:
 
@@ -693,31 +703,31 @@ push_subscriptions(id, user_id, device_id, endpoint, keys jsonb)
 ### 12.5 Settings (per branch, `branches.settings` jsonb)
 | Setting | Value | Status |
 |---|---|---|
-| `opening_time` / `closing_time` | 11:00 / 22:00 | ✅ |
-| `lunch_window` / `unli_window` | 11:00–15:00 / 15:00–22:00, strictly enforced | ✅ |
+| `opening_time` / `closing_time` | Taft 11:00 / 23:00, closed Sundays | ✅ |
+| `lunch_window` | 11:00–15:00, applies only to items marked `lunch_only` (v0.9) | ✅ |
 | `unli_timer_minutes` | 120 | ✅ |
 | `last_refill_cutoff_minutes_before_end` | 45 (refills close at 1 h 15 min) | ✅ |
-| `max_meat_plates_per_round` | 3 per table; × number of tables for merged sessions | ✅ / ⚠️ 🔄 |
+| `max_meat_plates_per_round` | 3 per table; × number of tables for merged sessions | ✅ |
 | `require_prev_round_served` | true | ✅ |
 | `stuck_round_minutes` | 10 | ⚠️ |
 | `max_unsynced_rounds_per_table` | 1 | ⚠️ |
 | `late_sync_flag_minutes` | 10 | ⚠️ |
 | `invoice_requires_online` | true (manual booklet when offline) | ⚠️ |
 | `pin_max_attempts` / `pin_lockout_minutes` | 5 / 15 | ⚠️ |
-| `default_grams_per_plate` (meat and side dishes) | 80 | ✅ |
+| `grams_per_plate` (per item) | meat with sauce 120 · meat without sauce 80 · side dish 50 | ✅ |
 | `leftover_fee` | ₱200 | ✅ |
-| `overtime_fee_enabled` / amount | false / — | 🔄 |
-| `last_unli_seating_time` | 20:00 | ⚠️ |
+| `overtime_fee_enabled` / amount | true / ₱200 per table | ✅ |
+| `last_unli_seating_time` | Taft 21:30, Candon 20:30 | ✅ |
 | `near_expiry_days_default` | per category (§5.1) | ⚠️ |
 | `variance_threshold_pct` / `_abs` | 5% **and** 200 g · 200 ml · 2 pc (both must be exceeded) | ⚠️ |
-| `leftover_fee_basis` | per table session | ⚠️ 🔄 |
-| `reservation_slot_minutes` / `lead_minutes` / `max_online_party` | 30 / 120 / 16 | ⚠️ 🔄 |
-| `reservation_seating_minutes` (unli / lunch) | 120 / 60 | ⚠️ |
-| `online_capacity_pct` | 70% | ⚠️ 🔄 |
+| `leftover_fee_basis` | per table session | ✅ |
+| `reservation_slot_minutes` / `lead_minutes` / `max_online_party` | 30 / 180 / 50 | ✅ |
+| `reservation_seating_minutes` (unli / set) | 120 / 60 | ✅ |
+| `online_capacity_pct` | 50% | ✅ |
 | `reservation_reminder_minutes` / `no_show_grace_minutes` | 180 / 15 (no reminder if confirmed < 210 min before) | ⚠️ |
-| `vat_registered` | true | ✅ |
+| `vat_registered` | not used while the POS is an internal tracker (§6.7) | ✅ |
 | `kitchen_ticket_amber_min` / `red_min` | 5 / 10 | ⚠️ |
-| `monthly_sms_cap` | set by JD | 🔄 |
+| `monthly_sms_cap` | set by JD when SMS is enabled | 🔄 |
 
 ### 12.5b Added in v0.4
 - `menu_items`: `show_on_website` bool, `public_description`, `photo_path`, `public_sort`.
@@ -740,7 +750,7 @@ Two separate Supabase projects in Singapore:
 | Environment | Who connects | Data | Purpose |
 |---|---|---|---|
 | **PROD** (existing project) | The live site only | **Taft** (first to go live) and **Ilocos Sur (Candon)** as separate branches: real staff, menu, prices, stock, sales. No demo data | Live operations |
-| **TEST** (new free project) | Developer laptop, Vercel preview builds | Demo branches (fake staff and stock) + Taft history import | Building, testing, checking data accuracy before changes reach PROD |
+| **TEST** (free organization) | Developer laptop, Cloudflare Pages preview builds (locked) | Demo branches + a Taft copy (menu, staff, stock refreshed from the Dec 3 count) for testing | Building, testing, checking data accuracy before changes reach PROD |
 
 - *(Superseded Nov 25 — Taft now goes on PROD, §15.8.)* **Taft pilot:** Taft is operating now, so it uses the system on **TEST** with its **own staff, menu and prices** before it moves to PROD. Because TEST then holds real Taft data:
   - TEST is never wiped or reseeded without the owner's OK; the demo data lives in its own branch, and branch isolation keeps it apart from Taft.
@@ -800,7 +810,7 @@ Two separate Supabase projects in Singapore:
 ### 14.2 Dry run ✅
 In the last week before opening, run a **full dry-run service day** on the Ilocos setup (deliveries, prep, table service with refills, billing, waste, closing count, reports), then **delete all test records** and re-enter the real opening count.
 
-### 14.3 Timeline to the December opening (≈5 weeks, one developer) ⚠️
+### 14.3 Original timeline (Oct 30 plan, kept for reference — the current plan is §14.4)
 | Week | Dates (2026) | Developer deliverables | JD / business actions (parallel) |
 |---|---|---|---|
 | 0 | Oct 31 – Nov 4 | Repo, Supabase project, auth, roles, branches, RLS skeleton, PWA shell, i18n setup, item master CRUD | **Start BIR POS registration with the accountant**; buy domain; create Semaphore account + sender name; create accounts under JD's business email |
@@ -816,8 +826,17 @@ In the last week before opening, run a **full dry-run service day** on the Iloco
 
 ---
 
-### 14.4 Go-live readiness — status on Nov 25, 2026 ❗
-**The live site is not ready for real use.** It still runs in **demo mode**: each browser keeps its own private copy of the data, so phones, the counter and the kitchen do not share orders, and nothing reaches the owner. There are no real logins.
+### 14.4 Taft go-live plan — status on Dec 6, 2026 ✅
+**Taft goes live on PROD on Monday, December 14, 2026.** Everything is built and tested on TEST (68 automated tests pass); PROD has the schema up to migration 0106 and no business data yet.
+
+| Dates | Work | Approval |
+|---|---|---|
+| Mon Dec 7 – Wed Dec 9 | Build **BRIDGE-1** on TEST: print queue, 80 mm receipt, Printed/Reprint, cash-only drawer kick, manager-PIN Open drawer, Bridge offline warning, ZKTeco staff numbers, scan import (state mapping, 2-min duplicates, skip unknown and admins, flag odd scans, idempotent), USB import fallback, Windows installer | each change |
+| Thu Dec 10 | Install and test the Bridge at Taft with the printer, cash drawer and ZKTeco | on site |
+| Fri Dec 11 – Sun Dec 13 | PROD release: backup → migrations 0107+ → Taft setup (rename, items, menu, first serving, recipes, people) → Candon online booking off → edge functions, secrets and cron → merge to `main` (Pages rebuild) → attach the domain, Supabase Site URL, Turnstile hostnames → opening stock from the **Sat Dec 12 closing count** (loaded Sun Dec 13) → smoke test → devices and PINs | each 🔒 step |
+| Mon Dec 14 | Go live; developer on call during the first services | — |
+
+The Nov 25 readiness table below is kept as history; every ❌ in it has since been done except where the plan above lists it.
 
 | Area | Status |
 |---|---|
@@ -832,11 +851,13 @@ In the last week before opening, run a **full dry-run service day** on the Iloco
 | Email (Resend + domain), SMS, web push | ❌ Not connected; push not wired on phones |
 | Thermal printer test | ❌ No printer chosen |
 | Tested end-to-end on Supabase (Realtime, cron, grants) | ❌ Not yet |
-| Supabase Pro on PROD (no pausing, daily backups) | ❌ Free plan |
+| Supabase Pro on PROD (no pausing, daily backups) | ❌ Free plan (✅ upgraded Dec 2026) |
 
 **Build order:** (1) TEST project + migrations + tests on it; (2) accounts: invites, device registration, staff/PIN setup, role checks; (3) remaining Setup screens incl. menu & promos; (4) remove demo mode, connect laptop to TEST; (5) Vercel: live site → PROD, previews → TEST; (6) public menu/promos page; (7) Taft pilot on TEST; (8) Candon setup on PROD, dry run, Pro upgrade, go live.
 
-## 15. Decisions and open items (initial answers — all to be re-confirmed during building and testing)
+## 15. Decisions and open items — history
+
+> Since v1.0 (Dec 6, 2026) the answers below are already written into §3–§14. Read this section for **why** a rule exists; the body says **what** the rule is. Still open: §15.9.
 
 ### 15.1 Initial answers received (v0.2)
 | # | Topic | Answer | Status | Spec |
@@ -1090,10 +1111,18 @@ GCash  ref 1234                2,544.86
 
 ### 15.8 Still open after v0.6
 1. ✅ **Taft lives on PROD** (decided Nov 25) as its own branch, kept apart from Candon by branch isolation. **TEST is for testing only** (demo data, developer laptop, previews). Supabase **Pro must be on before Taft goes live**. This replaces the Taft-pilot-on-TEST rows in §13.1.
-2. **Zion's role** — does she need a login, and as what (manager at Taft, owner view, none)?
-3. **Taft go-live date** and Taft opening stock count date.
+2. ✅ **Zion** — manager + admin at Taft, not timed (Dec 2026); her login email to come.
+3. ✅ **Taft go-live Mon Dec 14, 2026**; opening stock from the Sat Dec 12 closing count.
 4. Supabase Pro timing; budget period (§15.4 #22–23).
 5. Business details for the receipt header (optional) and JD's GCash number (entered in Setup, not sent to the developer).
+
+### 15.9 Still open (Dec 6, 2026)
+1. **Candon:** final menu and prices, lunch-only items, printer, go-live date. Online booking for Candon stays off until then.
+2. **Zion's email** (for her login) and the **ZKTeco's IP address** (for the Bridge) — from Kyla, Dec 7.
+3. **SMS:** Semaphore account and sender name after the DTI registration.
+4. JD's checks from the owner rules PDF §16: first serving grams, refill grams, 3 plates and cutoff, discount prices (keep "Employee / Birthday 30%"?), alert levels, reservation rules, receipt wording and the cash-only drawer.
+5. Item naming: TEST has "Black Gloves" where the Dec 3 sheet says "Blue Gloves" — confirm the name before the PROD setup.
+6. Accountant: exact wording BIR requires on unofficial receipts (§6.7).
 
 ## 16. Glossary
 
