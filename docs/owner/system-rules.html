@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Golden Korean BBQ Taft — System Rules</title>
+<style>
+  @page { size: A4; margin: 15mm 15mm 16mm; }
+  :root { --ink:#1c1c1e; --grey:#5f5f66; --gold:#a67c2e; --line:#e3ddd0; --soft:#f8f5ee; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; color: var(--ink); font-size: 10.2pt; line-height: 1.45; margin: 0; }
+  header.cover { border-bottom: 3px solid var(--gold); padding-bottom: 10px; margin-bottom: 14px; }
+  .brand { font-size: 9pt; letter-spacing: .18em; color: var(--gold); font-weight: 700; }
+  h1 { font-size: 21pt; margin: 4px 0 2px; }
+  .sub { color: var(--grey); font-size: 10pt; }
+  h2 { font-size: 13.5pt; margin: 20px 0 6px; padding-bottom: 3px; border-bottom: 1px solid var(--line); break-after: avoid; }
+  h2 .n { color: var(--gold); margin-right: 6px; }
+  h3 { font-size: 10.8pt; margin: 12px 0 4px; break-after: avoid; }
+  p { margin: 4px 0 6px; }
+  ul { margin: 4px 0 8px; padding-left: 18px; }
+  li { margin: 2px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 10px; font-size: 9.4pt; break-inside: avoid; }
+  th { background: var(--ink); color: #fff; text-align: left; padding: 5px 7px; font-weight: 600; }
+  td { border-bottom: 1px solid var(--line); padding: 4px 7px; vertical-align: top; }
+  tr:nth-child(even) td { background: #fbfaf7; }
+  td.r, th.r { text-align: right; white-space: nowrap; }
+  .box { background: var(--soft); border: 1px solid var(--line); border-left: 4px solid var(--gold); padding: 8px 11px; margin: 8px 0 10px; break-inside: avoid; }
+  .box p:first-child { margin-top: 0; } .box p:last-child, .box ul:last-child { margin-bottom: 0; }
+  .muted { color: var(--grey); }
+  .ck { font-weight: 700; color: var(--gold); }
+  .toc { columns: 2; column-gap: 24px; font-size: 9.6pt; margin: 6px 0 4px; padding-left: 18px; }
+  .pb { break-before: page; }
+</style>
+</head>
+<body>
+
+<header class="cover">
+  <div class="brand">GOLDEN KOREAN BBQ — TAFT</div>
+  <h1>How the system works: the rules we set</h1>
+  <div class="sub">POS, kitchen, inventory, reservations and attendance · Version of December 6, 2026 · Go-live: Monday, December 14, 2026 · Internal, for the owner and managers</div>
+</header>
+
+<div class="box">
+  <p><strong>What this is.</strong> A plain-language list of every rule the new system follows at Taft, so you can test it and tell us what to change. It reflects all decisions up to today.</p>
+  <p><strong>How to give feedback.</strong> Test on the TEST site (any data there is practice only). For anything you'd change, note the <strong>section number</strong> (e.g. "4.2"), what happens now and what you'd prefer. Most numbers (prices, grams, limits, fees, alert levels, times) are <strong>settings we can change without new programming</strong>.</p>
+</div>
+
+<ol class="toc">
+  <li>Who can do what</li><li>Hours, menu and prices</li><li>Opening a table</li><li>Refills</li><li>Kitchen and Dispatch screens</li>
+  <li>Discounts</li><li>Billing, payment and receipts</li><li>Cashier shift and day close</li><li>Inventory: stock and alerts</li><li>Deliveries, prep, waste and counts</li>
+  <li>Reorder requests</li><li>Reservations</li><li>Attendance</li><li>Reports and dashboard</li><li>No internet and safety</li><li>Please check these first</li>
+</ol>
+
+<h2><span class="n">1</span>Who can do what</h2>
+<p>Every person has their own account. On shared devices (cashier iPad, kitchen tablet, server phones) staff switch users with a <strong>4-digit PIN</strong>, so every action is recorded under a name. The rules below are enforced by the database, not just hidden on screen.</p>
+<table>
+  <tr><th>Role</th><th>Can do</th><th>Cannot see or do</th></tr>
+  <tr><td><strong>Owner</strong> (JD)</td><td>Everything at both branches: dashboard, all reports, costs, final reorder approval, setup</td><td>—</td></tr>
+  <tr><td><strong>Admin</strong> (Kyla, Zion)</td><td>Same access as owner for the branch: setup, menu, staff, devices, reports</td><td>Not timed for attendance</td></tr>
+  <tr><td><strong>Manager</strong></td><td>Their branch: POS overrides (manager PIN), billing, reservations, stock, counts, reorder approval, staff schedule, reports, dashboard incl. food cost</td><td>Other branches</td></tr>
+  <tr><td><strong>Cashier</strong></td><td>Open tables, orders, billing, payments, cashier shift, reservations</td><td>Costs, reports, dashboard, stock quantities</td></tr>
+  <tr><td><strong>Server</strong></td><td>Open tables, orders, refills, see whether items are Low or Out</td><td>Costs, stock quantities, reports, billing</td></tr>
+  <tr><td><strong>Kitchen / Dispatch</strong></td><td>Kitchen/Dispatch screens, deliveries, prep, waste, counts, live stock, reorder requests</td><td>Billing, reports, dashboard</td></tr>
+</table>
+<p class="muted">Manager PIN overrides (late seating, extra plates, voids after serving, discounts that need approval, opening the cash drawer) are always logged with who, when and why.</p>
+
+<h2><span class="n">2</span>Hours, menu and prices (Taft)</h2>
+<ul>
+  <li><strong>Open Monday to Saturday, 11:00 AM – 11:00 PM. Closed Sundays</strong> (no bookings on Sundays).</li>
+  <li><strong>Unlimited Korean Grill: ₱649 per person</strong>, from opening until the <strong>last seating at 9:30 PM</strong>. A table with <strong>only one guest</strong> pays the <strong>solo price, ₱749</strong>.</li>
+  <li><strong>Set meals any time the branch is open:</strong> Solo Set (150 g meat) ₱350, Bento Set (150 g meat) ₱270. No refills on set meals.</li>
+  <li><strong>Add-ons:</strong> 1 kg Kimchi ₱200 · 500 g Meat ₱300 · Steamed Egg ₱60 · Extra Cheese ₱50 · Ice Cream ₱20 · Staff Rice ₱10. <strong>Free ice cream on billing out</strong> (₱0 line that still deducts the cup).</li>
+  <li><strong>Drinks:</strong> canned drinks ₱60 · Bottled Water ₱25 · Iced Tea ₱100.</li>
+  <li><strong>Fees:</strong> Leftover fee ₱200 per table · Overtime fee ₱200 per table (past 2 hours) · Take-out container ₱15.</li>
+  <li><strong>"Lunch only" switch:</strong> any menu item can be limited to 11 AM – 3 PM in Setup → Menu. No Taft item uses it.</li>
+  <li>Prices are saved on each order line when it is ordered, so changing a price never changes past sales.</li>
+</ul>
+
+<h2><span class="n">3</span>Opening a table</h2>
+<ul>
+  <li>Choose the table (or several tables to merge, e.g. T1 &amp; T2), enter the <strong>headcount by guest type</strong> (Regular, Senior, PWD, Kids…) and the package, and link a reservation if there is one.</li>
+  <li><strong>One package per table.</strong> Guest types and discounts can differ within the table.</li>
+  <li><strong>2-hour timer</strong> starts when the table opens. Warnings at 15 and 5 minutes left; overtime shows in red.</li>
+  <li><strong>Last unlimited seating 9:30 PM.</strong> Later needs a manager PIN (logged).</li>
+  <li><strong>First serving is deducted from stock when the table opens</strong> and sent to Kitchen/Dispatch as a "New table" ticket. Per person, Taft:</li>
+</ul>
+<table>
+  <tr><th>Portion per person</th><th>Items</th></tr>
+  <tr><td class="r">120 g each</td><td>Meats with sauce: Gochujang Samgyupsal, Yangyum Samgyupsal, Yangyum Woo Samgyupsal (beef)</td></tr>
+  <tr><td class="r">80 g each</td><td>Meats without sauce: Samgyupsal, Daepae, Moksal, Woo Samgyupsal (beef), Enoki</td></tr>
+  <tr><td class="r">50 g each</td><td>Sides and dips: Kimchi, Potato Marble, Chicken Poppers, Japchae, Korean Salad, Meatballs, Radish, Lettuce, Cheese, Fishcake, Ssamjang, Bulgogi and Hot dip sauces</td></tr>
+  <tr><td class="r"><strong>1,410 g</strong></td><td><strong>Total per person</strong> (Salad and Kimchi Soup are not stock items, so they aren't deducted)</td></tr>
+</table>
+
+<h2><span class="n">4</span>Refills</h2>
+<ul>
+  <li><strong>4.1 Limit:</strong> up to <strong>3 meat plates per round per table</strong>. Merged tables get 3 per table joined (2 tables → 6). A 4th plate needs a manager PIN.</li>
+  <li><strong>4.2 Side-dish refills are unlimited</strong> and don't count toward the meat limit.</li>
+  <li><strong>4.3 Next round</strong> can only be sent after <strong>every line</strong> of the previous round is marked served by the kitchen/dispatch.</li>
+  <li><strong>4.4 Refill cutoff:</strong> refills close <strong>45 minutes before the 2 hours end</strong> (1 h 15 min after opening). "Last call for refills" shows 10 minutes before. One late round needs a manager PIN.</li>
+  <li><strong>4.5 Stuck round:</strong> if a round is still not served after <strong>10 minutes</strong>, the server sees "Waiting on dispatch — ask the kitchen"; a manager PIN can mark it served.</li>
+  <li><strong>4.6 Stock deduction per plate:</strong> meat with sauce <strong>120 g</strong>, meat without sauce <strong>80 g</strong>, side dish <strong>50 g</strong>. Deducted the moment the round is sent; every device sees the new stock at once.</li>
+  <li><strong>4.7 Low stock:</strong> servers see a Low/Out badge on items running out, so they can tell the guest.</li>
+</ul>
+
+<h2><span class="n">5</span>Kitchen and Dispatch screens</h2>
+<ul>
+  <li>No paper slips. New tables, orders and refill rounds appear on the screen with a <strong>chime</strong>.</li>
+  <li><strong>Two stations:</strong> Dispatch (meat plates, side dishes, sauces, drinks, ice cream) and Kitchen (cooked items like steamed egg, bento and solo sets). Each item goes to its own station.</li>
+  <li>Staff <strong>tick every line, then tap Serve</strong>. Serve only unlocks when every line on that ticket is ticked (no partial serving). A line that can't be served is voided from the table screen first.</li>
+  <li>Tickets turn <strong>amber after 5 minutes</strong> and <strong>red after 10 minutes</strong>.</li>
+  <li>Tap <strong>Start service</strong> once per day to turn on the sound and keep the screen awake. Deliveries, Prep, Live stock and Waste open from buttons on the same screen.</li>
+</ul>
+
+<h2><span class="n">6</span>Discounts</h2>
+<p><strong>One discount per person</strong> (no stacking). If a guest qualifies for several, staff choose one; Senior/PWD comes first when it applies.</p>
+<table>
+  <tr><th>Guest type</th><th>Rule</th><th class="r">Taft price</th></tr>
+  <tr><td>Regular</td><td>Full price</td><td class="r">₱649.00</td></tr>
+  <tr><td>Solo diner</td><td>One guest at an unlimited table</td><td class="r">₱749.00</td></tr>
+  <tr><td>Senior Citizen / PWD</td><td>VAT-exempt + 20%: price ÷ 1.12 × 0.80 · ID required</td><td class="r">₱463.57 (solo ₱535.00)</td></tr>
+  <tr><td>Kids under 3 ft</td><td>Free</td><td class="r">₱0.00</td></tr>
+  <tr><td>Kids 3 ft to under 4 ft</td><td>Half price (4 ft and above pay full)</td><td class="r">₱324.50</td></tr>
+  <tr><td>Athlete</td><td>20% off · valid athlete/team ID</td><td class="r">₱519.20</td></tr>
+  <tr><td>Birthday 50%</td><td>Celebrant, with 3 full-paying adults · once in the birth month · valid ID · not combinable</td><td class="r">₱324.50</td></tr>
+  <tr><td>Birthday free</td><td>Celebrant, with 7 full-paying adults · same conditions</td><td class="r">₱0.00</td></tr>
+  <tr><td>Employee / Birthday 30%</td><td>As used in Taft's current POS</td><td class="r">₱454.30</td></tr>
+  <tr><td>Manager discount 10%</td><td>Needs a manager PIN</td><td class="r">₱584.10</td></tr>
+</table>
+<p class="muted">Every amount is rounded to the centavo per line; totals are sums of the lines. Discount rates are settings and can be changed per branch.</p>
+
+<h2><span class="n">7</span>Billing, payment and receipts</h2>
+<ul>
+  <li><strong>Bill Out</strong> shows each guest line by type, set meals, add-ons, fees and discounts, and the total.</li>
+  <li><strong>Payment methods:</strong> Cash, GCash, Maya, Card, Bank transfer; <strong>split payments</strong> allowed. A reference number is recorded for non-cash. Cash shows the change due. The system records payments; it is not connected to GCash/card terminals.</li>
+  <li><strong>Reservation fee</strong> (groups of 10+, ₱1,000) is deducted from that table's bill.</li>
+  <li><strong>Receipt:</strong> 80 mm printout titled <strong>"Order Summary — NOT AN OFFICIAL RECEIPT"</strong>, no logo. The system is an <strong>internal sales record</strong>; official receipts still come from the <strong>BIR manual booklet</strong>, and the booklet number can be typed in to match.</li>
+  <li><strong>Cash drawer opens automatically only for cash payments.</strong> GCash, Maya and card don't open it. An <strong>Open drawer</strong> button (change without a sale) needs a <strong>manager PIN and a reason</strong>, and is logged. Reprints never open the drawer.</li>
+  <li><strong>Printing and the cash drawer go through the GKB Bridge</strong>, a small program on the Taft laptop, being installed and tested on December 10.</li>
+  <li><strong>If the printer fails</strong>, the screen says "Not printed" with Reprint; the manual booklet is the backup. Every sale is still recorded.</li>
+  <li><strong>Voids:</strong> before an item is served, the server voids it with a reason; after it's served, a manager PIN is needed. Stock is returned only if the item wasn't served or prepared.</li>
+  <li><strong>Leftover fee</strong> (₱200 per table): adding it asks the server to log the estimated plate waste.</li>
+</ul>
+
+<h2><span class="n">8</span>Cashier shift and day close</h2>
+<ul>
+  <li><strong>Shift:</strong> starting cash, cash payments, paid in / paid out, expected cash vs counted cash, difference. Printed at shift close.</li>
+  <li><strong>Day close:</strong> sales summary like Taft's current report: guests by type, packages, sets, add-ons, discounts, totals per payment method, over/short, voids and reprints, Open drawer log.</li>
+</ul>
+
+<h2><span class="n">9</span>Inventory: stock and alerts</h2>
+<ul>
+  <li><strong>9.1 Every change is a recorded movement</strong> (delivery, prep, sale, refill, waste, count). Nobody types over a stock number; Live stock is the total of all movements. Each item has a <strong>Stock log</strong> showing what changed it and who.</li>
+  <li><strong>9.2 Units:</strong> weights are kept in grams and shown in grams and kg (e.g. 29,029 g / 29.03 kg); liquids in ml/L; pieces and packs as counted. <strong>Chopsticks are counted in packs</strong> (1 pack = 1 pair).</li>
+  <li><strong>9.3 Item stages:</strong> <em>bought</em> (frozen meat, fresh vegetables, ingredients), <em>prepared</em> (sliced and marinated meats, side dishes, sauces), <em>resale</em> (drinks) and <em>supplies</em> (cleaning, packaging, charcoal, gas).</li>
+  <li><strong>9.4 Status on Live stock:</strong></li>
+</ul>
+<table>
+  <tr><th>Status</th><th>Meaning</th></tr>
+  <tr><td><strong>Out</strong></td><td>0 or below</td></tr>
+  <tr><td><strong>Low</strong></td><td>At or below the item's alert level → alert to manager and kitchen, item shows in "List all low and out items"</td></tr>
+  <tr><td><strong>Getting low</strong></td><td>Within 25% above the alert level (early warning)</td></tr>
+  <tr><td><strong>Expiring soon</strong></td><td>A batch is close to its use-by date</td></tr>
+</table>
+<table>
+  <tr><th>Alert levels at Taft</th><th>Level</th></tr>
+  <tr><td>Big bought items: Pork Belly, Pork Shoulder, Beef Shortplate, Chicken, Cabbage, Potato Marble, Cooking Oil, Fishcake, Melted Cheese, Rice, Frying Powder, Chili Paste, Ssamjang, Kimchi (bulk), Glass Noodles</td><td class="r">10 kg</td></tr>
+  <tr><td>Cooking Alcohol, Thick Chili Powder</td><td class="r">2 kg</td></tr>
+  <tr><td>Items counted in pieces</td><td class="r">5 pcs</td></tr>
+  <tr><td>Wooden Chopsticks</td><td class="r">50 packs</td></tr>
+  <tr><td>Other items</td><td class="r">About 3 days of normal use</td></tr>
+  <tr><td>Prepared items (made daily)</td><td class="r">No alert</td></tr>
+</table>
+<ul>
+  <li><strong>9.5 Expiry and first-in, first-out:</strong> deliveries and prep runs carry use-by dates; the oldest good batch is used first; expired batches are flagged red and can be logged as waste with one tap; a daily "expiring soon" summary goes out at opening.</li>
+  <li><strong>9.6 Who sees what:</strong> kitchen and managers see quantities and costs; servers and cashiers only see Low/Out.</li>
+  <li><strong>9.7 Food cost:</strong> each item keeps a running average cost from deliveries, and prepared items take the cost of their ingredients. This drives food cost on the dashboard and reports.</li>
+</ul>
+
+<h2><span class="n">10</span>Deliveries, prep, waste and counts</h2>
+<ul>
+  <li><strong>Deliveries:</strong> one screen for several suppliers at once (a tab per supplier), with the received date and time, quantity, price per unit, and expiry where needed. The system checks and lists problems before saving. Each price updates the item's average cost and the supplier's last price.</li>
+  <li><strong>Prep:</strong> choose a recipe, enter what came out (weigh it). The ingredients are deducted and the prepared item added. The difference between what went in and what came out is shown as <strong>prep trim</strong> in the Waste report. Taft recipes: Yangyum Samgyupsal (4 kg belly + 1.5 kg sauce → 5.5 kg), Yangyum Woo Samgyupsal (8 kg beef + 4 kg sauce → 12 kg), Gochujang Samgyupsal (6 kg pork + 2 kg sauce → 8 kg), slicing Samgyupsal, Daepae, Moksal, Woo Samgyupsal, Chicken Poppers, and washing Lettuce.</li>
+  <li><strong>Waste:</strong> item, amount, reason (spoiled, expired, over-portioning, plate waste, dropped, other) and who logged it. Valued at average cost.</li>
+  <li><strong>Counts (opening / closing / spot):</strong> the sheet follows the physical route. At closing, the system compares <strong>counted vs expected</strong>. A <strong>reason is required</strong> when the difference is over <strong>5%</strong> and over <strong>200 g / 200 ml / 2 pcs</strong>. The manager approves, and the stock is corrected to the count. Items flagged often appear in the Variance report.</li>
+</ul>
+
+<h2><span class="n">11</span>Reorder requests</h2>
+<ol>
+  <li>Kitchen or a manager taps <strong>"List all low and out items"</strong> (or "Add to reorder list" on an alert). Suggested amount = top-up to the target level, or twice the alert level, at least 1 unit.</li>
+  <li>Staff <strong>physically check each line</strong> and enter what's on hand.</li>
+  <li><strong>Submit to manager.</strong> The manager can approve only when every line is checked.</li>
+  <li><strong>JD gives the final approval.</strong> When JD is away, a manager can <strong>approve for JD with a written note</strong>; JD sees every such approval.</li>
+  <li><strong>Mark ordered</strong>, then a ready-made message per supplier can be copied or shared (Viber/Messenger). The system does not send it by itself.</li>
+</ol>
+<p class="muted">Estimated cost uses the last known price; lines without one show "No price yet".</p>
+
+<h2><span class="n">12</span>Reservations</h2>
+<ul>
+  <li><strong>Booking page:</strong> goldenkoreanbbq.com/book. The customer picks the <strong>branch</strong>, then a package (Unlimited, Solo Set, Bento or Not sure), date, time and party size.</li>
+  <li><strong>Email is required; mobile is optional</strong> until SMS is set up. Privacy consent checkbox (Data Privacy Act). Anti-spam check.</li>
+  <li><strong>Times:</strong> every 30 minutes; at least <strong>3 hours ahead</strong>; unlimited bookings until <strong>9:30 PM</strong>; set meals any time the branch is open; <strong>no Sundays</strong>.</li>
+  <li><strong>Capacity:</strong> online bookings use at most <strong>50% of seats</strong> at any time (an unlimited booking holds its seats for 2 hours, a set meal for 1 hour). The rest is kept for walk-ins and phone bookings. Up to 50 guests online; bigger groups are asked to call.</li>
+  <li><strong>Groups of 10 or more pay a ₱1,000 reservation fee</strong> by GCash and enter the reference; staff check it before confirming. The fee is deducted from the bill and is <strong>non-refundable</strong> (kept on no-show or cancellation).</li>
+  <li><strong>Staff:</strong> a new booking alerts the cashier/manager in the app, and an email goes to reservations@goldenkoreanbbq.com. Staff <strong>Confirm</strong> or <strong>Decline</strong> (with reason). Unconfirmed after 15 minutes → reminder to the manager. Bookings made while closed alert 30 minutes before opening.</li>
+  <li><strong>Customer emails:</strong> confirmation, a reminder <strong>3 hours before</strong> (skipped if confirmed less than 3½ hours before), and decline/cancel notices. Replies go to the reservations inbox.</li>
+  <li><strong>Arrival:</strong> <strong>Seat</strong> opens the table with the booking's headcount. No-show can be marked 15 minutes after the time. Staff can also enter phone and Facebook bookings.</li>
+</ul>
+
+<h2><span class="n">13</span>Attendance</h2>
+<ul>
+  <li>Staff <strong>time in, start break, end break and time out</strong> with their PIN on the tablet, or with their fingerprint on the <strong>ZKTeco</strong> once it's connected through the GKB Bridge (installed December 10). A scan reaches the system within about a minute.</li>
+  <li><strong>Late minutes</strong> are worked out from the schedule. Staff see their own last 14 days.</li>
+  <li><strong>Admins and the owner are not timed</strong> (JD, Kyla, Zion; Paulo and Love on the device).</li>
+  <li>Odd scans (e.g. "end break" without a break, unknown staff number) go to the manager to fix; nothing is guessed. Manager corrections are shown in the payroll report.</li>
+</ul>
+
+<h2><span class="n">14</span>Reports and dashboard</h2>
+<ul>
+  <li><strong>Dashboard</strong> (owner; managers for their branch): today's sales, guests, tables active, staff on shift, reservations, food cost %, key stock levels and alerts.</li>
+  <li><strong>Reports</strong>, any date range, download as <strong>CSV (Excel)</strong> or <strong>A4 PDF</strong>: Sales summary, Average ingredient cost, Weekly usage tracker (what the POS says was used vs what the counts show), Attendance for payroll (with signature lines), Waste, Variance, Refill analytics.</li>
+</ul>
+
+<h2><span class="n">15</span>No internet and safety</h2>
+<ul>
+  <li>Short internet outages: tables, orders, refills and counts keep working on the device and send when the connection is back ("pending sync"). A phone can hold at most one unsent refill round per table.</li>
+  <li>While a server's phone is offline, its tickets don't reach the kitchen screen; the server tells dispatch verbally.</li>
+  <li>The database is backed up daily (Supabase Pro). A person's PIN locks for 15 minutes after 5 wrong tries, and a device locks for 15 minutes after 10 wrong PINs within 10 minutes; the manager is notified.</li>
+</ul>
+
+<h2><span class="n">16</span>Please check these first</h2>
+<div class="box">
+<p>These numbers came from Taft's spreadsheets and our earlier answers. Please confirm or correct them while testing:</p>
+<ul>
+  <li><span class="ck">□</span> First serving per person (section 3): 1,410 g, and the grams per item.</li>
+  <li><span class="ck">□</span> Refill grams per plate (4.6): 120 g / 80 g / 50 g.</li>
+  <li><span class="ck">□</span> 3 meat plates per round, cutoff at 1 h 15 min, ₱200 overtime and leftover fees.</li>
+  <li><span class="ck">□</span> Discount prices in section 6, especially "Employee / Birthday 30%": keep it, now that Birthday has its own rules?</li>
+  <li><span class="ck">□</span> Alert levels in section 9.</li>
+  <li><span class="ck">□</span> Reservation rules: 50% of seats online, 3 hours ahead, ₱1,000 fee for 10+.</li>
+  <li><span class="ck">□</span> Receipt wording and the cash-drawer rule (cash only).</li>
+</ul>
+</div>
+
+</body>
+</html>
