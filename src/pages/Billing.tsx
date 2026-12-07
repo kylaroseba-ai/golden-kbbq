@@ -330,6 +330,7 @@ export function ShiftPage() {
   const team = useRpc<any[]>('list_shift_people', { p_branch: auth.branchId }, { enabled: !!auth.branchId })
   const [assisted, setAssisted] = useState('')
   const [dayDate, setDayDate] = useState(boot.data?.business_date ?? manilaDate())
+  const birMode = (boot.data?.settings?.receipt_mode ?? 'internal') === 'bir'
   const [float, setFloat] = useState('0')
   const [changeFund, setChangeFund] = useState('')
   const [pettyFund, setPettyFund] = useState('')
@@ -490,13 +491,16 @@ export function ShiftPage() {
             </div>)}
         </Card>
         <Card>
+          {/* ZREAD-1: the BIR Z-reading only counts official invoices, so it shows only when receipts are in BIR mode */}
+          {birMode && <div className="mb-6 border-b border-charcoal-700 pb-4">
           <h3 className="font-bold mb-3">Day close · Z-reading</h3>
           <Field label="Business date"><input type="date" className={inputCls} value={zDate} onChange={(e) => setZDate(e.target.value)} /></Field>
           <Button variant="gold" disabled={!terminalId} onClick={() => mutate('z_reading', { p_token: auth.token, p_terminal_id: terminalId, p_business_date: zDate })
             .then((r) => setZr(r.result)).catch((e) => toast(e.message, 'error'))}>Generate Z-reading</Button>
           {zr && <Reading title="Z-reading" data={zr} />}
-          <div className="mt-6 border-t border-charcoal-700 pt-4">
-            <h3 className="font-bold mb-1">Cash Endorsement Form (whole day)</h3>
+          </div>}
+          <div>
+            <h3 className="font-bold mb-1">Day close · Cash Endorsement Form (whole day)</h3>
             <p className="text-sm text-silver mb-2">Both cashier shifts (opening and closing) on one form, with sales by item for cash and online — Taft's paper form, filled in by the system.</p>
             <input type="date" className={inputCls} value={dayDate} onChange={(e) => setDayDate(e.target.value)} />
             <DayEndorsement date={dayDate} />
