@@ -18,6 +18,12 @@ export function ReservationsPage() {
   const [to, setTo] = useState(today)
   const list = useRpc<any[]>('get_reservations', { p_branch: auth.branchId, p_from: from, p_to: to }, { refetchInterval: 15_000, cache: true })
   const [newOpen, setNewOpen] = useState(false)
+  // RES-BADGE-1: bookings whose date passed while still pending (never confirmed or declined)
+  const stale = useRpc<any[]>('list_past_pending', { p_branch: auth.branchId }, { enabled: !!auth.branchId, refetchInterval: 60_000 })
+  const [showStale, setShowStale] = useState(false)
+  const closePast = (id: string, status: 'no_show' | 'cancelled') =>
+    mutate('close_past_booking', { p_token: auth.token, p_reservation_id: id, p_status: status })
+      .then(() => { toast(status === 'no_show' ? 'Marked no-show' : 'Marked cancelled', 'ok'); stale.refetch() }).catch((e) => toast(e.message, 'error'))
   const seen = useRef<Set<string> | null>(null)
 
   // New booking → sound on the front-desk device (§7.2)
@@ -56,6 +62,19 @@ export function ReservationsPage() {
         <Tabs value={range} onChange={setRange} items={[['today', 'Today'], ['tomorrow', 'Tomorrow'], ['week', 'Next 7 days']]} />
         <Button variant="gold" onClick={() => setNewOpen(true)}>+ Phone / FB booking</Button>
       </PageHeader>
+      {(stale.data ?? []).length > 0 && (
+        <div className="rounded-2xl border border-warn/50 bg-warn-bg/30 p-3 mb-4 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="flex-1"><strong>{stale.data!.length} past booking{stale.data!.length > 1 ? 's were' : ' was'} never confirmed or declined.</strong> Close {stale.data!.length > 1 ? 'them' : 'it'} as no-show or cancelled — the guest gets no message.</span>
+            <Button onClick={() => setShowStale(!showStale)}>{showStale ? 'Hide' : 'Review'}</Button>
+          </div>
+          {showStale && (stale.data ?? []).map((b: any) => (
+            <div key={b.id} className="flex flex-wrap items-center gap-2 py-2 border-t border-charcoal-700 mt-2">
+              <span className="flex-1">{b.code} · {b.customer_name} · {b.party_size} pax · {dateTime(b.reserved_for)} <span className="text-silver">({b.source})</span></span>
+              <Button onClick={() => closePast(b.id, 'no_show')}>No-show</Button>
+              <Button variant="ghost" onClick={() => closePast(b.id, 'cancelled')}>Cancelled</Button>
+            </div>))}
+        </div>)}
       {counts.length > 0 && <div className="flex flex-wrap gap-2 mb-4">{counts.map(([k, n]) => <Pill key={k} tone={k}>{n} {k.replace('_', '-')}</Pill>)}</div>}
       <ErrorBox error={list.error} />
       {all.length === 0 && <Empty>No bookings in this range.</Empty>}

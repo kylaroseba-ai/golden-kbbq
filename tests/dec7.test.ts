@@ -170,3 +170,25 @@ describe('CASH-2 day endorsement', () => {
     expect(Number(row('Senior/PWD')[0].online_amount)).toBe(356.43)
   })
 })
+
+describe('RES-BADGE-1 reservations badge', () => {
+  it('counts pending bookings from today on; past pending ones are listed and closed without a message', async () => {
+    const sid = '10000000-0000-0000-0000-000000000001'
+    const past = await t.one<any>(`insert into reservations(branch_id, code, customer_name, email, party_size, reserved_for, package_interest, source, status, consent_privacy)
+      values ($1, 'GKB-OLD1', 'Old Test', 'old@example.com', 2, '2026-12-03 12:00+08', 'unli', 'web', 'pending', true) returning id`, [sid])
+    await t.one(`insert into reservations(branch_id, code, customer_name, email, party_size, reserved_for, package_interest, source, status, consent_privacy)
+      values ($1, 'GKB-NEW1', 'New Test', 'new@example.com', 2, '2026-12-06 19:00+08', 'unli', 'web', 'pending', true) returning id`, [sid])
+    const before = Number((await t.rpc(ids.manager.auth, 'get_nav_counts', { p_branch: sid })).reservations)
+    const list = await t.rpc(ids.manager.auth, 'list_past_pending', { p_branch: sid })
+    expect(list.map((r: any) => r.code)).toContain('GKB-OLD1')
+    expect(list.map((r: any) => r.code)).not.toContain('GKB-NEW1')
+    const msgs = Number((await t.one<any>(`select count(*) n from outbound_messages`)).n)
+    await t.rpc(ids.manager.auth, 'close_past_booking', { p_reservation_id: past.id, p_status: 'cancelled' })
+    expect(Number((await t.one<any>(`select count(*) n from outbound_messages`)).n)).toBe(msgs)   // no email to the guest
+    expect((await t.rpc(ids.manager.auth, 'list_past_pending', { p_branch: sid })).map((r: any) => r.code)).not.toContain('GKB-OLD1')
+    // the badge never counted the past one
+    expect(Number((await t.rpc(ids.manager.auth, 'get_nav_counts', { p_branch: sid })).reservations)).toBe(before)
+    const fut = await t.one<any>(`select id from reservations where code = 'GKB-NEW1'`)
+    await expectCode(t.rpc(ids.manager.auth, 'close_past_booking', { p_reservation_id: fut.id, p_status: 'no_show' }), 'BAD_STATE')
+  })
+})
