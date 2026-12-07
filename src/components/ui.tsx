@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { getBackend } from '../lib/backend'
 
@@ -28,6 +29,17 @@ export function CardTitle({ children, right }: { children: ReactNode; right?: Re
 
 export function Logo({ className = 'h-10' }: { className?: string }) {
   return <img src={logoUrl} alt="Golden Korean BBQ" className={`logo w-auto select-none ${className}`} draggable={false} />
+}
+
+/** "← Back" link above a page title: to a route, or a custom action (e.g. closing a detail view). */
+export function BackLink({ to, label = 'Back', onClick }: { to?: string; label?: string; onClick?: () => void }) {
+  const nav = useNavigate()
+  return (
+    <button type="button" className="no-print inline-flex items-center gap-1.5 min-h-10 mb-2 -ml-1 px-1 text-sm text-silver hover:text-gold-300"
+      onClick={() => (onClick ? onClick() : to ? nav(to) : nav(-1))}>
+      <span aria-hidden className="text-lg leading-none">←</span> {label}
+    </button>
+  )
 }
 
 export function PageHeader({ title, eyebrow, children }: { title: string; eyebrow?: string; children?: ReactNode }) {

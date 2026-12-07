@@ -4,7 +4,7 @@ import { isManager, useAuth } from '../lib/auth'
 import { deviceNow, useRpc, useWakeLock } from '../lib/hooks'
 import { cacheGet, cacheSet, mutate, uuid } from '../lib/outbox'
 import { amount, dateTime, manilaDate, peso, qty } from '../lib/format'
-import { Button, Card, CardTitle, Empty, ErrorBox, Field, LevelBar, Modal, PageHeader, StatusChip, inputCls, useToast } from '../components/ui'
+import { BackLink, Button, Card, CardTitle, Empty, ErrorBox, Field, LevelBar, Modal, PageHeader, StatusChip, inputCls, useToast } from '../components/ui'
 import { displayStatus } from './Manage'
 
 const useBoot = () => {
@@ -483,6 +483,7 @@ export function CountSheet() {
 
   return (
     <div>
+      <BackLink to="/counts" label="Counts" />
       <PageHeader title={`${type?.[0].toUpperCase()}${type?.slice(1)} count`}>
         <span className="text-sm text-silver self-center">Enter in count units. Weigh marinated meats with sauce. Draft saves on this device.</span>
       </PageHeader>
@@ -532,6 +533,7 @@ export function CountDetail() {
   if (!d) return <ErrorBox error={c.error ?? new Error('Loading…')} />
   return (
     <div>
+      <BackLink to="/counts" label="Counts" />
       <PageHeader title={`${d.count_type} count · ${d.business_date}`}>
         <span className="self-center capitalize">{d.status}</span>
         {d.status === 'submitted' && isManager(auth.role) && <Button variant="gold" onClick={() =>

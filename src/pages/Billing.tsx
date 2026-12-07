@@ -6,7 +6,7 @@ import { getBackend } from '../lib/backend'
 import { deviceNow, useOnline, useRpc } from '../lib/hooks'
 import { mutate, uuid } from '../lib/outbox'
 import { dateTime, manilaDate, peso, time } from '../lib/format'
-import { Button, Card, ErrorBox, Field, PageHeader, inputCls, useManagerPin, useToast } from '../components/ui'
+import { BackLink, Button, Card, ErrorBox, Field, PageHeader, inputCls, useManagerPin, useToast } from '../components/ui'
 import { CashEndorsement, DENOMS, DayEndorsement, MOVE, denomLabel } from './CashEndorsement'
 import { endorsementPayload, receiptPayload, shiftReportPayload } from '../lib/printLayout'
 import { BridgeBanner, useBridge } from './Bridge'
@@ -479,7 +479,7 @@ export function ShiftPage() {
               )}
             </>
           )}
-          {reportId && <>{bridge.installed && <ShiftPrint shiftId={reportId} />}<CashEndorsement shiftId={reportId} /><ShiftReport shiftId={reportId} /></>}
+          {reportId && <><div className="mt-4"><BackLink label="Recent shifts" onClick={() => { setReportId(null); recent.refetch() }} /></div>{bridge.installed && <ShiftPrint shiftId={reportId} />}<CashEndorsement shiftId={reportId} /><ShiftReport shiftId={reportId} /></>}
           {!reportId && (recent.data ?? []).length > 0 && (
             <div className="mt-5">
               <h4 className="font-semibold mb-1 text-sm">Recent shifts</h4>
