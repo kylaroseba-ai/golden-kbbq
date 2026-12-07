@@ -1,4 +1,4 @@
-// CASH-1: Taft's paper Cash Endorsement Form, filled in by the system from the shift (Dec 7).
+// CASH-1: the Handover slip (one cashier shift's count, endorsement and sign-off); CASH-2: the whole-day Cash Endorsement Form.
 // Shown after closing a shift: 80 mm printout, A4 PDF for JD, and the manager's sign-off.
 import { useState } from 'react'
 import { useAuth } from '../lib/auth'
@@ -53,11 +53,11 @@ export function CashEndorsement({ shiftId }: { shiftId: string }) {
       <div className="no-print flex flex-wrap justify-end gap-2 mb-2">
         {!d.approved_at && <Button disabled={busy} onClick={() => sign()}>Manager sign-off</Button>}
         <Button disabled={busy} onClick={pdf}>A4 PDF</Button>
-        <Button variant="gold" onClick={() => window.print()}>Print endorsement</Button>
+        <Button variant="gold" onClick={() => window.print()}>Print handover slip</Button>
       </div>
       <div className="bg-white text-black rounded-lg p-4 w-fit mx-auto">
         <div className="receipt w-[72mm] font-mono text-[11px] leading-snug">
-          <div className="text-center font-bold text-[13px]">CASH ENDORSEMENT</div>
+          <div className="text-center font-bold text-[13px]">HANDOVER SLIP</div>
           <div className="text-center">{d.store}</div>
           <div className="flex justify-between"><span>Date: {d.business_date}</span><span>Shift {d.shift_number}</span></div>
           <div>Cashier: {d.opened_by}</div>
@@ -110,7 +110,7 @@ export function endorsementDoc(d: any): ReportDoc {
   const moves = (d.moves ?? []).map((m: any) => ({ kind: MOVE[m.kind] ?? m.kind, purpose: m.purpose, by: m.by ?? '', ok: m.approved_by ?? '', amt: Number(m.amount) }))
   const short = Number(d.over_short ?? 0)
   return {
-    id: 'cash-endorsement', title: 'Cash Endorsement', branch: String(d.store ?? '').replace(/^Golden (Korean BBQ|Baboy) — /, ''),
+    id: 'handover-slip', title: 'Handover Slip', branch: String(d.store ?? '').replace(/^Golden (Korean BBQ|Baboy) — /, ''),
     subtitle: `Shift ${d.shift_number} · cashier ${d.opened_by} · ${dateTime(d.opened_at)} – ${d.closed_at ? dateTime(d.closed_at) : 'open'}`,
     from: d.business_date, to: d.business_date, preparedBy: d.opened_by ?? '—', preparedAt: new Date(),
     summary: [

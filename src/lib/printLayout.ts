@@ -83,12 +83,12 @@ export function shiftReportPayload(d: any): Payload {
   return { width: WIDTH, lines: out }
 }
 
-/** Cash Endorsement Form (get_cash_endorsement). */
+/** Handover slip: one cashier shift's count (get_cash_endorsement). */
 export function endorsementPayload(d: any, denoms: number[]): Payload {
   const M: Record<string, string> = { cash: 'Cash', gcash: 'GCash', maya: 'Maya', card: 'Card', bank: 'Bank transfer' }
   const MOVE: Record<string, string> = { cash_in: 'Cash in', cash_out: 'Cash out', expense: 'Expense' }
   const label = (k: number) => (k < 1 ? `${Math.round(k * 100)}c` : `P${k.toLocaleString('en-PH')}`)
-  const out: PLine[] = [c('CASH ENDORSEMENT', true, true), c(d.store ?? ''), ...lr(`Date: ${d.business_date}`, `Shift ${d.shift_number}`),
+  const out: PLine[] = [c('HANDOVER SLIP', true, true), c(d.store ?? ''), ...lr(`Date: ${d.business_date}`, `Shift ${d.shift_number}`),
     { t: `Cashier: ${d.opened_by}` }, { t: `${stamp(d.opened_at)} - ${d.closed_at ? stamp(d.closed_at) : 'open'}` }, dash,
     ...lr('Change fund', money(d.change_fund)), ...lr('Petty cash fund', money(d.petty_cash_fund)), ...lr('Starting cash in drawer', money(d.cash_drawer?.starting_cash)),
     dash, c('Sales (POS)', true)]

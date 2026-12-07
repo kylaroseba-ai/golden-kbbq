@@ -313,7 +313,7 @@ function OrderSummary({ d, invoiceId, reprint }: { d: any; invoiceId: string; re
 
 // ───── Cashier shift and day close (§6.8) ─────
 // CASH-0: the cashier counts before seeing the expected amount (blind close); every cash in / out / expense has a purpose,
-// and money leaving the drawer or petty cash needs a manager PIN. CASH-1: the close fills Taft's Cash Endorsement Form.
+// and money leaving the drawer or petty cash needs a manager PIN. CASH-1: the close fills the Handover slip; the whole-day Cash Endorsement Form is CASH-2.
 export function ShiftPage() {
   const auth = useAuth()
   const toast = useToast()
@@ -471,7 +471,7 @@ export function ShiftPage() {
                     <Field label="Petty cash endorsed"><input className={inputCls} inputMode="decimal" value={endorse.petty} onChange={(e) => setEndorse({ ...endorse, petty: e.target.value })} /></Field>
                   </div>
                   <div className="flex gap-2 mt-2">
-                    <Button variant="gold" disabled={busy} onClick={close}>Close shift · print endorsement</Button>
+                    <Button variant="gold" disabled={busy} onClick={close}>Close shift · handover slip</Button>
                     <Button variant="ghost" onClick={() => setClosing(false)}>Back</Button>
                   </div>
                 </div>
@@ -496,7 +496,7 @@ export function ShiftPage() {
             .then((r) => setZr(r.result)).catch((e) => toast(e.message, 'error'))}>Generate Z-reading</Button>
           {zr && <Reading title="Z-reading" data={zr} />}
           <div className="mt-6 border-t border-charcoal-700 pt-4">
-            <h3 className="font-bold mb-1">Cash Endorsement Form · whole day</h3>
+            <h3 className="font-bold mb-1">Cash Endorsement Form (whole day)</h3>
             <p className="text-sm text-silver mb-2">Both cashier shifts (opening and closing) on one form, with sales by item for cash and online — Taft's paper form, filled in by the system.</p>
             <input type="date" className={inputCls} value={dayDate} onChange={(e) => setDayDate(e.target.value)} />
             <DayEndorsement date={dayDate} />
@@ -507,7 +507,7 @@ export function ShiftPage() {
   )
 }
 
-// BRIDGE-1: print the shift report and the endorsement form on the receipt printer
+// BRIDGE-1: print the shift report and the handover slip on the receipt printer
 function ShiftPrint({ shiftId }: { shiftId: string }) {
   const auth = useAuth()
   const toast = useToast()
@@ -517,7 +517,7 @@ function ShiftPrint({ shiftId }: { shiftId: string }) {
     .then(() => toast('Sent to the receipt printer', 'ok')).catch((e) => toast(e.message, 'error'))
   return (
     <div className="no-print flex flex-wrap gap-2 mt-4">
-      <Button disabled={!form.data} onClick={() => send('endorsement', endorsementPayload(form.data, DENOMS))}>Print endorsement on receipt printer</Button>
+      <Button disabled={!form.data} onClick={() => send('endorsement', endorsementPayload(form.data, DENOMS))}>Print handover slip on receipt printer</Button>
       <Button disabled={!rep.data} onClick={() => send('shift_report', shiftReportPayload(rep.data))}>Print shift report on receipt printer</Button>
     </div>
   )
