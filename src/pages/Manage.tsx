@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { isManager, useAuth } from '../lib/auth'
 import { DevicesAdmin, PeopleAdmin } from './SetupPeople'
+import { BridgeAdmin } from './Bridge'
 import { deviceNow, useRpc } from '../lib/hooks'
 import { flushOutbox, localDb, mutate } from '../lib/outbox'
 import { dateTime, manilaDate, peso, qty, time } from '../lib/format'
@@ -247,16 +248,16 @@ export function SyncPage() {
 export function AdminPage() {
   const auth = useAuth()
   // ?tab=items&new=1 comes from Live stock's "+ New item" (F7)
-  const [tab, setTab] = useState<'people' | 'devices' | 'items' | 'menu' | 'tables' | 'settings'>((new URLSearchParams(location.search).get('tab') as any) ?? 'people')
+  const [tab, setTab] = useState<'people' | 'devices' | 'bridge' | 'items' | 'menu' | 'tables' | 'settings'>((new URLSearchParams(location.search).get('tab') as any) ?? 'people')
   return (
     <div>
       <PageHeader eyebrow="Back office" title="Setup" />
       <div className="flex flex-wrap gap-2 mb-4">
-        {(['people', 'devices', 'items', 'menu', 'tables', 'settings'] as const).map((t) => (
+        {(['people', 'devices', 'bridge', 'items', 'menu', 'tables', 'settings'] as const).map((t) => (
           <button key={t} onClick={() => setTab(t)} className={`min-h-11 px-4 rounded-xl capitalize ${tab === t ? 'bg-gold-400 text-charcoal-950 font-semibold' : 'bg-charcoal-800'}`}>{t}</button>
         ))}
       </div>
-      {!auth.can('manager') ? <p>Managers and the owner only.</p> : tab === 'people' ? <PeopleAdmin /> : tab === 'devices' ? <DevicesAdmin />
+      {!auth.can('manager') ? <p>Managers and the owner only.</p> : tab === 'people' ? <PeopleAdmin /> : tab === 'devices' ? <DevicesAdmin /> : tab === 'bridge' ? <BridgeAdmin />
         : tab === 'items' ? <ItemsAdmin /> : tab === 'menu' ? <MenuAdmin /> : tab === 'tables' ? <TablesAdmin /> : <SettingsAdmin />}
     </div>
   )

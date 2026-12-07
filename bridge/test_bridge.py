@@ -1,0 +1,107 @@
+"""Tests for the GKB Bridge (run: python -m unittest bridge/test_bridge.py). No printer, time clock or internet needed."""
+import datetime as dt
+import socket
+import threading
+import types
+import unittest
+
+import gkb_bridge as gb
+
+
+class FakePrinter:
+    """A TCP server on localhost that records what a 'printer' receives."""
+    def __init__(self):
+        self.sock = socket.socket(); self.sock.bind(("127.0.0.1", 0)); self.sock.listen(5)
+        self.port = self.sock.getsockname()[1]; self.received = []
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        while True:
+            try:
+                c, _ = self.sock.accept()
+            except OSError:
+                return
+            data = b""
+            c.settimeout(0.5)
+            try:
+                while True:
+                    b = c.recv(4096)
+                    if not b:
+                        break
+                    data += b
+                    if data == b"\x10\x04\x04":   # status question: paper OK
+                        c.sendall(b"\x12"); data = b""
+            except socket.timeout:
+                pass
+            if data:
+                self.received.append(data)
+            c.close()
+
+
+class StubSystem:
+    def __init__(self, jobs):
+        self.jobs, self.calls = jobs, []
+
+    def rpc(self, name, args=None):
+        self.calls.append((name, args))
+        return self.jobs if name == "bridge_next_jobs" else {"ok": True}
+
+
+RECEIPT = {"lines": [{"t": "ORDER SUMMARY", "a": "c", "b": True}, {"t": "TOTAL ₱ 1,298.00 — 감사합니다", "b": True, "h": True}]}
+
+
+class RenderTests(unittest.TestCase):
+    def test_receipt_bytes(self):
+        b = gb.render(RECEIPT)
+        self.assertTrue(b.startswith(gb.INIT))
+        self.assertIn(b"TOTAL P 1,298.00 - \n", b)          # peso sign and dash replaced, Korean dropped
+        self.assertTrue(b.endswith(gb.CUT))
+        self.assertNotIn(gb.drawer_kick(2), b)
+
+    def test_drawer_only_when_asked(self):
+        self.assertIn(gb.drawer_kick(2), gb.render(RECEIPT, open_drawer=True))
+        self.assertIn(gb.drawer_kick(5), gb.render(RECEIPT, open_drawer=True, drawer_pin=5))
+        only = gb.render({"lines": []}, open_drawer=True)
+        self.assertEqual(only, gb.INIT + gb.drawer_kick(2))   # Open drawer: no paper, no cut
+
+    def test_scans_since(self):
+        A = types.SimpleNamespace
+        recs = [A(user_id="7", timestamp=dt.datetime(2026, 12, 10, 10, 0), punch=0),
+                A(user_id="7", timestamp=dt.datetime(2026, 12, 10, 9, 0), punch=0),
+                A(user_id="abc", timestamp=dt.datetime(2026, 12, 10, 11, 0), punch=1)]
+        out = gb.scans_since(recs, dt.datetime(2026, 12, 10, 9, 30, tzinfo=gb.MANILA))
+        self.assertEqual(out, [{"zk_number": 7, "scanned_at": "2026-12-10T10:00:00+08:00", "punch": 0}])
+
+
+class BridgeTests(unittest.TestCase):
+    def test_prints_jobs_and_reports_back(self):
+        fp = FakePrinter()
+        br = gb.Bridge.__new__(gb.Bridge)
+        br.printer = gb.Printer("127.0.0.1", fp.port)
+        br.system = StubSystem([{"id": "j1", "kind": "receipt", "payload": RECEIPT, "open_drawer": True},
+                                {"id": "j2", "kind": "drawer", "payload": {"lines": []}, "open_drawer": True}])
+        self.assertEqual(br.print_jobs(), 2)
+        for _ in range(20):
+            if len(fp.received) >= 2:
+                break
+            threading.Event().wait(0.1)
+        self.assertIn(gb.drawer_kick(2), fp.received[0])
+        self.assertIn(b"ORDER SUMMARY", fp.received[0])
+        done = [a for n, a in br.system.calls if n == "bridge_job_done"]
+        self.assertEqual([d["p_ok"] for d in done], [True, True])
+        self.assertEqual(br.printer.status(), ("ok", None))
+
+    def test_unreachable_printer_is_reported(self):
+        br = gb.Bridge.__new__(gb.Bridge)
+        s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()   # nothing listening
+        br.printer = gb.Printer("127.0.0.1", port, timeout=1)
+        br.system = StubSystem([{"id": "j1", "kind": "receipt", "payload": RECEIPT, "open_drawer": False}])
+        br.print_jobs()
+        done = [a for n, a in br.system.calls if n == "bridge_job_done"][0]
+        self.assertFalse(done["p_ok"])
+        self.assertIn("not reachable", done["p_error"])
+        self.assertEqual(br.printer.status()[0], "error")
+
+
+if __name__ == "__main__":
+    unittest.main()

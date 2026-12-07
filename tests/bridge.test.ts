@@ -1,0 +1,121 @@
+// BRIDGE-1: print queue, cash drawer rules, Bridge calls and ZKTeco scan import.
+import { beforeEach, describe, expect, it } from 'vitest'
+import { ids, makeDb, manila, uuid } from './harness'
+
+let t: Awaited<ReturnType<typeof makeDb>>
+const bridge = { id: '30000000-0000-0000-0000-000000000099', auth: 'd0000000-0000-0000-0000-000000000099' }
+beforeEach(async () => {
+  t = await makeDb()
+  await t.clock(manila('2026-12-05 18:00'))
+  await t.one(`insert into devices(id, branch_id, label, kind, auth_user_id) values ($1, $2, 'GKB Bridge', 'bridge', $3) returning id`,
+    [bridge.id, ids.candon, bridge.auth])
+})
+const expectCode = (p: Promise<unknown>, code: string) => expect(p).rejects.toMatchObject({ code })
+const receipt = { width: 48, lines: [{ t: 'ORDER SUMMARY', a: 'c', b: true }] }
+
+async function settle(method: string, table: string) {
+  const ben = await t.pin(ids.phone1, ids.server1)
+  const carlo = await t.pin(ids.counter, ids.cashier)
+  const tid = (await t.one<{ id: string }>(`select id from dining_tables where branch_id = $1 and label = $2`, [ids.candon, table])).id
+  const sid = uuid()
+  await t.rpc(ids.phone1.auth, 'open_session', { p_client_uuid: uuid(), p_token: ben, p_branch: ids.candon, p_session_id: sid,
+    p_table_ids: [tid], p_package_id: ids.unliPork, p_pax: [{ discount_type_id: ids.regular, pax_count: 2 }], p_override: null })
+  const r = await t.rpc(ids.counter.auth, 'settle_bill', { p_client_uuid: uuid(), p_token: carlo, p_session_id: sid, p_terminal_id: ids.terminal,
+    p_payments: [method === 'cash' ? { method: 'cash', amount: 1000 } : { method, amount: 998, reference_no: '123456' }] })
+  return { carlo, invoice: r.invoice_id as string }
+}
+
+describe('BRIDGE-1 receipts and the cash drawer', () => {
+  it('a cash receipt opens the drawer once; reprints and GCash receipts never do', async () => {
+    const carlo = await t.pin(ids.counter, ids.cashier)
+    await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: carlo, p_terminal_id: ids.terminal, p_opening_float: 0 })
+    const cash = await settle('cash', '1')
+    const first = await t.rpc(ids.counter.auth, 'enqueue_print', { p_token: cash.carlo, p_branch: ids.candon, p_kind: 'receipt', p_ref_id: cash.invoice, p_payload: receipt })
+    expect(first.open_drawer).toBe(true)
+    const again = await t.rpc(ids.counter.auth, 'enqueue_print', { p_token: cash.carlo, p_branch: ids.candon, p_kind: 'receipt', p_ref_id: cash.invoice, p_payload: receipt })
+    expect(again).toMatchObject({ open_drawer: false, reprint: true })
+    const gcash = await settle('gcash', '2')
+    const g = await t.rpc(ids.counter.auth, 'enqueue_print', { p_token: gcash.carlo, p_branch: ids.candon, p_kind: 'receipt', p_ref_id: gcash.invoice, p_payload: receipt })
+    expect(g.open_drawer).toBe(false)
+
+    // only the Bridge takes jobs; it gets them in order and reports back
+    await expectCode(t.rpc(ids.counter.auth, 'bridge_next_jobs', {}), 'FORBIDDEN')
+    const jobs = await t.rpc(bridge.auth, 'bridge_next_jobs', { p_limit: 10 })
+    expect(jobs.map((j: any) => j.open_drawer)).toEqual([true, false, false])
+    await t.rpc(bridge.auth, 'bridge_job_done', { p_job_id: jobs[0].id, p_ok: true, p_drawer_opened: true })
+    await t.rpc(bridge.auth, 'bridge_job_done', { p_job_id: jobs[1].id, p_ok: false, p_error: 'Paper out' })
+    const st = await t.rpc(ids.counter.auth, 'get_print_status', { p_ref_id: cash.invoice }, cash.carlo)
+    expect(st.map((x: any) => x.status).sort()).toEqual(['printed', 'queued'])   // the failed one waits to be tried again
+    expect(st.find((x: any) => x.status === 'queued').error).toBe('Paper out')
+  })
+
+  it('a drawer kick that waited more than 2 minutes is dropped; the receipt still prints', async () => {
+    const carlo = await t.pin(ids.counter, ids.cashier)
+    await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: carlo, p_terminal_id: ids.terminal, p_opening_float: 0 })
+    const cash = await settle('cash', '3')
+    await t.rpc(ids.counter.auth, 'enqueue_print', { p_token: cash.carlo, p_branch: ids.candon, p_kind: 'receipt', p_ref_id: cash.invoice, p_payload: receipt })
+    await t.clock(manila('2026-12-05 18:03'))
+    const jobs = await t.rpc(bridge.auth, 'bridge_next_jobs', {})
+    expect(jobs[0].open_drawer).toBe(false)
+  })
+
+  it('Open drawer needs a manager PIN and a reason, and shows on the shift report', async () => {
+    const carlo = await t.pin(ids.counter, ids.cashier)
+    const shift = await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: carlo, p_terminal_id: ids.terminal, p_opening_float: 0 })
+    await expectCode(t.rpc(ids.counter.auth, 'open_drawer', { p_token: carlo, p_branch: ids.candon, p_reason: 'Change for ₱1,000' }), 'NEEDS_MANAGER')
+    const mgr = await t.pin(ids.counter, ids.manager, 'override')
+    await expectCode(t.rpc(ids.counter.auth, 'open_drawer', { p_token: carlo, p_branch: ids.candon, p_reason: '', p_override: mgr }), 'REASON_REQUIRED')
+    await t.rpc(ids.counter.auth, 'open_drawer', { p_token: carlo, p_branch: ids.candon, p_reason: 'Change for ₱1,000', p_override: mgr })
+    const rep = await t.rpc(ids.counter.auth, 'get_shift_report', { p_shift_id: shift.id }, carlo)
+    expect(rep.drawer_opens).toHaveLength(1)
+    expect(rep.drawer_opens[0]).toMatchObject({ reason: 'Change for ₱1,000', approved_by: 'Mara Santos' })
+    const jobs = await t.rpc(bridge.auth, 'bridge_next_jobs', {})
+    expect(jobs[0]).toMatchObject({ kind: 'drawer', open_drawer: true })
+  })
+
+  it('the app sees whether the Bridge is online', async () => {
+    await t.rpc(bridge.auth, 'bridge_heartbeat', { p_info: { printer: 'ok', zk: 'ok', version: '1.0' } })
+    const s = await t.rpc(ids.manager.auth, 'get_bridge_status', { p_branch: ids.candon })
+    expect(s).toMatchObject({ installed: true, online: true })
+    expect(s.info.printer).toBe('ok')
+    await t.clock(manila('2026-12-05 18:05'))
+    expect((await t.rpc(ids.manager.auth, 'get_bridge_status', { p_branch: ids.candon })).online).toBe(false)
+  })
+})
+
+describe('BRIDGE-1 ZKTeco scans', () => {
+  it('maps numbers to people, records valid scans, skips repeats and flags what does not fit', async () => {
+    await t.rpc(ids.manager.auth, 'set_zk_number', { p_branch: ids.candon, p_user_id: ids.server1.id, p_number: 7 })
+    await t.rpc(ids.manager.auth, 'set_zk_number', { p_branch: ids.candon, p_user_id: ids.admin.id, p_number: 1 })
+    await expectCode(t.rpc(ids.manager.auth, 'set_zk_number', { p_branch: ids.candon, p_user_id: ids.server2.id, p_number: 7 }), 'TAKEN')
+    await t.rpc(ids.manager.auth, 'set_zk_ignore', { p_branch: ids.candon, p_numbers: [2] })
+    const at = (hm: string) => `2026-12-05T${hm}:00+08:00`
+    const scans = [
+      { zk_number: 7, scanned_at: at('10:00'), punch: 0 },     // in
+      { zk_number: 7, scanned_at: at('10:01'), punch: 0 },     // pressed again
+      { zk_number: 7, scanned_at: at('14:00'), punch: 3 },     // end break without a break
+      { zk_number: 7, scanned_at: at('14:05'), punch: 2 },     // break start
+      { zk_number: 7, scanned_at: at('14:35'), punch: 3 },     // break end
+      { zk_number: 1, scanned_at: at('10:02'), punch: 0 },     // admin
+      { zk_number: 2, scanned_at: at('10:03'), punch: 0 },     // ignore list
+      { zk_number: 99, scanned_at: at('10:04'), punch: 0 },    // unknown
+    ]
+    await t.clock(manila('2026-12-05 15:00'))
+    const r = await t.rpc(bridge.auth, 'import_scans', { p_scans: scans, p_source: 'bridge' })
+    expect(r).toMatchObject({ new: 8, recorded: 3, flagged: 1, unknown: 1 })
+    const again = await t.rpc(bridge.auth, 'import_scans', { p_scans: scans, p_source: 'bridge' })
+    expect(again.new).toBe(0)
+    const log = await t.rpc(ids.manager.auth, 'get_zk_scans', { p_branch: ids.candon })
+    const byNo = (n: number) => log.scans.filter((s: any) => s.zk_number === n).map((s: any) => s.result).sort()
+    expect(byNo(7)).toEqual(['duplicate', 'flagged', 'recorded', 'recorded', 'recorded'])
+    expect(byNo(1)).toEqual(['not_timed'])
+    expect(byNo(2)).toEqual(['ignored'])
+    expect(byNo(99)).toEqual(['unknown'])
+    const entries = await t.one<any>(`select string_agg(kind, ',' order by occurred_at) k from time_entries where user_id = $1`, [ids.server1.id])
+    expect(entries.k).toBe('in,break_start,break_end')
+    // a manager can bring in a USB file; the Bridge's rules apply the same way
+    const usb = await t.rpc(ids.manager.auth, 'import_scans', { p_scans: [{ zk_number: 7, scanned_at: at('22:00'), punch: 1 }], p_source: 'usb', p_branch: ids.candon })
+    expect(usb.recorded).toBe(1)
+    await expectCode(t.rpc(ids.phone1.auth, 'import_scans', { p_scans: [], p_source: 'bridge' }), 'FORBIDDEN')
+  })
+})

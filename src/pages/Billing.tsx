@@ -1,13 +1,15 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { getBackend } from '../lib/backend'
 import { deviceNow, useOnline, useRpc } from '../lib/hooks'
 import { mutate, uuid } from '../lib/outbox'
-import { dateTime, manilaDate, peso } from '../lib/format'
+import { dateTime, manilaDate, peso, time } from '../lib/format'
 import { Button, Card, ErrorBox, Field, PageHeader, inputCls, useManagerPin, useToast } from '../components/ui'
 import { CashEndorsement, DENOMS, MOVE, denomLabel } from './CashEndorsement'
+import { endorsementPayload, receiptPayload, shiftReportPayload } from '../lib/printLayout'
+import { BridgeBanner, useBridge } from './Bridge'
 
 const METHODS = [['cash', 'Cash'], ['gcash', 'GCash'], ['maya', 'Maya'], ['card', 'Card'], ['bank', 'Bank transfer']] as const
 
@@ -80,7 +82,7 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
         p_sc_pwd: scpwd, p_terminal_id: terminal?.id ?? null, p_manual_booklet_no: official ? null : booklet || null },
         { queueable: !official, label: `Settle table ${s.table_label}`, session_id: s.id, branch_id: auth.branchId! })
       if (r.queued) { toast('Payment saved offline — it syncs when the internet is back', 'info'); nav('/floor') }
-      else { toast(`Change ${peso(r.result.change)}`, 'ok'); nav(`/invoice/${r.result.invoice_id}`) }
+      else { toast(`Change ${peso(r.result.change)}`, 'ok'); nav(`/invoice/${r.result.invoice_id}`, { state: { autoprint: true } }) }
     } catch (e) { setErr(e) }
   }
 
@@ -198,7 +200,7 @@ export function InvoicePage() {
   const d = inv.data
   if (!d) return <ErrorBox error={inv.error ?? new Error('Loading…')} />
   const official = d.invoice.invoice_no != null
-  if (d.receipt_mode === 'internal' && !official) return <OrderSummary d={d} reprint={() => setReprint(true)} />
+  if (d.receipt_mode === 'internal' && !official) return <OrderSummary d={d} invoiceId={id!} reprint={() => setReprint(true)} />
   return (
     <div>
       <div className="no-print flex flex-wrap gap-2 mb-4">
@@ -257,19 +259,21 @@ const Dash = () => <div className="border-t border-dashed border-black my-1" />
 
 // Unofficial receipt for the customer (SPEC §15.5). Deliberately has no BIR invoice fields:
 // no "Sales Invoice"/"Official Receipt" title, no TIN, no VAT breakdown, no serial/permit numbers.
-function OrderSummary({ d, reprint }: { d: any; reprint: () => void }) {
+function OrderSummary({ d, invoiceId, reprint }: { d: any; invoiceId: string; reprint: () => void }) {
   const nav = useNavigate()
+  const bridge = useBridge()
   const lines = (d.lines ?? []).filter((l: any) => l.status === 'active')
   const gross = lines.reduce((a: number, l: any) => a + Number(l.gross_amount), 0)
   const disc = lines.reduce((a: number, l: any) => a + Number(l.discount_amount), 0)
   const branch = (d.branch.name ?? '').replace(/^Golden (Korean BBQ|Baboy) — /, '').toUpperCase()
   return (
     <div>
+      {bridge.installed ? <ReceiptPrint d={d} invoiceId={invoiceId} /> : (
       <div className="no-print flex flex-wrap gap-2 mb-4">
         <Button onClick={() => nav('/floor')}>← Floor</Button>
         <Button variant="gold" onClick={() => window.print()}>Print</Button>
         <Button onClick={reprint}>Reprint (marked REPRINT)</Button>
-      </div>
+      </div>)}
       <div className="bg-white text-black rounded-lg p-4 w-fit mx-auto">
         <div className="receipt w-[72mm] font-mono text-[11px] leading-snug">
           {d.reprint && <div className="text-center font-bold">*** REPRINT ***</div>}
@@ -332,9 +336,24 @@ export function ShiftPage() {
   const [endorse, setEndorse] = useState({ to: '', change: '', petty: '', notes: '' })
   const [reportId, setReportId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [drawerReason, setDrawerReason] = useState('')
   const [zr, setZr] = useState<any>(null)
   const [zDate, setZDate] = useState(boot.data?.business_date ?? manilaDate())
   const counted = DENOMS.reduce((a, k) => a + k * Number(count[String(k)] || 0), 0)
+  const bridge = useBridge()
+  // BRIDGE-1: opening the drawer without a sale needs a reason and a manager PIN; it is logged on the shift report
+  const openDrawer = async (override?: string | null): Promise<void> => {
+    const reason = override ? drawerReason : prompt('Why open the drawer? (e.g. change for ₱1,000)')?.trim()
+    if (!reason) return
+    setDrawerReason(reason)
+    try {
+      await mutate('open_drawer', { p_token: auth.token, p_branch: auth.branchId, p_reason: reason, p_override: override ?? null })
+      toast('Drawer opening — logged on the shift report', 'ok')
+    } catch (e: any) {
+      if (e.code === 'NEEDS_MANAGER' && !override) { const tok = await askPin(`Open the drawer: ${reason}`); if (tok) return openDrawer(tok) }
+      else toast(e.message, 'error')
+    }
+  }
   const num = (v: string) => (v.trim() === '' ? null : Number(v))
 
   const saveMove = async (override?: string | null): Promise<void> => {
@@ -367,6 +386,7 @@ export function ShiftPage() {
   return (
     <div>
       <PageHeader title="Cashier shift & day close" />
+      <BridgeBanner />
       {boot.data && !terminalId && (
         <div className="rounded-2xl border border-warn/50 bg-warn-bg/40 p-4 mb-4 text-sm">
           <div className="font-semibold mb-1">{onDevice ? 'This device is not a cashier station' : 'No cashier station yet for this branch'}</div>
@@ -417,6 +437,7 @@ export function ShiftPage() {
                   <Button onClick={() => setMove({ kind: 'cash_in', amount: '', purpose: '' })}>Cash in</Button>
                   <Button onClick={() => setMove({ kind: 'cash_out', amount: '', purpose: '' })}>Cash out</Button>
                   <Button onClick={() => setMove({ kind: 'expense', amount: '', purpose: '' })}>Expense (petty cash)</Button>
+                  {bridge.installed && <Button onClick={() => openDrawer()}>Open drawer</Button>}
                 </div>
               )}
               {!closing ? <Button variant="gold" onClick={() => setClosing(true)}>Close shift…</Button> : (
@@ -451,7 +472,7 @@ export function ShiftPage() {
               )}
             </>
           )}
-          {reportId && <><CashEndorsement shiftId={reportId} /><ShiftReport shiftId={reportId} /></>}
+          {reportId && <>{bridge.installed && <ShiftPrint shiftId={reportId} />}<CashEndorsement shiftId={reportId} /><ShiftReport shiftId={reportId} /></>}
           {!reportId && (recent.data ?? []).length > 0 && (
             <div className="mt-5">
               <h4 className="font-semibold mb-1 text-sm">Recent shifts</h4>
@@ -470,6 +491,22 @@ export function ShiftPage() {
           {zr && <Reading title="Z-reading" data={zr} />}
         </Card>
       </div>
+    </div>
+  )
+}
+
+// BRIDGE-1: print the shift report and the endorsement form on the receipt printer
+function ShiftPrint({ shiftId }: { shiftId: string }) {
+  const auth = useAuth()
+  const toast = useToast()
+  const rep = useRpc<any>('get_shift_report', { p_shift_id: shiftId })
+  const form = useRpc<any>('get_cash_endorsement', { p_shift_id: shiftId })
+  const send = (kind: string, payload: unknown) => mutate('enqueue_print', { p_token: auth.token, p_branch: auth.branchId, p_kind: kind, p_ref_id: shiftId, p_payload: payload })
+    .then(() => toast('Sent to the receipt printer', 'ok')).catch((e) => toast(e.message, 'error'))
+  return (
+    <div className="no-print flex flex-wrap gap-2 mt-4">
+      <Button disabled={!form.data} onClick={() => send('endorsement', endorsementPayload(form.data, DENOMS))}>Print endorsement on receipt printer</Button>
+      <Button disabled={!rep.data} onClick={() => send('shift_report', shiftReportPayload(rep.data))}>Print shift report on receipt printer</Button>
     </div>
   )
 }
@@ -506,6 +543,9 @@ function ShiftReport({ shiftId }: { shiftId: string }) {
           {Object.entries(d.by_method ?? {}).map(([m, v]) => <L key={m} k={METHOD[m] ?? m} v={v} />)}
           <L k="VAT included" v={d.sales_summary.vat_included} />
           <div className="flex justify-between"><span>Bills</span><span>{d.bills}{d.voided_bills ? ` (+${d.voided_bills} void)` : ''}</span></div>
+          <div className="flex justify-between"><span>Reprints</span><span>{d.reprints ?? 0}</span></div>
+          {(d.drawer_opens ?? []).length > 0 && <><Dash /><div className="text-center font-bold">Open drawer (no sale)</div>
+            {d.drawer_opens.map((x: any, i: number) => <div key={i} className="flex justify-between gap-2"><span>{time(x.at)} {x.reason}</span><span>{x.approved_by}</span></div>)}</>}
           <Dash />
           <div className="text-right">{dateTime(d.printed_at)}</div>
           <div className="text-center text-[9px]">Internal report — not a BIR reading</div>
@@ -523,6 +563,48 @@ function Reading({ title, data }: { title: string; data: any }) {
         <div key={k} className="flex justify-between gap-4 py-0.5"><span className="text-silver">{k.replace(/_/g, ' ')}</span>
           <span className="text-right">{typeof v === 'object' ? JSON.stringify(v) : String(v ?? '—')}</span></div>
       ))}
+    </div>
+  )
+}
+
+// BRIDGE-1: the receipt goes to the LAN printer through the GKB Bridge. After payment it prints by itself (and the
+// drawer opens if the bill had cash); Reprint sends it again marked REPRINT and never opens the drawer.
+function ReceiptPrint({ d, invoiceId }: { d: any; invoiceId: string }) {
+  const auth = useAuth()
+  const toast = useToast()
+  const nav = useNavigate()
+  const loc = useLocation()
+  const st = useRpc<any[]>('get_print_status', { p_ref_id: invoiceId }, { refetchInterval: 2500 })
+  const [busy, setBusy] = useState(false)
+  const [auto, setAuto] = useState(!!(loc.state as any)?.autoprint)
+  const jobs = st.data ?? []
+  const send = async () => {
+    setBusy(true)
+    try {
+      await mutate('enqueue_print', { p_token: auth.token, p_branch: auth.branchId, p_kind: 'receipt', p_ref_id: invoiceId,
+        p_payload: receiptPayload(d, jobs.length > 0) })
+      st.refetch()
+    } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+  // after payment: send the receipt once, unless it was already sent (e.g. the page was reloaded)
+  useEffect(() => {
+    if (auto && st.isSuccess) { setAuto(false); if ((st.data ?? []).length === 0) void send() }
+  }, [auto, st.isSuccess]) // eslint-disable-line react-hooks/exhaustive-deps
+  const last = jobs[0]
+  const msg = !last ? { cls: 'text-silver', t: 'Not sent to the printer yet.' }
+    : last.status === 'printed' ? { cls: 'text-ok', t: `Printed ${dateTime(last.printed_at)}${last.drawer_opened ? ' · drawer opened' : ''}${last.is_reprint ? ' · reprint' : ''}` }
+    : last.status === 'failed' ? { cls: 'text-bad', t: `Not printed: ${last.error ?? 'printer did not respond'}. Use Reprint, or write the booklet receipt.` }
+    : last.error ? { cls: 'text-warn', t: `Not printed yet (${last.error}) — trying again…` }
+    : { cls: 'text-silver', t: last.status === 'printing' ? 'Printing…' : 'Waiting for the printer…' }
+  return (
+    <div className="no-print mb-4">
+      <BridgeBanner />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button onClick={() => nav('/floor')}>← Floor</Button>
+        <Button variant="gold" disabled={busy} onClick={send}>{jobs.length ? 'Reprint' : 'Print receipt'}</Button>
+        <Button variant="ghost" onClick={() => window.print()}>Print from this device</Button>
+        <span className={`text-sm ${msg.cls}`}>{msg.t}</span>
+      </div>
     </div>
   )
 }

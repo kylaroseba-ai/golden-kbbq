@@ -1,0 +1,109 @@
+// BRIDGE-1: printouts for the 80 mm LAN printer, as plain lines the GKB Bridge turns into ESC/POS.
+// 48 characters per line (font A on 80 mm paper). No logo (Kyla, Dec 6). The receipt keeps the existing
+// "Order Summary — NOT AN OFFICIAL RECEIPT" format of the on-screen version (Billing.tsx → OrderSummary).
+
+export type PLine = { t: string; a?: 'l' | 'c' | 'r'; b?: boolean; h?: boolean }
+export type Payload = { width: number; lines: PLine[] }
+
+export const WIDTH = 48
+const money = (v: unknown) => Number(v ?? 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const stamp = (iso: string) => new Date(iso).toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+
+/** Left text and right text on one line; the left side wraps if it doesn't fit. */
+export function lr(left: string, right: string, w = WIDTH, b = false): PLine[] {
+  const room = w - right.length - 1
+  if (left.length <= room) return [{ t: left + ' '.repeat(w - left.length - right.length) + right, b }]
+  const words = left.split(' '), out: PLine[] = []
+  let cur = ''
+  for (const word of words) {
+    if ((cur + ' ' + word).trim().length > w) { out.push({ t: cur.trim(), b }); cur = word } else cur = (cur + ' ' + word).trim()
+  }
+  if (cur.length > room) { out.push({ t: cur, b }); cur = '' }
+  out.push({ t: cur + ' '.repeat(Math.max(1, w - cur.length - right.length)) + right, b })
+  return out
+}
+const dash: PLine = { t: '-'.repeat(WIDTH) }
+const c = (t: string, b = false, h = false): PLine => ({ t, a: 'c', b, h })
+
+/** The customer's receipt, from get_invoice. */
+export function receiptPayload(d: any, reprint: boolean): Payload {
+  const lines = (d.lines ?? []).filter((l: any) => l.status === 'active')
+  const gross = lines.reduce((a: number, l: any) => a + Number(l.gross_amount), 0)
+  const disc = lines.reduce((a: number, l: any) => a + Number(l.discount_amount), 0)
+  const branch = String(d.branch?.name ?? '').replace(/^Golden (Korean BBQ|Baboy) — /, '').toUpperCase()
+  const out: PLine[] = []
+  if (reprint) out.push(c('*** REPRINT ***', true))
+  if (d.invoice?.status === 'voided') out.push(c(`*** VOID *** ${d.invoice.void_reason ?? ''}`, true))
+  out.push(c(`GOLDEN KOREAN BBQ${branch ? ' - ' + branch : ''}`, true, true))
+  out.push(c(`Unli Korean Grill${d.branch_phone ? ' - ' + d.branch_phone : ''}`))
+  out.push(dash, c('ORDER SUMMARY', true), c('*** NOT AN OFFICIAL RECEIPT ***', true), dash)
+  out.push(...lr(`Bill #: ${d.bill_no}`, `Table: ${d.table_label}`))
+  out.push(...lr(stamp(d.invoice.issued_at), `Pax: ${d.pax}`))
+  out.push(...lr(`Server: ${d.server ?? '-'}`, `Cashier: ${d.cashier ?? '-'}`))
+  out.push(dash)
+  for (const l of lines) {
+    const name = `${l.name}${l.choice_name ? ` (${l.choice_name})` : ''} x${Number(l.qty)}${Number(l.qty) > 1 ? ` @${money(l.unit_price)}` : ''}`
+    out.push(...lr(name, money(l.gross_amount)))
+  }
+  out.push(dash, ...lr('Subtotal', money(gross)))
+  for (const l of lines.filter((x: any) => Number(x.discount_amount) > 0)) out.push(...lr(`${l.discount_name} (${Number(l.qty)} pax)`, '-' + money(l.discount_amount)))
+  out.push(...lr('TOTAL', 'P ' + money(Number(d.invoice.total) || gross - disc), WIDTH, true))
+  for (const p of d.payments ?? []) out.push(...lr(`${String(p.method).toUpperCase()}${p.reference_no ? ' ' + p.reference_no : ''}`, money(p.tendered ?? p.amount)))
+  for (const p of (d.payments ?? []).filter((x: any) => Number(x.change) > 0)) out.push(...lr('Change', money(p.change)))
+  out.push(dash, c('Please ask for your official receipt.'), c('Thank you!'), c('*** NOT AN OFFICIAL RECEIPT ***', true))
+  return { width: WIDTH, lines: out }
+}
+
+/** Shift report (get_shift_report) in Taft's layout. */
+export function shiftReportPayload(d: any): Payload {
+  const M: Record<string, string> = { cash: 'Cash', gcash: 'GCash', maya: 'Maya', card: 'Card', bank: 'Bank transfer' }
+  const out: PLine[] = [c('Shift report', true, true), { t: `Shift number: ${d.shift_number}` }, { t: `Store: ${d.store}` }, { t: `POS: ${d.pos}` }, dash]
+  out.push({ t: 'Shift opened:' }, ...lr(d.opened_by ?? '', stamp(d.opened_at)))
+  if (d.closed_at) out.push({ t: 'Shift closed:' }, ...lr(d.closed_by ?? '', stamp(d.closed_at)))
+  const cd = d.cash_drawer ?? {}
+  out.push(dash, c('Cash drawer', true), ...lr('Starting cash', money(cd.starting_cash)), ...lr('Cash payments', money(cd.cash_payments)),
+    ...lr('Cash refunds', money(cd.cash_refunds)), ...lr('Paid in', money(cd.paid_in)), ...lr('Paid out', money(cd.paid_out)),
+    ...lr('Expected cash amount', money(cd.expected_cash)))
+  if (cd.actual_cash != null) out.push(...lr('Actual cash amount', money(cd.actual_cash)), ...lr('Difference', money(cd.difference), WIDTH, true))
+  const ss = d.sales_summary ?? {}
+  out.push(dash, c('Sales summary', true), ...lr('Gross sales', money(ss.gross_sales), WIDTH, true), ...lr('Refunds', money(ss.refunds)),
+    ...lr('Discounts', money(ss.discounts)), ...lr('Net sales', money(ss.net_sales), WIDTH, true))
+  for (const [m, v] of Object.entries(d.by_method ?? {})) out.push(...lr(M[m] ?? m, money(v)))
+  out.push(...lr('Bills', `${d.bills}${d.voided_bills ? ` (+${d.voided_bills} void)` : ''}`), ...lr('Reprints', String(d.reprints ?? 0)))
+  if ((d.drawer_opens ?? []).length) {
+    out.push(dash, c('Open drawer (no sale)', true))
+    for (const x of d.drawer_opens) out.push(...lr(`${stamp(x.at)} ${x.reason}`, x.approved_by ?? ''))
+  }
+  out.push(dash, { t: stamp(d.printed_at), a: 'r' }, c('Internal report - not a BIR reading'))
+  return { width: WIDTH, lines: out }
+}
+
+/** Cash Endorsement Form (get_cash_endorsement). */
+export function endorsementPayload(d: any, denoms: number[]): Payload {
+  const M: Record<string, string> = { cash: 'Cash', gcash: 'GCash', maya: 'Maya', card: 'Card', bank: 'Bank transfer' }
+  const MOVE: Record<string, string> = { cash_in: 'Cash in', cash_out: 'Cash out', expense: 'Expense' }
+  const label = (k: number) => (k < 1 ? `${Math.round(k * 100)}c` : `P${k.toLocaleString('en-PH')}`)
+  const out: PLine[] = [c('CASH ENDORSEMENT', true, true), c(d.store ?? ''), ...lr(`Date: ${d.business_date}`, `Shift ${d.shift_number}`),
+    { t: `Cashier: ${d.opened_by}` }, { t: `${stamp(d.opened_at)} - ${d.closed_at ? stamp(d.closed_at) : 'open'}` }, dash,
+    ...lr('Change fund', money(d.change_fund)), ...lr('Petty cash fund', money(d.petty_cash_fund)), ...lr('Starting cash in drawer', money(d.cash_drawer?.starting_cash)),
+    dash, c('Sales (POS)', true)]
+  for (const [m, v] of Object.entries(d.by_method ?? {})) out.push(...lr(M[m] ?? m, money(v)))
+  const os = Number(d.over_short ?? 0)
+  out.push(...lr('Total sales (POS)', money(d.pos_sales), WIDTH, true), ...lr('Actual cash + online', money(d.actual_cash_plus_online)),
+    ...lr(os < 0 ? 'Short' : 'Over', money(Math.abs(os)), WIDTH, true), dash, c('Expenses / cash in-out', true))
+  const moves = d.moves ?? []
+  if (!moves.length) out.push({ t: 'None' })
+  for (const m of moves) out.push(...lr(`${MOVE[m.kind] ?? m.kind}: ${m.purpose}${m.approved_by ? ' (ok ' + m.approved_by + ')' : ''}`, money(m.amount)))
+  out.push(...lr('Total expenses', money(d.expenses_total), WIDTH, true), dash, c('Cash count', true))
+  for (const k of denoms) { const q = Number(d.denominations?.[String(k)] ?? 0); if (q > 0) out.push(...lr(`${label(k)} x ${q}`, money(k * q))) }
+  out.push(...lr('Counted cash', money(d.counted_cash), WIDTH, true), ...lr('Less replenish petty cash', money(d.replenish_petty)),
+    ...lr('Cash sales to turn over', money(d.cash_to_turn_over), WIDTH, true), dash,
+    { t: `Endorsed to: ${d.endorsed_to ?? '-'}` }, ...lr('Change fund endorsed', money(d.endorsed_change_fund)), ...lr('Petty cash endorsed', money(d.endorsed_petty_cash)))
+  if (d.notes) out.push({ t: `Note: ${d.notes}` })
+  out.push(dash, { t: `Checked by: ${d.approved_by ? d.approved_by + ' ' + stamp(d.approved_at) : '________________'}` }, { t: '' },
+    { t: 'Cashier signature: ____________' }, { t: '' }, { t: 'Received by: ____________' }, c('Internal record - not an official receipt'))
+  return { width: WIDTH, lines: out }
+}
+
+export const testPayload = (branch: string): Payload => ({ width: WIDTH, lines: [c('GKB BRIDGE TEST PRINT', true, true), c(branch), dash,
+  ...lr('Printed at', stamp(new Date().toISOString())), { t: 'If you can read this, the receipt printer works.' }, dash] })
