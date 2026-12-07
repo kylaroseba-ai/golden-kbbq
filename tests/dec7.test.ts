@@ -1,0 +1,115 @@
+// Dec 7 Taft answers: MENU-2 typed prices, PAY-1 reference, DISC-2 group discount, CASH-0 blind close, CASH-1 endorsement.
+import { beforeEach, describe, expect, it } from 'vitest'
+import { ids, makeDb, manila, uuid } from './harness'
+
+let t: Awaited<ReturnType<typeof makeDb>>
+beforeEach(async () => { t = await makeDb(); await t.clock(manila('2026-12-05 18:00')) })
+const expectCode = (p: Promise<unknown>, code: string) => expect(p).rejects.toMatchObject({ code })
+
+const open = async (token: string, table: string, pax: object[]) => {
+  const tid = (await t.one<{ id: string }>(`select id from dining_tables where branch_id = $1 and label = $2`, [ids.candon, table])).id
+  const sid = uuid()
+  await t.rpc(ids.phone1.auth, 'open_session', { p_client_uuid: uuid(), p_token: token, p_branch: ids.candon, p_session_id: sid,
+    p_table_ids: [tid], p_package_id: ids.unliPork, p_pax: pax, p_override: null })
+  return sid
+}
+
+describe('MENU-2 typed price', () => {
+  it('an EXTRA item needs the price typed at order and still takes its plate off stock', async () => {
+    const kimchi = (await t.one<{ id: string }>(`select id from items where branch_id = $1 and name ilike 'kimchi%' and grams_per_plate is not null limit 1`, [ids.candon])).id
+    const extra = (await t.one<{ id: string }>(`insert into menu_items(branch_id, name, item_type, price, open_price) values ($1, 'Extra Kimchi', 'add_on', 0, true) returning id`, [ids.candon])).id
+    await t.one(`insert into portion_rules(branch_id, menu_item_id, item_id, qty, basis) values ($1, $2, $3, 43.7, 'per_unit') returning id`, [ids.candon, extra, kimchi])
+    const ben = await t.pin(ids.phone1, ids.server1)
+    const sid = await open(ben, '1', [{ discount_type_id: ids.regular, pax_count: 2 }])
+    const post = (lines: object[]) => t.rpc(ids.phone1.auth, 'post_order_lines', { p_client_uuid: uuid(), p_token: ben, p_session_id: sid, p_lines: lines })
+    await expectCode(post([{ menu_item_id: extra, qty: 1 }]), 'PRICE_REQUIRED')
+    const before = Number((await t.one<any>(`select coalesce(sum(qty_delta),0) q from stock_movements where item_id = $1`, [kimchi])).q)
+    await post([{ menu_item_id: extra, qty: 2, price: '35' }])
+    const line = await t.one<any>(`select * from order_lines where session_id = $1 and menu_item_id = $2`, [sid, extra])
+    expect(Number(line.unit_price)).toBe(35)
+    expect(Number(line.net_amount)).toBe(70)
+    const after = Number((await t.one<any>(`select coalesce(sum(qty_delta),0) q from stock_movements where item_id = $1`, [kimchi])).q)
+    expect(Math.round((before - after) * 10) / 10).toBe(87.4)
+  })
+})
+
+describe('PAY-1 reference', () => {
+  it('GCash needs at least the last 4 digits of the reference', async () => {
+    const ben = await t.pin(ids.phone1, ids.server1)
+    const carlo = await t.pin(ids.counter, ids.cashier)
+    await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: carlo, p_terminal_id: ids.terminal, p_opening_float: 0 })
+    const sid = await open(ben, '2', [{ discount_type_id: ids.regular, pax_count: 2 }])
+    const pay = (ref: string) => t.rpc(ids.counter.auth, 'settle_bill', { p_client_uuid: uuid(), p_token: carlo, p_session_id: sid,
+      p_terminal_id: ids.terminal, p_payments: [{ method: 'gcash', amount: 998, reference_no: ref }] })
+    await expectCode(pay('123'), 'REFERENCE_REQUIRED')
+    await pay('4821')
+  })
+})
+
+describe('DISC-2 group discount', () => {
+  it('counts only guests with no other discount; Senior/PWD keep theirs', async () => {
+    for (const [n, pct, sort] of [[4, 0.05, 20], [6, 0.07, 21], [10, 0.10, 22]]) {
+      await t.one(`insert into discount_types(branch_id, name, kind, value, group_min_pax, sort_order) values ($1, $2, 'percent', $3, $4, $5) returning id`,
+        [ids.candon, `Group ${n}+`, pct, n, sort])
+    }
+    const ben = await t.pin(ids.phone1, ids.server1)
+    const carlo = await t.pin(ids.counter, ids.cashier)
+    const sid = await open(ben, '3', [{ discount_type_id: ids.regular, pax_count: 8 }, { discount_type_id: ids.senior, pax_count: 1 }])
+    // servers can't apply it
+    await expectCode(t.rpc(ids.phone1.auth, 'set_group_discount', { p_token: ben, p_session_id: sid, p_on: true }), 'FORBIDDEN')
+    const on = await t.rpc(ids.counter.auth, 'set_group_discount', { p_token: carlo, p_session_id: sid, p_on: true })
+    expect(on.group_discount).toBe('Group 6+')                    // 9 guests, 1 senior → 8 count → 7%
+    expect(Number(on.group_guests)).toBe(8)
+    expect(Number(on.total)).toBe(8 * 464.07 + 356.43)            // 499 × 0.93 = 464.07; senior 356.43
+    const off = await t.rpc(ids.counter.auth, 'set_group_discount', { p_token: carlo, p_session_id: sid, p_on: false })
+    expect(Number(off.total)).toBe(8 * 499 + 356.43)
+    const small = await open(ben, '4', [{ discount_type_id: ids.regular, pax_count: 3 }, { discount_type_id: ids.senior, pax_count: 1 }])
+    await expectCode(t.rpc(ids.counter.auth, 'set_group_discount', { p_token: carlo, p_session_id: small, p_on: true }), 'GROUP_TOO_SMALL')
+  })
+})
+
+describe('CASH-0 / CASH-1 cash shift', () => {
+  it('blind count, reasons on cash moves, bill/coin count, endorsement and manager sign-off', async () => {
+    const ben = await t.pin(ids.phone1, ids.server1)
+    const carlo = await t.pin(ids.counter, ids.cashier)
+    const shift = await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: carlo, p_terminal_id: ids.terminal, p_opening_float: 0,
+      p_change_fund: 2100, p_petty_cash_fund: 1000 })
+    const sid = await open(ben, '5', [{ discount_type_id: ids.regular, pax_count: 2 }])
+    await t.rpc(ids.counter.auth, 'settle_bill', { p_client_uuid: uuid(), p_token: carlo, p_session_id: sid, p_terminal_id: ids.terminal,
+      p_payments: [{ method: 'cash', amount: 1000 }] })                  // 998 cash sale, change 2
+    // the cashier doesn't see cash sales while the shift is open
+    const os = await t.rpc(ids.counter.auth, 'get_open_shift', { p_terminal_id: ids.terminal }, carlo)
+    expect(os.cash_sales).toBeUndefined()
+    expect(os.expected_cash).toBeUndefined()
+    const move = (kind: string, amount: number, purpose: string, ovr?: string) =>
+      t.rpc(ids.counter.auth, 'cash_move', { p_token: carlo, p_shift_id: shift.id, p_kind: kind, p_amount: amount, p_purpose: purpose, p_override: ovr ?? null })
+    await expectCode(move('cash_in', 100, ''), 'PURPOSE_REQUIRED')
+    await expectCode(move('cash_out', 100, 'Change for supplier'), 'NEEDS_MANAGER')
+    await expectCode(move('expense', 245, 'Staff meal'), 'NEEDS_MANAGER')
+    const mgr = await t.pin(ids.counter, ids.manager, 'override')
+    await move('expense', 245, 'Staff meal', mgr)
+    await move('cash_in', 100, 'Extra coins from manager')
+    await expectCode(t.rpc(ids.counter.auth, 'approve_cash_shift', { p_token: carlo, p_shift_id: shift.id }), 'BAD_INPUT')   // still open
+    // bill and coin count = 1,000 + 50 + 20 + 20 + 5 + 1 + 1 = 1,097 (expected 0 + 998 + 100 = 1,098 → short 1)
+    await t.rpc(ids.counter.auth, 'close_cash_shift', { p_token: carlo, p_shift_id: shift.id,
+      p_denominations: { '1000': 1, '50': 1, '20': 2, '5': 1, '1': 2 }, p_endorsed_to: ids.cashier.id, p_endorsed_change_fund: 2100,
+      p_endorsed_petty_cash: 755, p_notes: 'ok' })
+    await expectCode(t.rpc(ids.counter.auth, 'approve_cash_shift', { p_token: carlo, p_shift_id: shift.id }), 'NEEDS_MANAGER')
+    const mgr2 = await t.pin(ids.counter, ids.manager, 'override')
+    await t.rpc(ids.counter.auth, 'approve_cash_shift', { p_token: carlo, p_shift_id: shift.id, p_override: mgr2 })
+    const recent = await t.rpc(ids.counter.auth, 'list_recent_shifts', { p_terminal_id: ids.terminal }, carlo)
+    expect(recent[0].signed).toBe(true)
+    const f = await t.rpc(ids.counter.auth, 'get_cash_endorsement', { p_shift_id: shift.id }, carlo)
+    expect(Number(f.counted_cash)).toBe(1097)
+    expect(Number(f.over_short)).toBe(-1)
+    expect(Number(f.pos_sales)).toBe(998)
+    expect(Number(f.cash_sales)).toBe(998)
+    expect(Number(f.expenses_total)).toBe(245)
+    expect(Number(f.replenish_petty)).toBe(245)
+    expect(Number(f.change_fund)).toBe(2100)
+    expect(f.moves.map((m: any) => m.kind)).toEqual(['expense', 'cash_in'])
+    expect(f.moves[0].approved_by).toBeTruthy()
+    expect(f.approved_by).toBeTruthy()
+    expect(f.endorsed_to).toBeTruthy()
+  })
+})

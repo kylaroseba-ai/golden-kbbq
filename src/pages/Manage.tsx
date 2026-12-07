@@ -331,7 +331,10 @@ function MenuAdmin() {
               ? <label className="text-sm flex items-center gap-1" title="Only orderable and bookable during lunch hours (11 AM–3 PM)"><input type="checkbox" checked={!!m.lunch_only} onChange={(e) =>
                   mutate('upsert_menu_item', { p_token: auth.token, p_branch: auth.branchId, p_row: { ...m, lunch_only: e.target.checked } })
                     .then(() => { toast(e.target.checked ? `${m.name}: lunch only` : `${m.name}: any time`, 'ok'); boot.refetch() }).catch((x) => toast(x.message, 'error'))} /> lunch only</label>
-              : <span />}
+              // MENU-2: no fixed price — the cashier types it when ordering (EXTRA items, damaged-pot fee)
+              : <label className="text-sm flex items-center gap-1" title="No fixed price: the cashier types the price when ordering"><input type="checkbox" checked={!!m.open_price} onChange={(e) =>
+                  mutate('upsert_menu_item', { p_token: auth.token, p_branch: auth.branchId, p_row: { ...m, open_price: e.target.checked } })
+                    .then(() => { toast(e.target.checked ? `${m.name}: price typed at order` : `${m.name}: fixed price`, 'ok'); boot.refetch() }).catch((x) => toast(x.message, 'error'))} /> type price</label>}
           <label className="text-sm flex items-center gap-1"><input type="checkbox" checked={m.is_active} onChange={(e) =>
             mutate('upsert_menu_item', { p_token: auth.token, p_branch: auth.branchId, p_row: { ...m, is_active: e.target.checked } }).then(() => boot.refetch())} /> active</label>
           {m.item_type === 'unli_package' ? <Button className="!min-h-9" onClick={() => setFirst(m)}>First serving</Button> : <span />}

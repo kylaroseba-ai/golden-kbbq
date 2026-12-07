@@ -5,12 +5,13 @@
 **Owner / CEO:** JD (Jose Wilfredo John Dizon)
 **Developer:** Kyla
 **Target go-live:** **Taft on PROD, Monday December 14, 2026** (moved from Dec 7 so the GKB Bridge for the printer, cash drawer and ZKTeco is built first). Candon follows later, once its final menu is in.
-**Spec version:** 1.0 — December 6, 2026 (body sections §1–§14 now state the current rules; §15 is kept as the history of answers)
+**Spec version:** 1.1 — December 7, 2026 (body sections §1–§14 now state the current rules; §15 is kept as the history of answers)
 **Status legend:** ✅ Confirmed by JD · 🔄 Initial answer / still to confirm during build & testing · ⚠️ Developer default (change if JD disagrees)
 
 ### Change log
 | Version | Date | Changes |
 |---|---|---|
+| 1.1 | Dec 7, 2026 | Kyla's Taft site visit and answers: **first serving is one tray per table** (8 meats, 11 sides incl. Onion Leeks, one 3-dip plate) = **1,227.2 g per table**; **plate grams = weighed averages** (e.g. Samgyupsal 67 g, Yangyum Woo 137.6 g, Radish 10.8 g, dip plate 17.2 g); 6-seaters T15, T16, T19, T20; Taft menu matches Loyverse (Solo/Bento per meat, Additional meat 100 g ₱100, Rice ₱40, raw meat take-out 500 g ₱350, EXTRA items and Damaged pot fee with the price typed at order); **group discount** 4–5 guests 5% / 6–9 7% / 10+ 10%; GCash/Maya/card reference needs at least 4 characters; **blind closing count**, purpose on every cash in/out, manager PIN for cash out and petty-cash expenses; **Cash Endorsement Form** in the system (funds, expenses, bill/coin count, handover, manager sign-off, 80 mm print and A4 PDF). |
 | 1.0 | Dec 6, 2026 | Kyla: **body brought up to date.** Rules decided in §15.5 – §15.7 and in rows 0.7 – 0.9 are now written into §3 – §14 directly, so the body is the current rule set and §15 is history. Taft go-live **Mon Dec 14, 2026**. Hosting **Cloudflare Pages** (Vercel kept as a free fallback); Supabase Pro on PROD only. Domain **goldenkoreanbbq.com**, bookings at `/book`, replies to `reservations@goldenkoreanbbq.com`; SMS deferred until the business registration. Zion is **manager + admin**, not timed. Taft cashier printer **LogicOwl OJ-8030** (80 mm, LAN) with a cash drawer, and the **ZKTeco WL20** time clock, both connected through the **GKB Bridge** (BRIDGE-1) on the Taft laptop: drawer opens for cash only, manager-PIN **Open drawer** with a reason, receipt has no logo. Owner-friendly summary: `docs/owner/GKB-Taft-System-Rules.pdf`. |
 | 0.9 | Dec 4, 2026 | Kyla: **set meals, bentos, solo sets and bowls are served and bookable any time the branch is open, at both branches** (LUNCH-1); only menu items ticked **Lunch only** in Setup → Menu keep 11 AM – 3 PM (for Candon's lunch sets when its final menu arrives). Online bookings need an **email**; the mobile is optional until SMS is set up (BOOK-2). Reorder lines without a known price show “No price yet” (RO-1). Where older sections below say lunch sets are 11 AM – 3 PM only, this row wins. |
 | 0.8 | Dec 1, 2026 | R-EXPORT: every report downloads as an owner-friendly CSV (header block, plain-English columns with units, kg/L instead of g/ml, totals row, CHECK column, ₱-safe for Excel) or a branded A4 PDF made on the device (summary boxes, totals, highlights, page numbers, “Internal report · not an official receipt”; signature lines on Attendance). No separate .xlsx file. |
@@ -250,7 +251,7 @@ Replaces LoyVerse ✅. The POS has three jobs in the MVP: **capture what was sol
 ### 6.1 Menu and pricing setup (Admin/Manager)
 - **Menu item types:** `unli_package` (priced per person), `set_meal` (lunch bowl, bento, solo set), `add_on`, `drink`, `fee` (leftover fee, takeout fee), `raw_meat_takeout`.
 - **Prices are per branch** and **snapshotted** onto each order line at the time of sale.
-- **Taft menu ✅ (live Dec 14):** **Unlimited Korean Grill ₱649/person** (a table with one guest pays the **solo price ₱749**, editable), from opening until the last seating at **9:30 PM**; refills only with unlimited; staff-served. Set meals: **Solo Set ₱350**, **Bento Set ₱270** (150 g meat each). Add-ons: 1 kg Kimchi ₱200, 500 g Meat ₱300, Steamed Egg ₱60, Extra Cheese ₱50, Ice Cream ₱20, Staff Rice ₱10; free ice cream on bill-out (₱0 line that still deducts the cup). Drinks: canned ₱60, Bottled Water ₱25, Iced Tea ₱100. Fees: Leftover ₱200 per table, Overtime ₱200 per table, Take-out container ₱15. Hours **Mon–Sat 11 AM – 11 PM, closed Sundays**.
+- **Taft menu ✅ (live Dec 14):** **Unlimited Korean Grill ₱649/person** (a table with one guest pays the **solo price ₱749**, editable), from opening until the last seating at **9:30 PM**; refills only with unlimited; staff-served. Set meals (v1.1, one button per meat as in Loyverse — Samgyupsal, Woo Samgyupsal, Yangyum Samgyupsal, Yangyum Woo; each takes 150 g of its meat): **Solo Set ₱350**, **Bento Set ₱270**. Add-ons: 1 kg Kimchi ₱200, **Additional meat 100 g ₱100** (pick the cut; replaces 500 g Meat ₱300), Steamed Egg ₱60, Extra Cheese ₱50, Ice Cream ₱20, **Rice ₱40**, Staff Rice ₱10; free ice cream on bill-out (₱0 line that still deducts the cup). **Raw meat take-out 500 g ₱350** (pick the cut). **Extra** (price typed by the cashier, one plate off stock): Bulgogi Sauce, Cheese, Enoki, Hot Dip, Korean Leeks, Meatballs, Potato Marbles, Radish, Ssamjang Sauce. Drinks: canned ₱60, Bottled Water ₱25, Iced Tea ₱100. Fees: Leftover ₱200 per table, Overtime ₱200 per table, Take-out container ₱15, **Damaged pot fee** (amount typed). Hours **Mon–Sat 11 AM – 11 PM, closed Sundays**.
 - **Candon menu** 🔄: pending the owner's final menu. Earlier proposal: Unlimited Pork ₱499, Beef + Pork ₱599.
   - Set meals (single serving, no refills), **any time the branch is open** (v0.9): **Korean Bowls ₱149** (Bulgogi, Gochujang, Chicken), **Bento ₱270**, **Solo Set ₱350**. Only items marked *Lunch only* are limited to 11 AM–3 PM.
 - **Time rules ✅ (v0.6 / v0.9; the v0.2 strict lunch/unli windows are dropped):**
@@ -276,6 +277,7 @@ The same discount types apply at both branches, at each branch's own prices (v0.
 | Manager discount | 10% — Taft **₱584.10** | Requires manager PIN |
 | SC/PWD on sets | SC/PWD formula on the set price | |
 | Solo diner | one guest at an unlimited table — Taft **₱749** | ✅ Taft; Candon per its menu |
+| **Group discount** (v1.1) | 4–5 guests **5%** · 6–9 guests **7%** · 10+ guests **10%** — Taft ₱616.55 / ₱603.57 / ₱584.10 | ✅ the cashier turns it on at bill-out; only guests with **no other discount** count and get it (9 guests incl. 1 PWD → 8 → 7%; the PWD keeps 20%); Unlimited lines only |
 
 The same rules apply at each branch's own prices.
 
@@ -289,7 +291,7 @@ The same rules apply at each branch's own prices.
 - The discount table is data, not code: rates can be changed per branch without a new release.
 
 ### 6.3 Tables and sessions
-- Floor view: grid of tables (label, seats, status: free / seated / billing / dirty, timer). Tables ✅: **Taft 20**, Candon 21. Tables are set up in Admin, so the layout can be entered when the floor plan is final.
+- Floor view: grid of tables (label, seats, status: free / seated / billing / dirty, timer). Tables ✅: **Taft 20** (T15, T16, T19, T20 seat 6; the rest up to 4), Candon 21. Tables are set up in Admin, so the layout can be entered when the floor plan is final.
 - **Open table:** choose table → enter headcount by pax type → choose package (or lunch sets) → link a reservation if any. Merging tables (Taft records "1&2") is supported as one session over several tables.
 - **Unli timer ✅:** opening an unli session starts a **2-hour countdown** (configurable per branch).
 - **Last-refill cutoff ✅:** refills close **45 minutes before the 2-hour limit**, i.e. at **1 h 15 min** after the table opened. The server's Refill button shows the time left until cutoff, warns 10 minutes before ("Last call for refills"), and is disabled after cutoff. Manager PIN can allow one late round (audited).
@@ -304,9 +306,9 @@ The same rules apply at each branch's own prices.
   - The next round unlocks when **all lines** (meat and side dishes) of the previous round are served (Kyla, Nov 2026 — B4; replaces "all meat lines"). Kitchen/Dispatch tick each line; **Serve unlocks only when every line on that station's ticket is ticked** — no partial serving (Kyla, Nov 30). A line that can't be served is voided from the table screen first.
   - **Stuck round:** if a round is still unserved after `stuck_round_minutes` (default 10 ⚠️, same as the red ticket colour), the server's screen shows "Waiting on dispatch — ask the kitchen", and a manager PIN can mark it served from the server's phone (audited). The refill cutoff clock keeps running either way.
 - **Offline refills** ⚠️: an offline phone can't see whether the kitchen marked the last round served. It may queue **at most one unsynced round per table**, and only when its last-synced data shows the previous round served. The server re-checks every rule on sync; a rejected round is flagged to the manager, never silently dropped. While offline, the server tells dispatch verbally (§6.5).
-- **Deduction ✅ (v0.5):** **meat with sauce 120 g, meat without sauce 80 g, side dishes 50 g** per plate, stored per item (`grams_per_plate`) so it can be changed after re-weighing without code changes.
+- **Deduction ✅ (v1.1, replaces v0.5's 120/80/50 g):** each plate deducts its item's **weighed average** (`grams_per_plate`, Kyla weighed 4–8 plates each at Taft on Dec 7; dispatch has no scale, plates are eyeballed): Samgyupsal 67 g, Daepae 70 g, Moksal 73 g, Yangyum Samgyupsal 108.3 g, Gochujang Samgyupsal 130 g, Woo Samgyupsal 87.3 g, Yangyum Woo 137.6 g, Enoki 52.2 g; Fishcake 43.6 g, Potato Marble 81.6 g, Japchae 66 g, Meatballs 48.3 g, Chicken Poppers 54 g, Kimchi 43.7 g, Radish 10.8 g, Korean Salad 22.8 g, Onion Leeks 21.7 g, Lettuce 39.6 g, Cheese 52.5 g; the 3 dips share one plate of 17.2 g (5.733 g each). Editable per item without code changes.
 - **Side-dish refills ✅:** unlimited and separate from the 3-plate meat limit; still recorded and deducted.
-- **First serving (Kyla, Nov 2026 — B2; replaces "first serving is Round 1"):** opening an unlimited table sends a **"New table" ticket** (table, headcount, package, first-serving items) to Kitchen/Dispatch and **deducts the first serving** right away. The first serving is the package's portion rules, set by admin in Setup → Menu → First serving (item, grams, per person or per table). It does not count as refill Round 1. Ticket target: `kitchen_ticket_target_min` (default 10), warning at 70%. ✅ Taft (Kyla, Nov 30): per person, meat with sauce 120 g, meat without sauce 80 g, each side dish and dip 50 g (1,410 g per person; Salad and Kimchi Soup are not inventory items, so they aren't deducted). Plain Beef = Woo Samgyupsal (beef); Yangyum Woo Beef is a separate cut. Package name stays **Unlimited Korean Grill**. Candon: pending the owner's final menu.
+- **First serving (Kyla, Nov 2026 — B2; replaces "first serving is Round 1"):** opening an unlimited table sends a **"New table" ticket** (table, headcount, package, first-serving items) to Kitchen/Dispatch and **deducts the first serving** right away. The first serving is the package's portion rules, set by admin in Setup → Menu → First serving (item, grams, per person or per table). It does not count as refill Round 1. Ticket target: `kitchen_ticket_target_min` (default 10), warning at 70%. ✅ Taft (Kyla, Dec 7, replaces Nov 30's 1,410 g per person): **one tray per table whatever the headcount** — one plate of each of the 8 meats, 11 sides (incl. Onion Leeks) and one 3-dip plate at the weighed averages = **1,227.2 g per table**. Rice is served by headcount but isn't weighed or deducted. Plain Beef = Woo Samgyupsal (beef); Yangyum Woo Beef is a separate cut. Package name stays **Unlimited Korean Grill**. Candon: pending the owner's final menu.
 - After cutoff, the Refill button is disabled (see §6.3).
 
 **Acceptance:** Table 7 (4 pax, Unlimited, opened 6:00 PM) submits Round 2 with 2 Samgyupsal + 1 Daepae + 1 Kimchi. Samgyupsal stock drops by 160 g, Daepae by 80 g and Kimchi (served) by 50 g immediately on all devices; a 4th meat plate is blocked with "Limit is 3 plates per round"; Round 3 cannot be submitted until Round 2 is marked Served; at 7:15 PM the Refill button is disabled with "Refill cutoff reached".
@@ -342,7 +344,7 @@ Kitchen and dispatch use **their own tablet or phone** running the same PWA. New
 
 **Payment**
 - Bill preview shows: per-person package lines by pax type, sets, add-ons, fees (leftover ₱200 ✅, overtime ₱200 ✅, take-out container), discounts, total. A **reservation fee** (₱1,000 for 10+ guests) is deducted from that table's bill.
-- **Payment methods:** Cash, GCash, Maya (PayMaya), Credit/Debit Card, Bank transfer; **split payments** allowed. Record reference no. for non-cash. Cash: amount tendered → change.
+- **Payment methods:** Cash, GCash, Maya (PayMaya), Credit/Debit Card, Bank transfer; **split payments** allowed. Record the reference no. for non-cash — **at least the last 4 digits** (v1.1; GCash SoundPay can't send payments to the POS, so the cashier types it and the day's GCash total is checked against the merchant history). Cash: amount tendered → change.
 - MVP records payments only; it does **not** integrate with GCash/Maya/card terminals.
 - **Leftover fee ✅ ₱200:** adding it prompts the server to log estimated plate waste for that table (§5.7). Charged **once per table session** ✅.
 
@@ -366,7 +368,7 @@ Kitchen and dispatch use **their own tablet or phone** running the same PWA. New
 **Printer (cashier only) ✅:** Taft uses the LogicOwl OJ-8030 through the GKB Bridge (above). Only the cashier station prints; kitchen slips are not printed. Candon's printer 🔄 is chosen when Candon is set up (the earlier Poseidon/Android plan in §15.5–15.7 is replaced by the Bridge).
 
 ### 6.8 Shift and day close
-- **Cashier shift:** opening cash float, cash-in/out, expected cash vs counted cash, **X-reading** at end of shift.
+- **Cashier shift (v1.1):** open with the **change fund**, **petty cash fund** and starting cash in the drawer (Taft keeps the change fund apart, so usually ₱0). **Cash in / Cash out / Expense (petty cash)** each need a purpose; cash out and expenses need a **manager PIN** (logged). **Blind close:** the cashier counts bills and coins (₱1,000 … 25¢) before the expected amount is shown. The close fills the **Cash Endorsement Form** (Taft's paper form): funds, POS sales by method, actual cash + online, over/short, expenses with who approved, bill/coin count, less replenish petty cash, cash to turn over, endorsed to (next cashier) with change and petty cash handed over, note, and the **manager's sign-off** (PIN). Prints on 80 mm and downloads as an A4 PDF; recent shifts show signed / not signed. **X-reading** at end of shift.
 - **Day close:** **Z-reading** (internal) + sales summary in the structure JD already reads: pax by type, sets, add-ons, totals by payment method (Cash / GCash / Maya / Card / Bank), over/short, booklet number range typed in, voids and reprints, and the **Open drawer** log.
 
 ---
@@ -714,7 +716,7 @@ push_subscriptions(id, user_id, device_id, endpoint, keys jsonb)
 | `late_sync_flag_minutes` | 10 | ⚠️ |
 | `invoice_requires_online` | true (manual booklet when offline) | ⚠️ |
 | `pin_max_attempts` / `pin_lockout_minutes` | 5 / 15 | ⚠️ |
-| `grams_per_plate` (per item) | meat with sauce 120 · meat without sauce 80 · side dish 50 | ✅ |
+| `grams_per_plate` (per item) | weighed averages (v1.1, §6.4) | ✅ |
 | `leftover_fee` | ₱200 | ✅ |
 | `overtime_fee_enabled` / amount | true / ₱200 per table | ✅ |
 | `last_unli_seating_time` | Taft 21:30, Candon 20:30 | ✅ |
@@ -1120,7 +1122,7 @@ GCash  ref 1234                2,544.86
 1. **Candon:** final menu and prices, lunch-only items, printer, go-live date. Online booking for Candon stays off until then.
 2. **Zion's email** (for her login) and the **ZKTeco's IP address** (for the Bridge) — from Kyla, Dec 7.
 3. **SMS:** Semaphore account and sender name after the DTI registration.
-4. JD's checks from the owner rules PDF §16: first serving grams, refill grams, 3 plates and cutoff, discount prices (keep "Employee / Birthday 30%"?), alert levels, reservation rules, receipt wording and the cash-only drawer.
+4. JD's checks from the owner rules PDF §16: first serving (now 1,227.2 g per table) and plate grams (weighed Dec 7), 3 plates and cutoff, discount prices (keep "Employee / Birthday 30%"?), alert levels, reservation rules, receipt wording and the cash-only drawer.
 5. Item naming: TEST has "Black Gloves" where the Dec 3 sheet says "Blue Gloves" — confirm the name before the PROD setup.
 6. Accountant: exact wording BIR requires on unofficial receipts (§6.7).
 

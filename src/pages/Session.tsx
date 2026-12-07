@@ -88,7 +88,6 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
   const waiting = last && last.status !== 'served'
   const waitingMin = waiting ? (now.getTime() - new Date(last.requested_at).getTime()) / 60000 : 0
   const stuck = waiting && waitingMin >= Number(settings.stuck_round_minutes ?? 10)
-  const gpp = Number(settings.default_grams_per_plate ?? 80)
   const chosen = Object.entries(plates).filter(([, n]) => n > 0)
 
   const submit = async (override?: string | null) => {
@@ -128,7 +127,7 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
           <span className="flex gap-1.5" aria-label={`${meat} of ${limit} plates`}>{Array.from({ length: Math.max(limit, meat) }, (_, i) => (
             <span key={i} className={`size-5 rounded-md ${i < meat ? (i < limit ? 'bg-gold-400' : 'bg-bad') : 'border border-dashed border-gold-500/60'}`} />))}</span>
         </div>
-        {!cutoffPassed && !lastCall && <p className="text-xs text-silver mb-3">{t('refill_closes_in')} {mmss(cutoffMs)} · {gpp} g per plate, deducted live · {t('limit_per_round', { n: limit })}</p>}
+        {!cutoffPassed && !lastCall && <p className="text-xs text-silver mb-3">{t('refill_closes_in')} {mmss(cutoffMs)} · each plate is deducted live at its own weight · {t('limit_per_round', { n: limit })}</p>}
         {waiting && (
           <div className={`rounded-xl p-3 mb-3 text-sm flex flex-wrap items-center gap-3 ${stuck ? 'bg-bad-bg text-bad' : 'bg-warn-bg text-warn'}`}>
             <span className="flex-1">{t('round')} {last.round_no} {stuck ? `— ${t('waiting_on_dispatch')}` : `is not served yet (${Math.floor(waitingMin)} min).`}</span>
@@ -216,15 +215,18 @@ function OrderPanel({ s, compact }: { s: any; compact?: boolean }) {
   const toast = useToast()
   const askPin = useManagerPin()
   const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, staleTime: 60_000 })
-  const [cart, setCart] = useState<{ menu_item_id: string; qty: number; discount_type_id: string | null; choice_item_id?: string | null }[]>([])
+  const [cart, setCart] = useState<{ menu_item_id: string; qty: number; discount_type_id: string | null; choice_item_id?: string | null; price?: string }[]>([])
   const [wasteFor, setWasteFor] = useState(false)
   const menu = (boot.data?.menu_items ?? []).filter((m: any) => m.is_active && m.item_type !== 'unli_package')
   const cats: any[] = boot.data?.menu_categories ?? []
-  const discounts: any[] = boot.data?.discount_types ?? []
+  const discounts: any[] = (boot.data?.discount_types ?? []).filter((d: any) => d.group_min_pax == null)   // group tiers are applied at bill-out
   // Sets and "500 g meat" use the meat the guest picks (it is taken off stock and shown on the kitchen ticket)
   const meats: any[] = (boot.data?.items ?? []).filter((i: any) => i.is_meat && i.is_active)
   const needsChoice = (id: string) => menu.find((m: any) => m.id === id)?.choice_grams != null
   const missingChoice = cart.some((c) => needsChoice(c.menu_item_id) && !c.choice_item_id)
+  // MENU-2: EXTRA items and the damaged-pot fee have no fixed price — the cashier types it
+  const isOpen = (id: string) => !!menu.find((m: any) => m.id === id)?.open_price
+  const missingPrice = cart.some((c) => isOpen(c.menu_item_id) && !(Number(c.price) >= 0 && (c.price ?? '').trim() !== ''))
   const settings = boot.data?.settings ?? {}
   const hour = new Date(deviceNow().getTime() + 8 * 3600_000).toISOString().slice(11, 16)
   const lunchOpen = hour >= settings.lunch_from && hour < settings.lunch_to
@@ -257,12 +259,12 @@ function OrderPanel({ s, compact }: { s: any; compact?: boolean }) {
               <h3 className="text-sm uppercase tracking-wide text-silver mb-2">{c.name}</h3>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {list.map((m: any) => {
-                  const blocked = m.item_type === 'set_meal' && !lunchOpen
+                  const blocked = !!m.lunch_only && !lunchOpen   // only items marked "Lunch only" (LUNCH-1)
                   return (
-                    <button key={m.id} onClick={() => setCart([...cart, { menu_item_id: m.id, qty: 1, discount_type_id: null, choice_item_id: m.choice_grams != null ? null : undefined }])}
+                    <button key={m.id} onClick={() => setCart([...cart, { menu_item_id: m.id, qty: 1, discount_type_id: null, choice_item_id: m.choice_grams != null ? null : undefined, price: m.open_price ? '' : undefined }])}
                       className={`rounded-xl border p-3 text-left min-h-16 ${blocked ? 'border-charcoal-700 opacity-40' : 'border-charcoal-600 bg-charcoal-800 hover:border-gold-400'}`}>
                       <div className="font-semibold leading-tight">{m.name}</div>
-                      <div className="text-sm text-silver">{peso(m.price)}{blocked ? ` · ${settings.lunch_from}–${settings.lunch_to} only` : ''}</div>
+                      <div className="text-sm text-silver">{m.open_price ? 'Type price' : peso(m.price)}{blocked ? ` · ${settings.lunch_from}–${settings.lunch_to} only` : ''}</div>
                     </button>
                   )
                 })}
@@ -286,6 +288,9 @@ function OrderPanel({ s, compact }: { s: any; compact?: boolean }) {
                     <option value="">Pick meat ({Number(m.choice_grams)} g)</option>
                     {meats.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}
                   </select>)}
+                {m?.open_price && (
+                  <input className={`${inputCls} !w-24 !min-h-10 ${c.price?.trim() ? '' : '!border-warn'}`} inputMode="decimal" placeholder="₱ price"
+                    value={c.price ?? ''} onChange={(e) => setCart(cart.map((x, j) => j === i ? { ...x, price: e.target.value } : x))} />)}
                 <input type="number" min={1} className={`${inputCls} !w-16 !min-h-10`} value={c.qty}
                   onChange={(e) => setCart(cart.map((x, j) => j === i ? { ...x, qty: Math.max(1, Number(e.target.value)) } : x))} />
                 {m?.item_type === 'set_meal' && (
@@ -299,7 +304,7 @@ function OrderPanel({ s, compact }: { s: any; compact?: boolean }) {
               </div>
             )
           })}
-          <Button variant="gold" className="w-full mt-3" disabled={!cart.length || s.status !== 'open' || missingChoice} onClick={() => submit()}>{missingChoice ? 'Pick the meat first' : 'Send order'}</Button>
+          <Button variant="gold" className="w-full mt-3" disabled={!cart.length || s.status !== 'open' || missingChoice || missingPrice} onClick={() => submit()}>{missingChoice ? 'Pick the meat first' : missingPrice ? 'Type the price first' : 'Send order'}</Button>
         </Card>
         <Card>
           <h3 className="font-bold mb-2">On this table</h3>

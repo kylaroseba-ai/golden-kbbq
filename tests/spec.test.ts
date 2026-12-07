@@ -73,6 +73,8 @@ describe('§5 inventory', () => {
   })
 
   it('5.6 near-expiry list and FIFO skip expired batches', async () => {
+    // the demo seed dates this batch from the real calendar; pin it to the test clock (Dec 5 → expires Dec 6)
+    await t.one(`update stock_batches set expiry_date = date '2026-12-06' where item_id = (select id from items where branch_id = $1 and name = 'Lettuce') returning id`, [ids.candon])
     const list = await t.rpc(ids.manager.auth, 'get_near_expiry', { p_branch: ids.candon })
     expect(list.some((b: any) => b.name === 'Lettuce')).toBe(true)
     const digest = await t.rpc(ids.manager.auth, 'daily_expiry_digest', { p_branch: ids.candon })

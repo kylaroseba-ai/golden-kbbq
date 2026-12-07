@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { getBackend } from '../lib/backend'
@@ -6,6 +7,7 @@ import { deviceNow, useOnline, useRpc } from '../lib/hooks'
 import { mutate, uuid } from '../lib/outbox'
 import { dateTime, manilaDate, peso } from '../lib/format'
 import { Button, Card, ErrorBox, Field, PageHeader, inputCls, useManagerPin, useToast } from '../components/ui'
+import { CashEndorsement, DENOMS, MOVE, denomLabel } from './CashEndorsement'
 
 const METHODS = [['cash', 'Cash'], ['gcash', 'GCash'], ['maya', 'Maya'], ['card', 'Card'], ['bank', 'Bank transfer']] as const
 
@@ -22,10 +24,12 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
   const auth = useAuth()
   const toast = useToast()
   const nav = useNavigate()
+  const qc = useQueryClient()
   const online = useOnline()
   const terminal = useTerminal()
   const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, staleTime: 60_000 })
   const [totals, setTotals] = useState<any>(null)
+  const [busy, setBusy] = useState(false)
   const [payments, setPayments] = useState<{ method: string; amount: string; reference_no: string }[]>([{ method: 'cash', amount: '', reference_no: '' }])
   const [scpwd, setScpwd] = useState<{ kind: string; full_name: string; id_number: string }[]>([])
   const [booklet, setBooklet] = useState('')
@@ -49,6 +53,21 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
     } catch (e) { setErr(e) }
   }
 
+  // DISC-2: group discount on the Unlimited lines of guests with no other discount (tier picked by the server)
+  const groupOn = (s.lines ?? []).some((l: any) => l.status === 'active' && /^Group /.test(l.discount_name ?? ''))
+  const hasGroupTiers = (boot.data?.discount_types ?? []).some((d: any) => d.group_min_pax != null && d.is_active)
+  const toggleGroup = async () => {
+    setBusy(true)
+    try {
+      const r = await mutate('set_group_discount', { p_token: auth.token, p_session_id: s.id, p_on: !groupOn })
+      setTotals(r.result)
+      setPayments((ps) => ps.length === 1 && ps[0].method === 'cash' ? [{ ...ps[0], amount: String(r.result.total) }] : ps)
+      await qc.invalidateQueries()
+      toast(groupOn ? 'Group discount removed' : `${r.result.group_discount} · ${Number(r.result.group_guests)} guests`, 'ok')
+    } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+
+  const refOk = (p: { method: string; reference_no: string }) => p.method === 'cash' || p.reference_no.trim().length >= 4
   const paid = payments.reduce((a, p) => a + Number(p.amount || 0), 0)
   const due = Number(totals?.total ?? 0)
   const cash = payments.filter((p) => p.method === 'cash').reduce((a, p) => a + Number(p.amount || 0), 0)
@@ -108,6 +127,14 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
           <Row k="VAT-exempt sales" v={peso(totals.vat_exempt_sales)} />
           <div className="flex justify-between text-2xl font-black pt-2"><span>Total</span><span>{peso(totals.total)}</span></div>
         </div>
+        {hasGroupTiers && (
+          <div className="mt-4 rounded-xl border border-charcoal-600 p-3 text-sm">
+            <div className="flex items-center gap-3">
+              <span className="flex-1">{groupOn ? 'Group discount is on.' : 'Group discount: 4–5 guests 5%, 6–9 guests 7%, 10+ guests 10%.'}
+                <span className="block text-silver text-xs">Counts only guests with no other discount (Senior/PWD, kids… keep theirs). Unlimited only.</span></span>
+              <Button disabled={busy} onClick={toggleGroup}>{groupOn ? 'Remove' : 'Apply group discount'}</Button>
+            </div>
+          </div>)}
         <Button className="mt-4" onClick={async () => { await mutate('reopen_session', { p_token: auth.token, p_session_id: s.id }).catch((e) => toast(e.message, 'error')); setTotals(null) }}>Reopen table</Button>
       </Card>
       <Card>
@@ -120,7 +147,7 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
             <input className={inputCls} inputMode="decimal" placeholder={p.method === 'cash' ? 'Tendered' : 'Amount'} value={p.amount}
               onChange={(e) => setPayments(payments.map((x, j) => j === i ? { ...x, amount: e.target.value } : x))} />
             <button className="px-3 text-red-300" onClick={() => setPayments(payments.filter((_, j) => j !== i))} disabled={payments.length === 1}>✕</button>
-            {p.method !== 'cash' && <input className={`${inputCls} col-span-3`} placeholder="Reference no." value={p.reference_no}
+            {p.method !== 'cash' && <input className={`${inputCls} col-span-3 ${refOk(p) ? '' : '!border-warn'}`} placeholder="Reference no. (at least the last 4 digits)" value={p.reference_no}
               onChange={(e) => setPayments(payments.map((x, j) => j === i ? { ...x, reference_no: e.target.value } : x))} />}
           </div>
         ))}
@@ -149,7 +176,8 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
           </Field>
         )}
         <ErrorBox error={err} />
-        <Button variant="ok" big className="w-full" disabled={paid < due || (!official && !internal && !booklet)} onClick={settle}>Settle {peso(due)}</Button>
+        {!payments.every(refOk) && <p className="text-warn text-sm mb-2">Type the GCash / Maya / card reference no. (at least the last 4 digits).</p>}
+        <Button variant="ok" big className="w-full" disabled={busy || paid < due || !payments.filter((p) => Number(p.amount) > 0).every(refOk) || (!official && !internal && !booklet)} onClick={settle}>Settle {peso(due)}</Button>
         <p className="text-xs text-silver mt-2">Manager discount or comps need a manager PIN at order time.</p>
       </Card>
     </div>
@@ -280,9 +308,12 @@ function OrderSummary({ d, reprint }: { d: any; reprint: () => void }) {
 }
 
 // ───── Cashier shift and day close (§6.8) ─────
+// CASH-0: the cashier counts before seeing the expected amount (blind close); every cash in / out / expense has a purpose,
+// and money leaving the drawer or petty cash needs a manager PIN. CASH-1: the close fills Taft's Cash Endorsement Form.
 export function ShiftPage() {
   const auth = useAuth()
   const toast = useToast()
+  const askPin = useManagerPin()
   const terminal = useTerminal()
   // Always re-read on open so a cashier station registered a moment ago shows up (B1).
   const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, refetchOnMount: 'always' })
@@ -290,12 +321,49 @@ export function ShiftPage() {
   const onDevice = auth.who.mode === 'device'
   const terminalId: string | undefined = onDevice ? terminal?.id : boot.data?.terminals?.[0]?.id
   const shift = useRpc<any>('get_open_shift', { p_terminal_id: terminalId }, { enabled: !!terminalId })
-  const [float, setFloat] = useState('2000')
-  const [counted, setCounted] = useState('')
-  const [xr, setXr] = useState<any>(null)
+  const recent = useRpc<any[]>('list_recent_shifts', { p_terminal_id: terminalId }, { enabled: !!terminalId })
+  const people = useRpc<any[]>('list_endorse_candidates', { p_branch: auth.branchId }, { enabled: !!auth.branchId })
+  const [float, setFloat] = useState('0')
+  const [changeFund, setChangeFund] = useState('')
+  const [pettyFund, setPettyFund] = useState('')
+  const [move, setMove] = useState<{ kind: string; amount: string; purpose: string } | null>(null)
+  const [closing, setClosing] = useState(false)
+  const [count, setCount] = useState<Record<string, string>>({})
+  const [endorse, setEndorse] = useState({ to: '', change: '', petty: '', notes: '' })
   const [reportId, setReportId] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const [zr, setZr] = useState<any>(null)
   const [zDate, setZDate] = useState(boot.data?.business_date ?? manilaDate())
+  const counted = DENOMS.reduce((a, k) => a + k * Number(count[String(k)] || 0), 0)
+  const num = (v: string) => (v.trim() === '' ? null : Number(v))
+
+  const saveMove = async (override?: string | null): Promise<void> => {
+    if (!move || !shift.data) return
+    try {
+      await mutate('cash_move', { p_token: auth.token, p_shift_id: shift.data.id, p_kind: move.kind, p_amount: Number(move.amount),
+        p_purpose: move.purpose, p_override: override ?? null })
+      toast(`${MOVE[move.kind]} saved`, 'ok'); setMove(null); shift.refetch()
+    } catch (e: any) {
+      if (e.code === 'NEEDS_MANAGER' && !override) { const tok = await askPin(e.message); if (tok) return saveMove(tok) }
+      else toast(e.message, 'error')
+    }
+  }
+
+  const close = async () => {
+    if (!shift.data) return
+    if (counted === 0 && !confirm('No cash counted. Close the shift with ₱0 in the drawer?')) return
+    setBusy(true)
+    try {
+      const den = Object.fromEntries(Object.entries(count).filter(([, q]) => Number(q) > 0))
+      const r = await mutate('close_cash_shift', { p_token: auth.token, p_shift_id: shift.data.id, p_denominations: den,
+        p_endorsed_to: endorse.to || null, p_endorsed_change_fund: num(endorse.change), p_endorsed_petty_cash: num(endorse.petty),
+        p_notes: endorse.notes || null })
+      setReportId(r.result.shift_id ?? shift.data.id)
+      setClosing(false); setCount({}); setEndorse({ to: '', change: '', petty: '', notes: '' })
+      shift.refetch(); recent.refetch()
+    } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+
   return (
     <div>
       <PageHeader title="Cashier shift & day close" />
@@ -312,25 +380,87 @@ export function ShiftPage() {
           <h3 className="font-bold mb-3">Shift {terminal ? `· terminal ${terminal.terminal_code}` : ''}</h3>
           {!shift.data ? (
             <>
-              <Field label="Opening cash float"><input className={inputCls} inputMode="decimal" value={float} onChange={(e) => setFloat(e.target.value)} /></Field>
-              <Button variant="gold" disabled={!terminalId} onClick={() => terminalId && mutate('open_cash_shift', { p_token: auth.token, p_terminal_id: terminalId, p_opening_float: Number(float) })
-                .then(() => shift.refetch()).catch((e) => toast(e.message, 'error'))}>Open shift</Button>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Change fund"><input className={inputCls} inputMode="decimal" value={changeFund} onChange={(e) => setChangeFund(e.target.value)} placeholder="e.g. 2100" /></Field>
+                <Field label="Petty cash fund"><input className={inputCls} inputMode="decimal" value={pettyFund} onChange={(e) => setPettyFund(e.target.value)} placeholder="e.g. 1000" /></Field>
+              </div>
+              <Field label="Starting cash in the drawer" hint="Taft keeps the change fund apart from sales, so this is usually ₱0.">
+                <input className={inputCls} inputMode="decimal" value={float} onChange={(e) => setFloat(e.target.value)} /></Field>
+              <Button variant="gold" disabled={!terminalId || busy} onClick={() => terminalId && mutate('open_cash_shift', { p_token: auth.token, p_terminal_id: terminalId,
+                p_opening_float: Number(float || 0), p_change_fund: num(changeFund), p_petty_cash_fund: num(pettyFund) })
+                .then(() => { setReportId(null); shift.refetch() }).catch((e) => toast(e.message, 'error'))}>Open shift</Button>
             </>
           ) : (
             <>
-              <p className="mb-2">Open since {dateTime(shift.data.opened_at)} · {shift.data.cashier_name}</p>
-              <p className="mb-2 text-silver">Float {peso(shift.data.opening_float)} · Cash sales {peso(shift.data.cash_sales)} · In {peso(shift.data.cash_in)} · Out {peso(shift.data.cash_out)}</p>
-              <div className="flex gap-2 mb-4">
-                <Button onClick={() => { const a = prompt('Cash in amount?'); if (a) mutate('cash_move', { p_token: auth.token, p_shift_id: shift.data.id, p_amount: Number(a) }).then(() => shift.refetch()) }}>Cash in</Button>
-                <Button onClick={() => { const a = prompt('Cash out amount?'); if (a) mutate('cash_move', { p_token: auth.token, p_shift_id: shift.data.id, p_amount: -Number(a) }).then(() => shift.refetch()) }}>Cash out</Button>
-              </div>
-              <Field label="Counted cash in drawer"><input className={inputCls} inputMode="decimal" value={counted} onChange={(e) => setCounted(e.target.value)} /></Field>
-              <Button variant="gold" disabled={!counted} onClick={() => mutate('close_cash_shift', { p_token: auth.token, p_shift_id: shift.data.id, p_counted_cash: Number(counted) })
-                .then((r) => { setXr(r.result.totals); setReportId(r.result.shift_id ?? shift.data.id); shift.refetch() }).catch((e) => toast(e.message, 'error'))}>Close shift · print report</Button>
+              <p className="mb-1">Open since {dateTime(shift.data.opened_at)} · {shift.data.cashier_name}</p>
+              <p className="mb-3 text-silver text-sm">Change fund {peso(shift.data.change_fund ?? 0)} · Petty cash {peso(shift.data.petty_cash_fund ?? 0)} · Starting cash {peso(shift.data.opening_float)}</p>
+              {(shift.data.moves ?? []).length > 0 && (
+                <div className="mb-3 text-sm rounded-xl bg-charcoal-800 p-2">
+                  {(shift.data.moves ?? []).map((m: any, i: number) => (
+                    <div key={i} className="flex justify-between gap-2 py-0.5"><span>{MOVE[m.kind]} · {m.purpose}{m.approved_by ? <span className="text-silver"> · ok {m.approved_by}</span> : ''}</span><span>{peso(m.amount)}</span></div>))}
+                </div>)}
+              {move ? (
+                <div className="rounded-xl border border-charcoal-600 p-3 mb-3">
+                  <div className="font-semibold mb-2">{MOVE[move.kind]}</div>
+                  <div className="grid grid-cols-[110px_1fr] gap-2">
+                    <input className={inputCls} inputMode="decimal" placeholder="₱ amount" value={move.amount} onChange={(e) => setMove({ ...move, amount: e.target.value })} />
+                    <input className={inputCls} placeholder={move.kind === 'expense' ? 'Purpose (e.g. staff meal)' : 'Reason'} value={move.purpose} onChange={(e) => setMove({ ...move, purpose: e.target.value })} />
+                  </div>
+                  {move.kind !== 'cash_in' && <p className="text-xs text-silver mt-1">Needs a manager PIN.</p>}
+                  <div className="flex gap-2 mt-2">
+                    <Button variant="gold" disabled={!(Number(move.amount) > 0) || move.purpose.trim().length < 3} onClick={() => saveMove()}>Save</Button>
+                    <Button variant="ghost" onClick={() => setMove(null)}>Cancel</Button>
+                  </div>
+                </div>
+              ) : !closing && (
+                <div className="flex flex-wrap gap-2 mb-4">
+                  <Button onClick={() => setMove({ kind: 'cash_in', amount: '', purpose: '' })}>Cash in</Button>
+                  <Button onClick={() => setMove({ kind: 'cash_out', amount: '', purpose: '' })}>Cash out</Button>
+                  <Button onClick={() => setMove({ kind: 'expense', amount: '', purpose: '' })}>Expense (petty cash)</Button>
+                </div>
+              )}
+              {!closing ? <Button variant="gold" onClick={() => setClosing(true)}>Close shift…</Button> : (
+                <div className="rounded-xl border border-gold-400/50 p-3">
+                  <div className="font-semibold">Count the cash in the drawer</div>
+                  <p className="text-xs text-silver mb-2">Count first. The expected amount and any over/short show after you close.</p>
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+                    {DENOMS.map((k) => (
+                      <label key={k} className="flex items-center gap-2 text-sm">
+                        <span className="w-14 text-right">{denomLabel(k)}</span>
+                        <span className="text-silver">×</span>
+                        <input className={`${inputCls} !min-h-9 !w-20`} inputMode="numeric" value={count[String(k)] ?? ''}
+                          onChange={(e) => setCount({ ...count, [String(k)]: e.target.value.replace(/[^0-9]/g, '') })} />
+                      </label>))}
+                  </div>
+                  <div className="text-lg font-bold mt-2">Counted: {peso(counted)}</div>
+                  <div className="grid gap-x-2 mt-3 xl:grid-cols-2">
+                    <Field label="Endorse to (next cashier)">
+                      <select className={inputCls} value={endorse.to} onChange={(e) => setEndorse({ ...endorse, to: e.target.value })}>
+                        <option value="">— end of day —</option>
+                        {(people.data ?? []).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </select></Field>
+                    <Field label="Note"><input className={inputCls} value={endorse.notes} onChange={(e) => setEndorse({ ...endorse, notes: e.target.value })} /></Field>
+                    <Field label="Change fund endorsed"><input className={inputCls} inputMode="decimal" value={endorse.change} onChange={(e) => setEndorse({ ...endorse, change: e.target.value })} /></Field>
+                    <Field label="Petty cash endorsed"><input className={inputCls} inputMode="decimal" value={endorse.petty} onChange={(e) => setEndorse({ ...endorse, petty: e.target.value })} /></Field>
+                  </div>
+                  <div className="flex gap-2 mt-2">
+                    <Button variant="gold" disabled={busy} onClick={close}>Close shift · print endorsement</Button>
+                    <Button variant="ghost" onClick={() => setClosing(false)}>Back</Button>
+                  </div>
+                </div>
+              )}
             </>
           )}
-          {reportId && <ShiftReport shiftId={reportId} />}
-          {xr && !reportId && <Reading title="X-reading" data={xr} />}
+          {reportId && <><CashEndorsement shiftId={reportId} /><ShiftReport shiftId={reportId} /></>}
+          {!reportId && (recent.data ?? []).length > 0 && (
+            <div className="mt-5">
+              <h4 className="font-semibold mb-1 text-sm">Recent shifts</h4>
+              {(recent.data ?? []).map((x: any) => (
+                <button key={x.id} className="w-full flex justify-between gap-2 text-sm py-1.5 border-b border-charcoal-800 text-left hover:text-gold-300" onClick={() => setReportId(x.id)}>
+                  <span>{dateTime(x.closed_at)} · {x.cashier}</span>
+                  <span>{Number(x.over_short) === 0 ? 'balanced' : `${Number(x.over_short) > 0 ? 'over' : 'short'} ${peso(Math.abs(Number(x.over_short)))}`} · {x.signed ? 'signed' : <span className="text-warn">not signed</span>}</span>
+                </button>))}
+            </div>)}
         </Card>
         <Card>
           <h3 className="font-bold mb-3">Day close · Z-reading</h3>

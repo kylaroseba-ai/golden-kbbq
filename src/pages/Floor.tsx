@@ -104,7 +104,7 @@ function OpenTableDialog({ tableId, tables, reservationId, onClose, onOpened }: 
   const [reservation, setReservation] = useState<string>(reservationId ?? '')
   const [err, setErr] = useState<unknown>(null)
   const packages = (boot.data?.menu_items ?? []).filter((m: any) => m.item_type === 'unli_package' && m.is_active)
-  const discounts: any[] = boot.data?.discount_types ?? []
+  const discounts: any[] = (boot.data?.discount_types ?? []).filter((d: any) => d.group_min_pax == null)   // group tiers are applied at bill-out
   const regular = discounts.find((d) => d.kind === 'none')
   const totalPax = Object.values(pax).reduce((a, b) => a + b, 0)
   const free = tables.filter((x) => x.status === 'free')

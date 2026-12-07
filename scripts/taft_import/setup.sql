@@ -27,7 +27,7 @@ begin
    (v_branch,'email','cancelled','Booking cancelled — {code}','Hi {name},\n\nYour booking {code} for {date} {time} was cancelled. {reason}')
   on conflict (branch_id, channel, event) do nothing;
 
-  -- ── Tables 1…20 (16 × 4 seats, 4 × 6 seats); any other free table is switched off ──
+  -- ── Tables 1…20 (T15, T16, T19, T20 seat 6; the rest 4); any other free table is switched off ──
   for x in select * from jsonb_array_elements(b->'tables') loop
     for i in 1..(x->>'count')::int loop
       n := n + 1;
@@ -117,9 +117,10 @@ begin
     for y in select * from jsonb_array_elements(x->'items') loop
       select id into v_menu from menu_items where branch_id = v_branch and name = y->>'name' order by is_active desc limit 1;
       if v_menu is null then
-        insert into menu_items(branch_id, category_id, name, item_type, price, solo_price, choice_grams, priced_per_person, needs_kitchen, station, sort_order)
+        insert into menu_items(branch_id, category_id, name, item_type, price, solo_price, choice_grams, priced_per_person, needs_kitchen, station, sort_order, open_price)
         values (v_branch, v_cat, y->>'name', y->>'type', (y->>'price')::numeric, (y->>'solo')::numeric, (y->>'choice')::numeric,
-                y->>'type' = 'unli_package', coalesce((y->>'kitchen')::boolean, false), coalesce(y->>'station', 'kitchen'), (y->>'sort')::int)
+                y->>'type' = 'unli_package', coalesce((y->>'kitchen')::boolean, false), coalesce(y->>'station', 'kitchen'), (y->>'sort')::int,
+                coalesce((y->>'open')::boolean, false))
         returning id into v_menu;
         insert into menu_item_price_history(branch_id, menu_item_id, price) values (v_branch, v_menu, (y->>'price')::numeric);
       else
@@ -128,7 +129,8 @@ begin
         end if;
         update menu_items set category_id = v_cat, item_type = y->>'type', price = (y->>'price')::numeric, solo_price = (y->>'solo')::numeric,
                choice_grams = (y->>'choice')::numeric, needs_kitchen = coalesce((y->>'kitchen')::boolean, false),
-               station = coalesce(y->>'station', 'kitchen'), sort_order = (y->>'sort')::int, is_active = true
+               station = coalesce(y->>'station', 'kitchen'), sort_order = (y->>'sort')::int, is_active = true,
+               open_price = coalesce((y->>'open')::boolean, false)
          where id = v_menu;
       end if;
       if y->>'type' = 'unli_package' then
@@ -137,7 +139,7 @@ begin
         select v_branch, v_menu, i2.id from items i2
          where i2.branch_id = v_branch and i2.is_active and i2.is_refillable
            and (not i2.is_meat or i2.name in (select jsonb_array_elements_text(y->'meats')));
-        -- first serving per person: what goes to the table when it opens (B2), deducted from stock
+        -- first serving: what goes to the table when it opens (B2), deducted from stock — per table at Taft (Dec 7)
         if y ? 'first_serving' then
           if exists (select 1 from jsonb_array_elements(y->'first_serving') e where not v_items ? (e->>0)) then
             raise exception 'First serving names an item that is not loaded: %',
@@ -145,7 +147,8 @@ begin
           end if;
           delete from portion_rules where menu_item_id = v_menu;
           insert into portion_rules(branch_id, menu_item_id, item_id, qty, basis)
-          select v_branch, v_menu, (v_items->>(e->>0))::uuid, (e->>1)::numeric, 'per_person' from jsonb_array_elements(y->'first_serving') e;
+          select v_branch, v_menu, (v_items->>(e->>0))::uuid, (e->>1)::numeric, coalesce(y->>'first_serving_basis', 'per_person')
+            from jsonb_array_elements(y->'first_serving') e;
         end if;
       else
         delete from portion_rules where menu_item_id = v_menu;
@@ -173,8 +176,9 @@ begin
    ('Birthday free (7+ full-paying adults)', 'percent', 1.00, false, false, 8, 7, 1, 'Valid ID; once during birth month; not combinable')
   ) v(name, kind, value, pin, idrec, sort, minfp, maxps, cond)
   where not exists (select 1 from discount_types t where t.branch_id = v_branch and t.name = v.name);
-  insert into discount_types(branch_id, name, kind, value, requires_manager_pin, requires_id_record, sort_order, conditions)
-  select v_branch, e->>'name', e->>'kind', (e->>'value')::numeric, (e->>'pin')::boolean, false, (e->>'sort')::int, e->>'conditions'
+  insert into discount_types(branch_id, name, kind, value, requires_manager_pin, requires_id_record, sort_order, conditions, group_min_pax)
+  select v_branch, e->>'name', e->>'kind', (e->>'value')::numeric, (e->>'pin')::boolean, false, (e->>'sort')::int, e->>'conditions',
+         (e->>'group_min_pax')::int
     from jsonb_array_elements(d->'discounts') e
    where not exists (select 1 from discount_types t where t.branch_id = v_branch and t.name = e->>'name');
 

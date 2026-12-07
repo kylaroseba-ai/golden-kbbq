@@ -36,6 +36,13 @@ PACK = ("pc", "pack", 1)
 SACK = ("pc", "sack", 1)
 MEAT = {"refill": True, "meat": True, "watch": True, "expiry": True, "shelf": 3}
 SIDE = {"refill": True, "gpp": 50}
+# Grams per plate = averages Kyla weighed at Taft on Dec 7 (4–8 plates each; dispatch has no scale, plates are eyeballed).
+GPP = {"Samgyupsal": 67, "Daepae": 70, "Moksal": 73, "Yangyum Samgyupsal": 108.3, "Gochujang Samgyupsal": 130,
+       "Woo Samgyupsal (beef)": 87.3, "Yangyum Woo Samgyupsal (beef)": 137.6, "Enoki": 52.2,
+       "Fishcake": 43.6, "Potato Marble": 81.6, "Japchae": 66, "Meatballs": 48.3, "Chicken Poppers": 54, "Kimchi": 43.7,
+       "Radish": 10.8, "Korean Salad": 22.8, "Onion Leeks": 21.7, "Lettuce": 39.6, "Cheese": 52.5,
+       # the 3 dips come on one plate that weighs 17.2 g in all
+       "Ssamjang Dip Sauce": 5.733, "Bulgogi Dip Sauce": 5.733, "Hot Dip Sauce": 5.733}
 
 ITEMS = [
     # section, excel name, system name, category, stage, unit, flags
@@ -59,7 +66,7 @@ ITEMS = [
     ("VEGGIES", "GINGER", "Ginger", "Vegetables", "raw", G, {}),
     ("VEGGIES", "CABBAGE", "Cabbage", "Vegetables", "raw", G, {"expiry": True, "shelf": 7}),
     ("VEGGIES", "CARROTS", "Carrots", "Vegetables", "raw", G, {}),
-    ("VEGGIES", "ONION LEEKS", "Onion Leeks", "Vegetables", "raw", G, {"expiry": True, "shelf": 5}),
+    ("VEGGIES", "ONION LEEKS", "Onion Leeks", "Vegetables", "raw", G, {"expiry": True, "shelf": 5, "refill": True}),   # served as a side (Dec 7)
     ("VEGGIES", "POTATO MARBLE", "Potato Marble (raw)", "Vegetables", "raw", G, {}),
     ("VEGGIES", "RADDISH", "Radish (fresh)", "Vegetables", "raw", G, {}),
     ("VEGGIES", "ENOKI MUSHROOM", "Enoki Mushroom", "Vegetables", "raw", PACK, {"expiry": True, "shelf": 7}),
@@ -79,9 +86,9 @@ ITEMS = [
 
     ("SAUCES", "YANGYUM MEAT SAUCE", "Yangyum Meat Sauce", "Sauces", "prepared", G, {}),
     ("SAUCES", "GOCHUJANG MEAT SAUCE", "Gochujang Meat Sauce", "Sauces", "prepared", G, {}),
-    ("SAUCES", "SAMJANG DIP SAUCE", "Ssamjang Dip Sauce", "Sauces", "prepared", G, {}),
-    ("SAUCES", "BULGOGI DIP SAUCE", "Bulgogi Dip Sauce", "Sauces", "prepared", G, {}),
-    ("SAUCES", "HOT DIP SAUCE", "Hot Dip Sauce", "Sauces", "prepared", G, {}),
+    ("SAUCES", "SAMJANG DIP SAUCE", "Ssamjang Dip Sauce", "Sauces", "prepared", G, {"refill": True}),
+    ("SAUCES", "BULGOGI DIP SAUCE", "Bulgogi Dip Sauce", "Sauces", "prepared", G, {"refill": True}),
+    ("SAUCES", "HOT DIP SAUCE", "Hot Dip Sauce", "Sauces", "prepared", G, {"refill": True}),
 
     ("LOCAL INGREDIENT", "COKE 1.5", "Coke 1.5 L", "Drinks", "resale", PC, {}),
     ("LOCAL INGREDIENT", "SPRITE", "Sprite 1.5 L", "Drinks", "resale", PC, {}),
@@ -300,7 +307,7 @@ for sort, (section, xname, name, cat, stage, unit, flags) in enumerate(items, 1)
     if par and par < reorder:
         par = 0   # suggested order then uses 2 × alert level
     item_rows.append({"name": name, "category": cat, "stage": stage, "base": base, "unit": cu, "factor": factor,
-                      "gpp": flags.get("gpp"), "refill": flags.get("refill", False), "meat": flags.get("meat", False),
+                      "gpp": GPP.get(name, flags.get("gpp")), "refill": flags.get("refill", False), "meat": flags.get("meat", False),
                       "watch": flags.get("watch", False), "expiry": flags.get("expiry", False), "shelf": flags.get("shelf"),
                       "near": flags.get("near", 1), "station": flags.get("station", "dispatch"), "sort": sort,
                       "reorder": reorder, "par": par, "supplier": DEFAULT_SUPPLIER.get(name), "excel": f"{section.split('#')[0]} / {xname}",
@@ -324,25 +331,45 @@ MENU = [
         {"name": "Unlimited Korean Grill", "type": "unli_package", "price": 649, "solo": 749, "sort": 1,
          "meats": ["Samgyupsal", "Daepae", "Moksal", "Yangyum Samgyupsal", "Gochujang Samgyupsal",
                    "Woo Samgyupsal (beef)", "Yangyum Woo Samgyupsal (beef)"],
-         # First serving per person (Kyla, Nov 30): meat with sauce 120 g, meat without sauce 80 g, side dishes 50 g.
-         # "Plain Beef" = Woo Samgyupsal (beef); Yangyum Woo Beef = Yangyum Woo Samgyupsal (beef). Salad and Kimchi Soup
-         # are not inventory items, so they aren't deducted: 1,410 g per person (Kyla, Nov 30).
-         "first_serving": [(n, 120) for n in ["Gochujang Samgyupsal", "Yangyum Samgyupsal", "Yangyum Woo Samgyupsal (beef)"]]
-                          + [(n, 80) for n in ["Samgyupsal", "Daepae", "Enoki", "Moksal", "Woo Samgyupsal (beef)"]]
-                          + [(n, 50) for n in ["Kimchi", "Potato Marble", "Chicken Poppers", "Japchae", "Korean Salad", "Meatballs",
-                                               "Radish", "Lettuce", "Cheese", "Ssamjang Dip Sauce", "Bulgogi Dip Sauce", "Hot Dip Sauce", "Fishcake"]]}]},
+         # First serving = ONE tray per table, whatever the headcount (Kyla, Dec 7): one plate of each of the 8 meats,
+         # 11 sides and one 3-dip plate, at the weighed plate averages (GPP) → 1,227.2 g per table. Rice is served by
+         # headcount but isn't weighed, so it isn't deducted. "Plain Beef" = Woo Samgyupsal (beef).
+         "first_serving_basis": "per_table",
+         "first_serving": [(n, GPP[n]) for n in [
+             "Gochujang Samgyupsal", "Yangyum Samgyupsal", "Yangyum Woo Samgyupsal (beef)",
+             "Samgyupsal", "Daepae", "Enoki", "Moksal", "Woo Samgyupsal (beef)",
+             "Kimchi", "Potato Marble", "Chicken Poppers", "Japchae", "Korean Salad", "Onion Leeks", "Meatballs",
+             "Radish", "Lettuce", "Cheese", "Fishcake",
+             "Ssamjang Dip Sauce", "Bulgogi Dip Sauce", "Hot Dip Sauce"]]}]},
+    # One button per meat, as in Taft's Loyverse (Dec 7); each takes 150 g of its own meat off stock.
     {"name": "Sets", "sort": 2, "items": [
-        {"name": "Solo Set (150 g meat)", "type": "set_meal", "price": 350, "choice": 150, "kitchen": True, "sort": 1},
-        {"name": "Bento Set (150 g meat)", "type": "set_meal", "price": 270, "choice": 150, "kitchen": True, "sort": 2}]},
+        *[{"name": f"{set_name} – {label}", "type": "set_meal", "price": price, "kitchen": True, "deducts": [meat, 150], "sort": base + i}
+          for set_name, price, base in [("Solo Set", 350, 1), ("Bento Set", 270, 11)]
+          for i, (label, meat) in enumerate([("Samgyupsal", "Samgyupsal"), ("Woo Samgyupsal", "Woo Samgyupsal (beef)"),
+                                             ("Yangyum Samgyupsal", "Yangyum Samgyupsal"), ("Yangyum Woo", "Yangyum Woo Samgyupsal (beef)")])],
+        # older single buttons: kept (switched off below) so imported history still names them
+        {"name": "Solo Set (150 g meat)", "type": "set_meal", "price": 350, "choice": 150, "kitchen": True, "sort": 98},
+        {"name": "Bento Set (150 g meat)", "type": "set_meal", "price": 270, "choice": 150, "kitchen": True, "sort": 99}]},
     {"name": "Additional Orders", "sort": 3, "items": [
         {"name": "1 kg Kimchi", "type": "add_on", "price": 200, "kitchen": True, "station": "dispatch", "deducts": ["Kimchi (bulk)", 1000], "sort": 1},
-        {"name": "500 g Meat", "type": "add_on", "price": 300, "choice": 500, "kitchen": True, "station": "dispatch", "sort": 2},
+        {"name": "Additional meat 100 g", "type": "add_on", "price": 100, "choice": 100, "kitchen": True, "station": "dispatch", "sort": 2},
+        {"name": "Rice", "type": "add_on", "price": 40, "kitchen": True, "station": "dispatch", "sort": 8},
+        {"name": "Raw meat take-out 500 g", "type": "raw_meat_takeout", "price": 350, "choice": 500, "kitchen": True, "station": "dispatch", "sort": 9},
+        # replaced by "Additional meat 100 g" (Dec 7); switched off below, kept for imported history
+        {"name": "500 g Meat", "type": "add_on", "price": 300, "choice": 500, "kitchen": True, "station": "dispatch", "sort": 99},
         {"name": "Steamed Egg", "type": "add_on", "price": 60, "kitchen": True, "station": "kitchen", "deducts": ["Steamed Egg", 50], "sort": 3},
         {"name": "Extra Cheese", "type": "add_on", "price": 50, "kitchen": True, "station": "dispatch", "deducts": ["Cheese", 50], "sort": 4},
         {"name": "Ice Cream", "type": "add_on", "price": 20, "kitchen": True, "station": "dispatch", "deducts": ["Ice Cream Cup", 1], "sort": 5},
         {"name": "Free ice cream (on billing out)", "type": "add_on", "price": 0, "kitchen": True, "station": "dispatch", "deducts": ["Ice Cream Cup", 1], "sort": 6},
         {"name": "Staff Rice", "type": "add_on", "price": 10, "sort": 7}]},
-    {"name": "Drinks", "sort": 4, "items": [
+    # EXTRA: the cashier types the price when ordering (Dec 7); each takes one plate off stock
+    {"name": "Extra", "sort": 4, "items": [
+        {"name": label, "type": "add_on", "price": 0, "open": True, "kitchen": True, "station": "dispatch",
+         "deducts": [item, GPP[item]], "sort": i}
+        for i, (label, item) in enumerate([("Bulgogi Sauce", "Bulgogi Dip Sauce"), ("Cheese", "Cheese"), ("Enoki", "Enoki"),
+                                           ("Hot Dip", "Hot Dip Sauce"), ("Korean Leeks", "Onion Leeks"), ("Meatballs", "Meatballs"),
+                                           ("Potato Marbles", "Potato Marble"), ("Radish", "Radish"), ("Ssamjang Sauce", "Ssamjang Dip Sauce")], 1)]},
+    {"name": "Drinks", "sort": 5, "items": [
         *[{"name": n.replace(" (can)", ""), "type": "drink", "price": 60, "station": "dispatch", "deducts": [n, 1], "sort": i}
           for i, n in enumerate(["Coke (can)", "Coke Zero (can)", "Sprite (can)", "Royal (can)", "7 Up (can)", "Mountain Dew (can)",
                                  "Pepsi Blue (can)", "Pepsi Zero (can)", "Mug Root Beer (can)", "Pineapple Juice (can)"], 1)],
@@ -350,13 +377,14 @@ MENU = [
         {"name": "Iced Tea", "type": "drink", "price": 100, "station": "dispatch", "sort": 21},
         # the old single button: kept (switched off below) so imported history and older bills still name it
         {"name": "Soft drinks", "type": "drink", "price": 60, "station": "dispatch", "sort": 99}]},
-    {"name": "Fees", "sort": 5, "items": [
+    {"name": "Fees", "sort": 6, "items": [
         {"name": "Leftover fee", "type": "fee", "price": 200, "sort": 1},
         {"name": "Overtime fee (past 2 hours)", "type": "fee", "price": 200, "sort": 2},
-        {"name": "Take-out container", "type": "fee", "price": 15, "sort": 3}]},
+        {"name": "Take-out container", "type": "fee", "price": 15, "sort": 3},
+        {"name": "Damaged pot fee", "type": "fee", "price": 0, "open": True, "sort": 4}]},
 ]
 # The old single "Soft drinks" button is switched off (each can is its own button now); history still uses it.
-RETIRE_MENU = ["Soft drinks"]
+RETIRE_MENU = ["Soft drinks", "Solo Set (150 g meat)", "Bento Set (150 g meat)", "500 g Meat"]
 RETIRE_ITEMS = ["Soft drinks", "Ice cream", "Pork Belly (Taft)"]   # stock items replaced by the real list
 
 DISCOUNTS = [  # in Taft's POS today, not in the earlier list
@@ -364,6 +392,13 @@ DISCOUNTS = [  # in Taft's POS today, not in the earlier list
      "conditions": "As used in Taft's sales sheet today; confirm whether it stays now that the birthday promo has its own rules"},
     {"name": "Manager discount 10%", "kind": "percent", "value": 0.10, "pin": True, "sort": 10,
      "conditions": "Needs a manager PIN"},
+    # Group discount (Dec 7): the cashier turns it on at bill-out; guests with another discount (Senior/PWD, kids…) don't count
+    {"name": "Group 4–5 guests 5%", "kind": "percent", "value": 0.05, "pin": False, "sort": 11, "group_min_pax": 4,
+     "conditions": "4–5 guests without another discount; Unlimited only"},
+    {"name": "Group 6–9 guests 7%", "kind": "percent", "value": 0.07, "pin": False, "sort": 12, "group_min_pax": 6,
+     "conditions": "6–9 guests without another discount; Unlimited only"},
+    {"name": "Group 10+ guests 10%", "kind": "percent", "value": 0.10, "pin": False, "sort": 13, "group_min_pax": 10,
+     "conditions": "10 or more guests without another discount; Unlimited only"},
 ]
 
 STAFF = [  # Taft team confirmed earlier (SPEC §15.5); the Excel files have no staff list
@@ -377,7 +412,8 @@ setup = {
                "address": "D'Student's Place, Taft Avenue, Malate, 1004 Metro Manila", "phone": "0976 136 2941",
                "open": "11:00", "close": "23:00",
                "settings": {"closing_time": "23:00", "unli_to": "23:00", "last_unli_seating_time": "21:30", "closed_weekdays": [0]},
-               "tables": [{"seats": 4, "count": 16}, {"seats": 6, "count": 4}]},
+               # T1–T14, T17, T18 seat up to 4; T15, T16, T19, T20 seat 6 (Kyla, Dec 7)
+               "tables": [{"seats": 4, "count": 14}, {"seats": 6, "count": 2}, {"seats": 4, "count": 2}, {"seats": 6, "count": 2}]},
     "categories": cat_order, "items": item_rows, "retire_items": RETIRE_ITEMS,
     "suppliers": [{"name": n, "terms": t, "notes": w + ". Contact person and number to be added."} for n, t, w in SUPPLIERS],
     "last_price": [{"item": k, "per_g": v / 1000, "supplier": DEFAULT_SUPPLIER[k]} for k, v in LAST_PRICE.items()],

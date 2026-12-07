@@ -135,7 +135,7 @@ describe('internal receipts and shift report', () => {
     expect(inv2.bill_no).toBe('C-000002')
     expect(inv1.server).toBe('Ben Ramos')
     expect(Number(inv1.pax)).toBe(3)
-    await t.rpc(ids.counter.auth, 'cash_move', { p_token: carlo, p_shift_id: shift.id, p_amount: 500 })
+    await t.rpc(ids.counter.auth, 'cash_move', { p_token: carlo, p_shift_id: shift.id, p_kind: 'cash_in', p_amount: 500, p_purpose: 'Change from manager' })
     await t.rpc(ids.counter.auth, 'close_cash_shift', { p_token: carlo, p_shift_id: shift.id, p_counted_cash: 3854.53 })
     const rep = await t.rpc(ids.counter.auth, 'get_shift_report', { p_shift_id: shift.id }, carlo)
     expect(rep.shift_number).toBe(1)
