@@ -529,7 +529,6 @@ function ShiftReport({ shiftId }: { shiftId: string }) {
   const d = r.data
   if (!d) return <ErrorBox error={r.error} />
   const L = ({ k, v, b }: { k: string; v: any; b?: boolean }) => <div className={`flex justify-between ${b ? 'font-bold' : ''}`}><span>{k}</span><span>₱{money(v)}</span></div>
-  const METHOD: Record<string, string> = { cash: 'Cash', gcash: 'GCash', maya: 'Maya', card: 'Card', bank: 'Bank transfer' }
   return (
     <div className="mt-4">
       <div className="no-print flex justify-end mb-2"><Button variant="gold" onClick={() => window.print()}>Print shift report</Button></div>
@@ -552,8 +551,11 @@ function ShiftReport({ shiftId }: { shiftId: string }) {
           <div className="text-center font-bold">Sales summary</div>
           <L k="Gross sales" v={d.sales_summary.gross_sales} b /><L k="Refunds" v={d.sales_summary.refunds} />
           <L k="Discounts" v={d.sales_summary.discounts} /><L k="Net sales" v={d.sales_summary.net_sales} b />
-          {Object.entries(d.by_method ?? {}).map(([m, v]) => <L key={m} k={METHOD[m] ?? m} v={v} />)}
-          <L k="VAT included" v={d.sales_summary.vat_included} />
+          {/* as on Taft's Loyverse shift report: Cash, GCash, Paymaya and Taxes always listed after Net sales */}
+          <L k="Cash" v={d.by_method?.cash ?? 0} /><L k="GCash" v={d.by_method?.gcash ?? 0} /><L k="Paymaya" v={d.by_method?.maya ?? 0} />
+          {Number(d.by_method?.card) > 0 && <L k="Card" v={d.by_method.card} />}
+          {Number(d.by_method?.bank) > 0 && <L k="Bank transfer" v={d.by_method.bank} />}
+          <L k="Taxes" v={d.sales_summary.vat_included} />
           <div className="flex justify-between"><span>Bills</span><span>{d.bills}{d.voided_bills ? ` (+${d.voided_bills} void)` : ''}</span></div>
           <div className="flex justify-between"><span>Reprints</span><span>{d.reprints ?? 0}</span></div>
           {(d.drawer_opens ?? []).length > 0 && <><Dash /><div className="text-center font-bold">Open drawer (no sale)</div>

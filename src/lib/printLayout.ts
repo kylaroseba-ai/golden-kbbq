@@ -68,7 +68,12 @@ export function shiftReportPayload(d: any): Payload {
   const ss = d.sales_summary ?? {}
   out.push(dash, c('Sales summary', true), ...lr('Gross sales', money(ss.gross_sales), WIDTH, true), ...lr('Refunds', money(ss.refunds)),
     ...lr('Discounts', money(ss.discounts)), ...lr('Net sales', money(ss.net_sales), WIDTH, true))
-  for (const [m, v] of Object.entries(d.by_method ?? {})) out.push(...lr(M[m] ?? m, money(v)))
+  // as on Taft's Loyverse shift report: Cash, GCash, Paymaya and Taxes always listed
+  const bm = d.by_method ?? {}
+  out.push(...lr('Cash', money(bm.cash ?? 0)), ...lr('GCash', money(bm.gcash ?? 0)), ...lr('Paymaya', money(bm.maya ?? 0)))
+  if (Number(bm.card) > 0) out.push(...lr(M.card, money(bm.card)))
+  if (Number(bm.bank) > 0) out.push(...lr(M.bank, money(bm.bank)))
+  out.push(...lr('Taxes', money(ss.vat_included)))
   out.push(...lr('Bills', `${d.bills}${d.voided_bills ? ` (+${d.voided_bills} void)` : ''}`), ...lr('Reprints', String(d.reprints ?? 0)))
   if ((d.drawer_opens ?? []).length) {
     out.push(dash, c('Open drawer (no sale)', true))
