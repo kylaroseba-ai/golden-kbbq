@@ -67,12 +67,12 @@ begin
   for x in select * from jsonb_array_elements(d->'items') loop
     insert into items as it (branch_id, category_id, name, stage, base_unit, count_unit, count_unit_factor, grams_per_plate,
       is_refillable, is_meat, is_watch, tracks_expiry, shelf_life_days, near_expiry_days, station, sort_order,
-      reorder_level, par_level, default_supplier_id)
+      reorder_level, par_level, default_supplier_id, plate_group)
     values (v_branch, (v_cats->>(x->>'category'))::uuid, x->>'name', x->>'stage', x->>'base', x->>'unit', (x->>'factor')::numeric,
       (x->>'gpp')::numeric, (x->>'refill')::boolean, (x->>'meat')::boolean, (x->>'watch')::boolean, (x->>'expiry')::boolean,
       (x->>'shelf')::int, (x->>'near')::int, x->>'station', (x->>'sort')::int, (x->>'reorder')::numeric, (x->>'par')::numeric,
-      (v_sup->>(x->>'supplier'))::uuid)
-    on conflict (branch_id, name) do update set
+      (v_sup->>(x->>'supplier'))::uuid, x->>'plate')
+    on conflict (branch_id, name) do update set plate_group = excluded.plate_group,
       category_id = excluded.category_id, stage = excluded.stage, count_unit = excluded.count_unit,
       count_unit_factor = excluded.count_unit_factor, grams_per_plate = excluded.grams_per_plate,
       is_refillable = excluded.is_refillable, is_meat = excluded.is_meat, is_watch = excluded.is_watch,
@@ -104,6 +104,12 @@ begin
     if v_recipe is null then
       insert into prep_recipes(branch_id, output_item_id, standard_output_qty, notes)
       values (v_branch, (v_items->>(x->>'output'))::uuid, (x->>'qty')::numeric, x->>'notes') returning id into v_recipe;
+      insert into prep_recipe_inputs(branch_id, recipe_id, item_id, qty)
+      select v_branch, v_recipe, (v_items->>(e->>'item'))::uuid, (e->>'qty')::numeric from jsonb_array_elements(x->'inputs') e;
+    else
+      -- RECIPE-2: the batch in this file is the standard; inputs are replaced (past prep runs keep what they used)
+      update prep_recipes set standard_output_qty = (x->>'qty')::numeric, notes = x->>'notes' where id = v_recipe;
+      delete from prep_recipe_inputs where recipe_id = v_recipe;
       insert into prep_recipe_inputs(branch_id, recipe_id, item_id, qty)
       select v_branch, v_recipe, (v_items->>(e->>'item'))::uuid, (e->>'qty')::numeric from jsonb_array_elements(x->'inputs') e;
     end if;
@@ -149,12 +155,21 @@ begin
           insert into portion_rules(branch_id, menu_item_id, item_id, qty, basis)
           select v_branch, v_menu, (v_items->>(e->>0))::uuid, (e->>1)::numeric, coalesce(y->>'first_serving_basis', 'per_person')
             from jsonb_array_elements(y->'first_serving') e;
+          -- FS-2: ticket-only lines (e.g. Kimchi Soup) go to their station and take nothing off stock
+          insert into portion_rules(branch_id, menu_item_id, item_id, qty, basis, label, station)
+          select v_branch, v_menu, null, (e->>'qty')::numeric, coalesce(y->>'first_serving_basis', 'per_person'), e->>'label', e->>'station'
+            from jsonb_array_elements(coalesce(y->'first_serving_tickets', '[]')) e;
         end if;
       else
         delete from portion_rules where menu_item_id = v_menu;
         if y ? 'deducts' then
           insert into portion_rules(branch_id, menu_item_id, item_id, qty, basis)
           values (v_branch, v_menu, (v_items->>(y->'deducts'->>0))::uuid, (y->'deducts'->>1)::numeric, 'per_unit');
+        end if;
+        -- SET-2: a set takes several items off stock (its meat and its sides)
+        if y ? 'deducts_list' then
+          insert into portion_rules(branch_id, menu_item_id, item_id, qty, basis)
+          select v_branch, v_menu, (v_items->>(e->>0))::uuid, (e->>1)::numeric, 'per_unit' from jsonb_array_elements(y->'deducts_list') e;
         end if;
       end if;
     end loop;

@@ -87,7 +87,20 @@ export function Kitchen() {
 
   const open = (tk: any) => (tk.lines ?? []).filter((l: any) => !l.voided && !l.served_at).map((l: any) => l.id)
   // Ticking a line only checks it off; Serve unlocks once every open line is ticked (B4, no partial serving).
-  const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const toggleMany = (ids: string[], on: boolean) => setPicked((p) => { const n = new Set(p); ids.forEach((id) => (on ? n.add(id) : n.delete(id))); return n })
+  // Lines with the same plate group (e.g. the 3 dips) become one row: "1× Dip plate (Bulgogi · Hot · Ssamjang)"
+  const rowsOf = (tk: any) => {
+    const rows: { key: string; label: string; qty: number; lines: any[] }[] = []
+    const groups = new Map<string, { key: string; label: string; qty: number; lines: any[] }>()
+    for (const l of (tk.lines ?? []).filter((x: any) => !x.voided)) {
+      if (!l.plate_group) { rows.push({ key: l.id, label: l.label, qty: Number(l.qty), lines: [l] }); continue }
+      let g = groups.get(l.plate_group)
+      if (!g) { g = { key: `${tk.id}:${l.plate_group}`, label: l.plate_group, qty: Number(l.qty), lines: [] }; groups.set(l.plate_group, g); rows.push(g) }
+      g.lines.push(l); g.qty = Math.min(g.qty, Number(l.qty))
+    }
+    for (const g of groups.values()) g.label = `${g.label} (${g.lines.map((l) => l.label.replace(/ Dip Sauce.*$| \d[\d.,]* (g|ml|pc).*$/, '')).join(' · ')})`
+    return rows
+  }
   const serve = (ticketId: string, lineIds: string[]) => {
     if (!lineIds.length) return
     mutate('mark_ticket_served', { p_token: auth.token, p_ticket_id: ticketId, p_line_ids: lineIds },
@@ -146,15 +159,20 @@ export function Kitchen() {
                   <div className="text-xs text-silver">in {time(tk.created_at)} · target {target} min</div></div>
               </div>
               <ul className="mb-3">
-                {(tk.lines ?? []).filter((l: any) => !l.voided).map((l: any) => {
-                  const on = picked.has(l.id)
+                {rowsOf(tk).map((row) => {
+                  // TICKET-2: items on one plate (the 3 dips) show as one row; ticking it ticks every line on that plate
+                  const served = row.lines.every((l: any) => l.served_at)
+                  const openIds = row.lines.filter((l: any) => !l.served_at).map((l: any) => l.id)
+                  const on = openIds.length > 0 && openIds.every((id: string) => picked.has(id))
+                  const done = served || on   // TICKET-1: a ticked line is crossed out right away
+                  const bad = row.lines.find((l: any) => l.stock_status && l.stock_status !== 'ok')
                   return (
-                    <li key={l.id} className="py-1.5 border-b border-charcoal-700">
-                      <label className={`flex items-center gap-2 ${l.served_at ? '' : 'cursor-pointer'}`}>
-                        <input type="checkbox" className="sr-only" checked={!!l.served_at || on} disabled={!!l.served_at} onChange={() => toggle(l.id)} />
-                        <span aria-hidden className={`size-10 shrink-0 rounded-lg border grid place-items-center text-lg ${l.served_at ? 'bg-ok-bg border-ok/50 text-ok' : on ? 'bg-gold-400 border-gold-400 text-charcoal-950' : 'border-charcoal-600 bg-charcoal-800'}`}>{l.served_at || on ? '✓' : ''}</span>
-                        <span className={`text-lg flex-1 ${l.served_at ? 'line-through text-silver' : ''}`}><strong>{Number(l.qty)}×</strong> {l.label}{l.served_at ? <span className="text-xs text-ok ml-2 no-underline">served</span> : ''}</span>
-                        {l.stock_status && l.stock_status !== 'ok' && <StatusChip status={l.stock_status} />}
+                    <li key={row.key} className="py-1.5 border-b border-charcoal-700">
+                      <label className={`flex items-center gap-2 ${served ? '' : 'cursor-pointer'}`}>
+                        <input type="checkbox" className="sr-only" checked={done} disabled={served} onChange={() => toggleMany(openIds, !on)} />
+                        <span aria-hidden className={`size-10 shrink-0 rounded-lg border grid place-items-center text-lg ${served ? 'bg-ok-bg border-ok/50 text-ok' : on ? 'bg-gold-400 border-gold-400 text-charcoal-950' : 'border-charcoal-600 bg-charcoal-800'}`}>{done ? '✓' : ''}</span>
+                        <span className={`text-lg flex-1 ${done ? 'line-through text-silver' : ''}`}><strong>{row.qty}×</strong> {row.label}{served ? <span className="text-xs text-ok ml-2 no-underline">served</span> : ''}</span>
+                        {bad && <StatusChip status={bad.stock_status} />}
                       </label>
                     </li>
                   )

@@ -352,31 +352,43 @@ function FirstServing({ pkg, items, onClose }: { pkg: any; items: any[]; onClose
   const cur = useRpc<any[]>('get_first_serving', { p_package_id: pkg.id })
   const [rows, setRows] = useState<any[] | null>(null)
   const [pax, setPax] = useState(4)
-  const list = rows ?? (cur.data ?? []).map((r) => ({ item_id: r.item_id, qty: String(r.qty), basis: r.basis }))
+  // FS-2: a row is either a stock item (deducted) or a ticket-only line (label + station, nothing off stock)
+  const list: any[] = rows ?? (cur.data ?? []).map((r) => r.item_id ? { item_id: r.item_id, qty: String(r.qty), basis: r.basis }
+    : { item_id: '', ticket: true, label: r.label ?? r.name, station: r.station ?? 'kitchen', qty: String(r.qty), basis: r.basis })
   const set = (i: number, k: string, v: string) => setRows(list.map((r, j) => (j === i ? { ...r, [k]: v } : r)))
   const byId = new Map(items.map((i) => [i.id, i]))
-  const valid = list.every((r) => r.item_id && Number(r.qty) > 0)
+  const valid = list.every((r) => (r.ticket ? (r.label ?? '').trim().length > 1 : r.item_id) && Number(r.qty) > 0)
   return (
     <Modal open onClose={onClose} title={`First serving · ${pkg.name}`}>
       <p className="text-sm text-silver mb-3">Served when the table opens. It is deducted from stock right away and listed on the “New table” ticket. Refills keep deducting per plate.</p>
       {list.map((r, i) => (
         <div key={i} className="grid grid-cols-[1fr_90px_130px_auto] gap-2 mb-2 items-center">
+          {r.ticket ? (
+            <div className="grid grid-cols-[1fr_110px] gap-2">
+              <input className={inputCls} placeholder="Ticket-only line (e.g. Kimchi Soup)" value={r.label} onChange={(e) => set(i, 'label', e.target.value)} />
+              <select className={inputCls} value={r.station} onChange={(e) => set(i, 'station', e.target.value)}><option value="kitchen">Kitchen</option><option value="dispatch">Dispatch</option></select>
+            </div>
+          ) : (
           <select className={inputCls} value={r.item_id} onChange={(e) => set(i, 'item_id', e.target.value)}>
-            <option value="">— item —</option>{items.map((it) => <option key={it.id} value={it.id}>{it.name}</option>)}</select>
-          <input className={inputCls} inputMode="decimal" placeholder={byId.get(r.item_id)?.base_unit ?? 'g'} value={r.qty} onChange={(e) => set(i, 'qty', e.target.value)} />
+            <option value="">— item —</option>{items.map((it) => <option key={it.id} value={it.id}>{it.name}</option>)}</select>)}
+          <input className={inputCls} inputMode="decimal" placeholder={r.ticket ? 'qty' : byId.get(r.item_id)?.base_unit ?? 'g'} value={r.qty} onChange={(e) => set(i, 'qty', e.target.value)} />
           <select className={inputCls} value={r.basis} onChange={(e) => set(i, 'basis', e.target.value)}>
             <option value="per_person">per person</option><option value="per_table">per table</option></select>
           <button className="text-bad text-sm px-2" onClick={() => setRows(list.filter((_, j) => j !== i))} aria-label="Remove">✕</button>
         </div>))}
-      <Button onClick={() => setRows([...list, { item_id: '', qty: '', basis: 'per_person' }])}>+ Add item</Button>
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => setRows([...list, { item_id: '', qty: '', basis: 'per_table' }])}>+ Add item</Button>
+        <Button onClick={() => setRows([...list, { item_id: '', ticket: true, label: '', station: 'kitchen', qty: '1', basis: 'per_table' }])}>+ Ticket-only line</Button>
+      </div>
+      <p className="text-xs text-silver mt-1">Ticket-only lines (e.g. Kimchi Soup) go on the Kitchen or Dispatch ticket but take nothing off stock.</p>
       {list.length > 0 && valid && (
         <div className="mt-4 rounded-xl bg-charcoal-800 p-3 text-sm">
           <div className="flex items-center gap-2 mb-1">Preview for <input className={`${inputCls} !w-16 !min-h-8`} inputMode="numeric" value={pax} onChange={(e) => setPax(Number(e.target.value) || 1)} /> pax:</div>
           {list.map((r, i) => { const it = byId.get(r.item_id); const q = Number(r.qty) * (r.basis === 'per_person' ? pax : 1)
-            return <div key={i}>{it?.name}: {q.toLocaleString()} {it?.base_unit}</div> })}
+            return <div key={i}>{r.ticket ? `${r.label}: ${q.toLocaleString()} (ticket only, ${r.station})` : `${it?.name}: ${q.toLocaleString()} ${it?.base_unit}`}</div> })}
         </div>)}
       <Button variant="gold" className="w-full mt-4" disabled={!valid || cur.isLoading} onClick={() =>
-        mutate('set_first_serving', { p_token: auth.token, p_package_id: pkg.id, p_rules: list.map((r) => ({ item_id: r.item_id, qty: Number(r.qty), basis: r.basis })) })
+        mutate('set_first_serving', { p_token: auth.token, p_package_id: pkg.id, p_rules: list.map((r) => r.ticket ? { label: r.label, station: r.station, qty: Number(r.qty), basis: r.basis } : { item_id: r.item_id, qty: Number(r.qty), basis: r.basis }) })
           .then(() => { toast('First serving saved', 'ok'); onClose() }).catch((e) => toast(e.message, 'error'))}>Save first serving</Button>
     </Modal>
   )

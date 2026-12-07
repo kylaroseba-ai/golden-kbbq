@@ -113,3 +113,26 @@ describe('CASH-0 / CASH-1 cash shift', () => {
     expect(f.endorsed_to).toBeTruthy()
   })
 })
+
+describe('FS-2 / TICKET-2 first-serving kitchen ticket', () => {
+  it('a ticket-only line reaches its station without touching stock; dips carry their plate group', async () => {
+    const egg = (await t.one<{ id: string }>(`update items set station = 'kitchen' where branch_id = $1 and name = 'Steam Egg' returning id`, [ids.candon])).id
+    const dips = await t.one<any>(`select array_agg(id) ids from items where branch_id = $1 and name in ('Samjang Dip Sauce','Bulgogi Dip Sauce','Hot Dip Sauce')`, [ids.candon])
+    await t.one(`update items set plate_group = 'Dip plate' where id = any($1::uuid[]) returning 1`, [dips.ids])
+    const rules = [{ item_id: egg, qty: 50, basis: 'per_table' }, { label: 'Kimchi Soup', station: 'kitchen', qty: 1, basis: 'per_table' },
+      ...dips.ids.map((id: string) => ({ item_id: id, qty: 5.733, basis: 'per_table' }))]
+    await expectCode(t.rpc(ids.manager.auth, 'set_first_serving', { p_package_id: ids.unliPork, p_rules: [{ label: 'Kimchi Soup', qty: 1, basis: 'per_table' }] }), 'BAD_INPUT')
+    const fs = await t.rpc(ids.manager.auth, 'set_first_serving', { p_package_id: ids.unliPork, p_rules: rules })
+    expect(fs.find((r: any) => r.name === 'Kimchi Soup').item_id).toBeNull()
+    const before = Number((await t.one<any>(`select count(*) n from stock_movements`)).n)
+    const ben = await t.pin(ids.phone1, ids.server1)
+    await open(ben, '6', [{ discount_type_id: ids.regular, pax_count: 3 }, { discount_type_id: ids.senior, pax_count: 1 }])
+    // egg + 3 dips deducted once for the table (not per pax line); soup deducts nothing
+    expect(Number((await t.one<any>(`select count(*) n from stock_movements`)).n) - before).toBe(4)
+    const k = await t.rpc(ids.manager.auth, 'get_station_queue', { p_branch: ids.candon, p_station: 'kitchen' })
+    const labels = k.tickets[0].lines.map((l: any) => `${Number(l.qty)} ${l.label}`)
+    expect(labels).toEqual(expect.arrayContaining(['1 Kimchi Soup (table)', '1 Steam Egg 50 g (table)']))
+    const d = await t.rpc(ids.manager.auth, 'get_station_queue', { p_branch: ids.candon, p_station: 'dispatch' })
+    expect(d.tickets[0].lines.filter((l: any) => l.plate_group === 'Dip plate').length).toBe(3)
+  })
+})

@@ -7,6 +7,7 @@ Writes three files (the out-dir is git-ignored because they hold business data):
                           Safe to re-run; works on TEST now and on PROD later (it updates what exists, adds what's missing).
   taft_opening_stock.sql  TEST only: stock on hand = Taft's closing count on the last inventory sheet (Oct 29).
                           PROD gets a real opening count on go-live day instead.
+  taft_cost_backfill.sql  TEST only: a starting cost for items whose stock has none yet (COST-1).
   taft_sales_history.sql  TEST only: every table from the daily sales sheets since the ₱649 price list (May 1),
                           as closed bills, so the system's reports can be checked against the Excel totals.
   import_report.md        what was loaded, what was guessed, and rows where the Excel doesn't add up.
@@ -42,7 +43,8 @@ GPP = {"Samgyupsal": 67, "Daepae": 70, "Moksal": 73, "Yangyum Samgyupsal": 108.3
        "Fishcake": 43.6, "Potato Marble": 81.6, "Japchae": 66, "Meatballs": 48.3, "Chicken Poppers": 54, "Kimchi": 43.7,
        "Radish": 10.8, "Korean Salad": 22.8, "Onion Leeks": 21.7, "Lettuce": 39.6, "Cheese": 52.5,
        # the 3 dips come on one plate that weighs 17.2 g in all
-       "Ssamjang Dip Sauce": 5.733, "Bulgogi Dip Sauce": 5.733, "Hot Dip Sauce": 5.733}
+       "Ssamjang Dip Sauce": 5.733, "Bulgogi Dip Sauce": 5.733, "Hot Dip Sauce": 5.733,
+       "Steamed Egg": 50}
 
 ITEMS = [
     # section, excel name, system name, category, stage, unit, flags
@@ -86,9 +88,9 @@ ITEMS = [
 
     ("SAUCES", "YANGYUM MEAT SAUCE", "Yangyum Meat Sauce", "Sauces", "prepared", G, {}),
     ("SAUCES", "GOCHUJANG MEAT SAUCE", "Gochujang Meat Sauce", "Sauces", "prepared", G, {}),
-    ("SAUCES", "SAMJANG DIP SAUCE", "Ssamjang Dip Sauce", "Sauces", "prepared", G, {"refill": True}),
-    ("SAUCES", "BULGOGI DIP SAUCE", "Bulgogi Dip Sauce", "Sauces", "prepared", G, {"refill": True}),
-    ("SAUCES", "HOT DIP SAUCE", "Hot Dip Sauce", "Sauces", "prepared", G, {"refill": True}),
+    ("SAUCES", "SAMJANG DIP SAUCE", "Ssamjang Dip Sauce", "Sauces", "prepared", G, {"refill": True, "plate": "Dip plate"}),
+    ("SAUCES", "BULGOGI DIP SAUCE", "Bulgogi Dip Sauce", "Sauces", "prepared", G, {"refill": True, "plate": "Dip plate"}),
+    ("SAUCES", "HOT DIP SAUCE", "Hot Dip Sauce", "Sauces", "prepared", G, {"refill": True, "plate": "Dip plate"}),
 
     ("LOCAL INGREDIENT", "COKE 1.5", "Coke 1.5 L", "Drinks", "resale", PC, {}),
     ("LOCAL INGREDIENT", "SPRITE", "Sprite 1.5 L", "Drinks", "resale", PC, {}),
@@ -122,6 +124,13 @@ ITEMS = [
     ("KOREAN INGREDIENTS", "SSAMJANG", "Ssamjang", "Korean Ingredients", "raw", G, {}),
     ("KOREAN INGREDIENTS", "KIMCHI", "Kimchi (bulk)", "Korean Ingredients", "raw", G, {"watch": True}),
     ("KOREAN INGREDIENTS", "GLASS NOODLES", "Glass Noodles", "Korean Ingredients", "raw", G, {}),
+
+    # RECIPE-2 (Dec 7): ingredients in JD's batch recipes that Taft's inventory sheet doesn't list yet
+    ("RECIPE-2", "ALL PURPOSE FLOUR", "All-purpose Flour", "Pantry & Condiments", "raw", G, {}),
+    ("RECIPE-2", "SALT", "Salt", "Pantry & Condiments", "raw", G, {}),
+    ("RECIPE-2", "KETCHUP", "Ketchup", "Pantry & Condiments", "raw", G, {}),
+    ("RECIPE-2", "CORNSTARCH", "Cornstarch", "Pantry & Condiments", "raw", G, {}),
+    ("RECIPE-2", "GROUND MEAT", "Ground Meat", "Frozen Meats", "raw", G, {"expiry": True, "shelf": 90, "near": 7}),
 
     ("LOCAL INGREDIENT#2", "PINEAPPLE JUICE", "Pineapple Juice (can)", "Drinks", "resale", PC, {}),
     ("LOCAL INGREDIENT#2", "7 UP", "7 Up (can)", "Drinks", "resale", PC, {}),
@@ -162,6 +171,22 @@ COST_PER_G = {
     "Chicken Poppers": 217.50 / 1000,
     "Rice (uncooked)": 1375 / 25000,                       # ~₱1,375 per 25 kg sack (YMOO, 2026 expenses)
 }
+# COST-1 (Dec 7): starting prices for bought items from JD's costing workbook, sheet "Ingredients highest cost"
+# (Sept 2026 price where given, else Jan 2026). Only fills items with no price above; deliveries update the average.
+JD_PRICE = {   # ₱ per base unit (g or pc)
+    "Eggs": 260 / 30, "Potato Marble (raw)": 0.09, "Enoki Mushroom": 35, "White Onion": 0.12, "Carrots": 0.12, "Ginger": 0.15,
+    "Peeled Garlic": 0.18, "Cabbage": 0.09, "Onion Leeks": 0.18, "Radish (fresh)": 0.08, "Lettuce (fresh)": 0.25,
+    "Kimchi (bulk)": 800 / 10000, "Korean Fishcake (raw)": 0.135, "Dashida": 0.243, "Ssamjang": 1300 / 14000,
+    "Soy Sauce": 1113 / 19000, "Vinegar": 986.5 / 19000, "Glass Noodles": 1600 / 14000, "Chili Paste (gochujang)": 1500 / 14000,
+    "Sesame Oil": 670.2 / 3000, "Pear Juice": 104.2, "Melted Cheese": 0.251, "Cheese": 0.251, "White Sugar": 0.08225,
+    "Apple Juice (1 L)": 103.5, "Cooking Oil": 2100 / 16000, "Rock Salt": 0.0275, "MSG": 0.2185, "Sprite 1.5 L": 65,
+    "Royal 1.5 L": 65, "Coke 1.5 L": 65, "Chili Powder": 0.28, "Thick Chili Powder": 1350 / 14000, "Black Pepper": 0.562,
+    "Mulyeot (corn syrup)": 0.153, "All-purpose Flour": 0.067, "Salt": 0.033, "Ketchup": 0.059, "Cornstarch": 0.0905,
+    "Ground Meat": 0.28, "Pineapple Juice (1 L)": 239 / 2.9,   # JD lists the 2.9 L can at ₱239
+    "Kimchi": 800 / 10000,   # served kimchi = bulk kimchi (₱800 per 10 kg)
+}
+for _k, _v in JD_PRICE.items():
+    COST_PER_G.setdefault(_k, _v)
 
 # Prep recipes (kitchen production). Batch standards from the Excel's SAUCES block.
 RECIPES = [
@@ -172,10 +197,38 @@ RECIPES = [
     ("Daepae", 1000, [("Pork Belly (frozen)", 1000)], "Thin-slice from frozen belly"),
     ("Moksal", 1000, [("Pork Shoulder (frozen)", 1000)], "Slice from frozen shoulder"),
     ("Woo Samgyupsal (beef)", 1000, [("Beef Shortplate (frozen)", 1000)], "Slice from frozen shortplate"),
-    ("Chicken Poppers", 1000, [("Chicken (frozen)", 1000)], "Cut, bread and fry"),
+    ("Chicken Poppers", 800, [("Chicken (frozen)", 600), ("Salt", 5), ("White Sugar", 20), ("Dashida", 10), ("All-purpose Flour", 90),
+        ("Cornstarch", 40), ("Soy Sauce", 10), ("Ketchup", 15)], "JD's batch: cut, bread and fry"),
     # LETTUCE-1 (Dec 4): bought lettuce becomes the served side dish; weigh what comes out, the rest is prep trim
     ("Lettuce", 1000, [("Lettuce (fresh)", 1000)], "Wash and trim fresh lettuce (weigh what comes out)"),
+    # RECIPE-2 (Dec 7): JD's batch recipes, sheet "Ingredients highest cost". Water isn't a stock item, so it isn't listed;
+    # the batch weight includes it. 1.5 L soft drinks and juices are counted in bottles.
+    ("Yangyum Meat Sauce", 32480, [("Soy Sauce", 7500), ("Peeled Garlic", 750), ("Ginger", 200), ("White Sugar", 6000),
+        ("Mulyeot (corn syrup)", 500), ("Coke 1.5 L", 1), ("Pear Juice", 1), ("Apple Juice (1 L)", 0.5), ("Pineapple Juice (1 L)", 1.36),
+        ("MSG", 150), ("Black Pepper", 20)], "JD's batch: plus 12.5 L water"),
+    ("Gochujang Meat Sauce", 12650, [("Chili Paste (gochujang)", 7000), ("MSG", 150), ("Cooking Oil", 500), ("Royal 1.5 L", 1),
+        ("White Sugar", 2500), ("Apple Juice (1 L)", 0.5), ("Peeled Garlic", 500)], "JD's batch"),
+    ("Bulgogi Dip Sauce", 10150, [("Soy Sauce", 3500), ("White Sugar", 3500), ("Sprite 1.5 L", 0.833), ("Peeled Garlic", 450),
+        ("Ginger", 250), ("MSG", 150), ("Black Pepper", 50)], "JD's batch: plus 1 L water"),
+    ("Hot Dip Sauce", 16420, [("Chili Paste (gochujang)", 7000), ("White Sugar", 2000), ("Black Pepper", 50), ("MSG", 250),
+        ("Peeled Garlic", 250), ("Thick Chili Powder", 500), ("Rock Salt", 125), ("Vinegar", 250)], "JD's batch: plus 6 L water"),
+    ("Ssamjang Dip Sauce", 9700, [("Ssamjang", 7000), ("Royal 1.5 L", 1), ("White Sugar", 200)], "JD's batch: plus 1 L water"),
+    ("Potato Marble", 3020, [("Potato Marble (raw)", 2000), ("Soy Sauce", 60), ("White Sugar", 200), ("Cooking Oil", 10)],
+        "JD's batch: plus 750 ml water"),
+    ("Fishcake", 1340, [("Korean Fishcake (raw)", 1000), ("Soy Sauce", 60), ("White Sugar", 40), ("Onion Leeks", 50),
+        ("White Onion", 50), ("Cooking Oil", 40), ("Sesame Oil", 40)], "JD's batch: plus 60 ml water and dashida to taste"),
+    ("Japchae", 915, [("Glass Noodles", 600), ("Soy Sauce", 20), ("Bulgogi Dip Sauce", 60), ("White Sugar", 40), ("Dashida", 10),
+        ("MSG", 5), ("Sesame Oil", 20), ("Cooking Oil", 10)], "JD's batch: plus 150 ml water"),
+    ("Meatballs", 2270, [("Ground Meat", 1000), ("Carrots", 300), ("White Onion", 200), ("Onion Leeks", 50), ("White Sugar", 50),
+        ("Dashida", 20), ("Salt", 5), ("Black Pepper", 5), ("All-purpose Flour", 400), ("Eggs", 4)], "JD's batch"),
+    ("Radish", 3500, [("Radish (fresh)", 2000), ("Vinegar", 450), ("White Sugar", 450), ("Rock Salt", 30)], "JD's batch: plus 900 ml water"),
+    ("Steamed Egg", 2500, [("Eggs", 30), ("Salt", 30), ("All-purpose Flour", 45), ("White Sugar", 15), ("Dashida", 10)],
+        "JD's 1 L pot recipe: plus 500 ml water"),
 ]
+# Prepared items take the cost of their recipe (inputs ÷ batch weight) when no price is known
+for _out, _qty, _ins, _n in RECIPES:
+    if _out not in COST_PER_G and all(i in COST_PER_G for i, _ in _ins):
+        COST_PER_G[_out] = sum(COST_PER_G[i] * q for i, q in _ins) / _qty
 
 # Suppliers found in the 2026 expense sheets (contact details are not in the files).
 SUPPLIERS = [
@@ -309,7 +362,7 @@ for sort, (section, xname, name, cat, stage, unit, flags) in enumerate(items, 1)
     item_rows.append({"name": name, "category": cat, "stage": stage, "base": base, "unit": cu, "factor": factor,
                       "gpp": GPP.get(name, flags.get("gpp")), "refill": flags.get("refill", False), "meat": flags.get("meat", False),
                       "watch": flags.get("watch", False), "expiry": flags.get("expiry", False), "shelf": flags.get("shelf"),
-                      "near": flags.get("near", 1), "station": flags.get("station", "dispatch"), "sort": sort,
+                      "near": flags.get("near", 1), "station": flags.get("station", "dispatch"), "sort": sort, "plate": flags.get("plate"),
                       "reorder": reorder, "par": par, "supplier": DEFAULT_SUPPLIER.get(name), "excel": f"{section.split('#')[0]} / {xname}",
                       "avg_daily": round(avg, 1)})
     rec = latest.get((section, xname))
@@ -340,11 +393,19 @@ MENU = [
              "Samgyupsal", "Daepae", "Enoki", "Moksal", "Woo Samgyupsal (beef)",
              "Kimchi", "Potato Marble", "Chicken Poppers", "Japchae", "Korean Salad", "Onion Leeks", "Meatballs",
              "Radish", "Lettuce", "Cheese", "Fishcake",
-             "Ssamjang Dip Sauce", "Bulgogi Dip Sauce", "Hot Dip Sauce"]]}]},
+             "Ssamjang Dip Sauce", "Bulgogi Dip Sauce", "Hot Dip Sauce"]]
+                          # FS-2 (Dec 7): the kitchen sends one Steamed Egg per table (50 g off stock) and one Kimchi Soup (ticket only)
+                          + [("Steamed Egg", 50)],
+         "first_serving_tickets": [{"label": "Kimchi Soup", "station": "kitchen", "qty": 1}]}]},
     # One button per meat, as in Taft's Loyverse (Dec 7); each takes 150 g of its own meat off stock.
     {"name": "Sets", "sort": 2, "items": [
-        *[{"name": f"{set_name} – {label}", "type": "set_meal", "price": price, "kitchen": True, "deducts": [meat, 150], "sort": base + i}
-          for set_name, price, base in [("Solo Set", 350, 1), ("Bento Set", 270, 11)]
+        *[{"name": f"{set_name} – {label}", "type": "set_meal", "price": price, "kitchen": True, "sort": base + i,
+           # SET-2 (Dec 7): 150 g of the meat plus the set's sides from JD's Bento/Solo sheet, one plate each at the weighed averages;
+           # rice and kimchi soup aren't deducted, the Ssamjang cup is one dip share
+           "deducts_list": [[meat, 150]] + [[n, GPP[n]] for n in sides]}
+          for set_name, price, base, sides in [
+              ("Solo Set", 350, 1, ["Kimchi", "Fishcake", "Meatballs", "Lettuce", "Steamed Egg", "Onion Leeks", "Japchae", "Ssamjang Dip Sauce"]),
+              ("Bento Set", 270, 11, ["Kimchi", "Fishcake", "Meatballs", "Lettuce", "Ssamjang Dip Sauce"])]
           for i, (label, meat) in enumerate([("Samgyupsal", "Samgyupsal"), ("Woo Samgyupsal", "Woo Samgyupsal (beef)"),
                                              ("Yangyum Samgyupsal", "Yangyum Samgyupsal"), ("Yangyum Woo", "Yangyum Woo Samgyupsal (beef)")])],
         # older single buttons: kept (switched off below) so imported history still names them
@@ -574,6 +635,10 @@ _as_of = sheet_date(latest_ws.title)
     (TEMPLATE_DIR / "stock_refresh.sql").read_text()
     .replace(":DATA", dollar({"as_of": _as_of.isoformat() if _as_of else latest_ws.title.strip(), "column": STOCK_COL,
                               "sheet": latest_ws.title.strip(), "lines": refresh_rows})), encoding="utf-8")
+# COST-1, TEST only: give stock already on TEST a cost where it has none (PROD gets costs with its opening count)
+(OUT / "taft_cost_backfill.sql").write_text(
+    (TEMPLATE_DIR / "cost_backfill.sql").read_text()
+    .replace(":DATA", dollar({"lines": [{"name": k, "cost": round(v, 6)} for k, v in sorted(COST_PER_G.items())]})), encoding="utf-8")
 (OUT / "taft_sales_history.sql").write_text(
     (TEMPLATE_DIR / "sales_history.sql").read_text().replace(":DATA", dollar({"days": days})), encoding="utf-8")
 

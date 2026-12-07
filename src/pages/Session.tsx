@@ -81,6 +81,14 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
   const limit = Number(settings.max_meat_plates_per_round ?? 3) * (s.table_ids?.length ?? 1)
   const meatItems = items.filter((i: any) => i.is_meat)
   const sideItems = items.filter((i: any) => !i.is_meat)
+  // TICKET-2: items served on one plate (the 3 dips) are one button; each item still gets its own line and deduction
+  const sideEntries: { key: string; name: string; ids: string[]; first: any }[] = []
+  for (const i of sideItems) {
+    const g = i.plate_group ? sideEntries.find((e) => e.key === `g:${i.plate_group}`) : null
+    if (g) g.ids.push(i.id)
+    else sideEntries.push({ key: i.plate_group ? `g:${i.plate_group}` : i.id, name: i.plate_group ?? i.name, ids: [i.id], first: i })
+  }
+  const bump = (idList: string[], d: number) => setPlates((p) => { const n = { ...p }; idList.forEach((id) => { n[id] = Math.max(0, (n[id] ?? 0) + d) }); return n })
   const meat = meatItems.reduce((a: number, i: any) => a + (plates[i.id] ?? 0), 0)
   const cutoffMs = new Date(s.refill_cutoff_at).getTime() - now.getTime()
   const last = (s.rounds ?? []).filter((r: any) => r.status !== 'voided').at(-1)
@@ -158,19 +166,20 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
         </div>
         <div className="label mb-2">Side refills · no limit</div>
         <div className="flex flex-wrap gap-2 mb-5">
-          {sideItems.map((i: any) => {
-            const n = plates[i.id] ?? 0
-            const st = stockText(i)
+          {sideEntries.map((e) => {
+            const n = plates[e.ids[0]] ?? 0
+            const st = e.ids.map((id) => stockText(items.find((x: any) => x.id === id))).find((x) => x && x.bad) ?? stockText(e.first)
             return (
-              <span key={i.id} className={`inline-flex items-center rounded-full border transition ${n ? 'border-gold-500 bg-gold-700/25' : st && st.bad ? 'border-bad/50' : 'border-charcoal-600'}`}>
-                <button className="min-h-11 pl-4 pr-3 text-sm font-medium" onClick={() => setPlates({ ...plates, [i.id]: n + 1 })}>{i.name}{n ? <b className="ml-1.5 text-gold-200">×{n}</b> : ''}</button>
-                {n > 0 && <button className="min-h-11 pr-3 text-silver" onClick={() => setPlates({ ...plates, [i.id]: n - 1 })} aria-label={`Remove ${i.name}`}>−</button>}
+              <span key={e.key} className={`inline-flex items-center rounded-full border transition ${n ? 'border-gold-500 bg-gold-700/25' : st && st.bad ? 'border-bad/50' : 'border-charcoal-600'}`}>
+                <button className="min-h-11 pl-4 pr-3 text-sm font-medium" onClick={() => bump(e.ids, 1)}>{e.name}{n ? <b className="ml-1.5 text-gold-200">×{n}</b> : ''}</button>
+                {n > 0 && <button className="min-h-11 pr-3 text-silver" onClick={() => bump(e.ids, -1)} aria-label={`Remove ${e.name}`}>−</button>}
               </span>
             )
           })}
         </div>
         {chosen.length > 0 && <div className="rounded-xl bg-charcoal-800 border border-charcoal-700 px-4 py-3 mb-3 text-sm">
-          <span className="font-semibold">This round:</span> {chosen.map(([id, n]) => `${n} ${items.find((i: any) => i.id === id)?.name}`).join(', ')}</div>}
+          <span className="font-semibold">This round:</span> {[...meatItems.map((i: any) => ({ name: i.name, n: plates[i.id] ?? 0 })), ...sideEntries.map((e) => ({ name: e.name, n: plates[e.ids[0]] ?? 0 }))]
+            .filter((x) => x.n > 0).map((x) => `${x.n} ${x.name}`).join(', ')}</div>}
         <div className="grid grid-cols-[auto_1fr] gap-2">
           <Button big onClick={() => setPlates({})} disabled={!chosen.length}>Undo</Button>
           <Button variant="gold" big disabled={busy || s.status !== 'open' || !chosen.length || (waiting && online) || offlineBlocked} onClick={() => submit()}>
