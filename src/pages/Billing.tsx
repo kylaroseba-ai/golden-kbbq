@@ -7,7 +7,7 @@ import { deviceNow, useOnline, useRpc } from '../lib/hooks'
 import { mutate, uuid } from '../lib/outbox'
 import { dateTime, manilaDate, peso, time } from '../lib/format'
 import { Button, Card, ErrorBox, Field, PageHeader, inputCls, useManagerPin, useToast } from '../components/ui'
-import { CashEndorsement, DENOMS, MOVE, denomLabel } from './CashEndorsement'
+import { CashEndorsement, DENOMS, DayEndorsement, MOVE, denomLabel } from './CashEndorsement'
 import { endorsementPayload, receiptPayload, shiftReportPayload } from '../lib/printLayout'
 import { BridgeBanner, useBridge } from './Bridge'
 
@@ -327,6 +327,9 @@ export function ShiftPage() {
   const shift = useRpc<any>('get_open_shift', { p_terminal_id: terminalId }, { enabled: !!terminalId })
   const recent = useRpc<any[]>('list_recent_shifts', { p_terminal_id: terminalId }, { enabled: !!terminalId })
   const people = useRpc<any[]>('list_endorse_candidates', { p_branch: auth.branchId }, { enabled: !!auth.branchId })
+  const team = useRpc<any[]>('list_shift_people', { p_branch: auth.branchId }, { enabled: !!auth.branchId })
+  const [assisted, setAssisted] = useState('')
+  const [dayDate, setDayDate] = useState(boot.data?.business_date ?? manilaDate())
   const [float, setFloat] = useState('0')
   const [changeFund, setChangeFund] = useState('')
   const [pettyFund, setPettyFund] = useState('')
@@ -404,10 +407,13 @@ export function ShiftPage() {
                 <Field label="Change fund"><input className={inputCls} inputMode="decimal" value={changeFund} onChange={(e) => setChangeFund(e.target.value)} placeholder="e.g. 2100" /></Field>
                 <Field label="Petty cash fund"><input className={inputCls} inputMode="decimal" value={pettyFund} onChange={(e) => setPettyFund(e.target.value)} placeholder="e.g. 1000" /></Field>
               </div>
+              <Field label="Assisted by (optional)">
+                <select className={inputCls} value={assisted} onChange={(e) => setAssisted(e.target.value)}>
+                  <option value="">—</option>{(team.data ?? []).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
               <Field label="Starting cash in the drawer" hint="Taft keeps the change fund apart from sales, so this is usually ₱0.">
                 <input className={inputCls} inputMode="decimal" value={float} onChange={(e) => setFloat(e.target.value)} /></Field>
               <Button variant="gold" disabled={!terminalId || busy} onClick={() => terminalId && mutate('open_cash_shift', { p_token: auth.token, p_terminal_id: terminalId,
-                p_opening_float: Number(float || 0), p_change_fund: num(changeFund), p_petty_cash_fund: num(pettyFund) })
+                p_opening_float: Number(float || 0), p_change_fund: num(changeFund), p_petty_cash_fund: num(pettyFund), p_assisted_by: assisted || null })
                 .then(() => { setReportId(null); shift.refetch() }).catch((e) => toast(e.message, 'error'))}>Open shift</Button>
             </>
           ) : (
@@ -489,6 +495,12 @@ export function ShiftPage() {
           <Button variant="gold" disabled={!terminalId} onClick={() => mutate('z_reading', { p_token: auth.token, p_terminal_id: terminalId, p_business_date: zDate })
             .then((r) => setZr(r.result)).catch((e) => toast(e.message, 'error'))}>Generate Z-reading</Button>
           {zr && <Reading title="Z-reading" data={zr} />}
+          <div className="mt-6 border-t border-charcoal-700 pt-4">
+            <h3 className="font-bold mb-1">Cash Endorsement Form · whole day</h3>
+            <p className="text-sm text-silver mb-2">Both cashier shifts (opening and closing) on one form, with sales by item for cash and online — Taft's paper form, filled in by the system.</p>
+            <input type="date" className={inputCls} value={dayDate} onChange={(e) => setDayDate(e.target.value)} />
+            <DayEndorsement date={dayDate} />
+          </div>
         </Card>
       </div>
     </div>

@@ -5,7 +5,7 @@
 export type Kind = 'text' | 'int' | 'num' | 'peso' | 'pct' | 'hours'
 export type Col = { key: string; label: string; kind?: Kind; total?: boolean }
 export type Row = Record<string, unknown>
-export type Section = { title: string; cols: Col[]; rows: Row[]; totalLabel?: string; note?: string; empty?: string; highlight?: (r: Row) => boolean }
+export type Section = { title: string; cols: Col[]; rows: Row[]; totalLabel?: string; note?: string; empty?: string; highlight?: (r: Row) => boolean; newPage?: boolean }
 export type Summary = { label: string; value: string }
 export type ReportDoc = {
   id: string; title: string; subtitle: string; branch: string; from: string; to: string; preparedBy: string; preparedAt: Date
@@ -318,7 +318,7 @@ export async function toPdf(doc: ReportDoc): Promise<Blob> {
   }
 
   for (const s of doc.sections) {
-    if (y > H - 40) { pdf.addPage(); y = 18 }
+    if (y > H - 40 || (s.newPage && y > 40)) { pdf.addPage(); y = 18 }
     pdf.setFont('Manrope', 'bold'); pdf.setFontSize(11); pdf.setTextColor(...INK); pdf.text(s.title, M, y)
     pdf.setDrawColor(...GOLD); pdf.setLineWidth(0.5); pdf.line(M, y + 1.5, M + 18, y + 1.5); y += 4
     if (!s.rows.length) { pdf.setFont('Manrope', 'normal'); pdf.setFontSize(9); pdf.setTextColor(...GREY); pdf.text(s.empty ?? 'No data.', M, y + 5); y += 13; continue }

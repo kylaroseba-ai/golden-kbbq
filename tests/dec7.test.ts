@@ -136,3 +136,37 @@ describe('FS-2 / TICKET-2 first-serving kitchen ticket', () => {
     expect(d.tickets[0].lines.filter((l: any) => l.plate_group === 'Dip plate').length).toBe(3)
   })
 })
+
+describe('CASH-2 day endorsement', () => {
+  it('puts the opening and closing shifts on one form, with sales by item for cash vs online', async () => {
+    const ben = await t.pin(ids.phone1, ids.server1)
+    const carlo = await t.pin(ids.counter, ids.cashier)
+    const pay = async (table: string, pax: object[], payments: object[]) => {
+      const sid = await open(ben, table, pax)
+      await t.rpc(ids.counter.auth, 'settle_bill', { p_client_uuid: uuid(), p_token: carlo, p_session_id: sid, p_terminal_id: ids.terminal, p_payments: payments,
+        p_sc_pwd: [{ kind: 'sc', id_number: 'SC-9', full_name: 'Lolo' }] })
+    }
+    await t.clock(manila('2026-12-05 11:00'))
+    const am = await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: carlo, p_terminal_id: ids.terminal, p_opening_float: 0,
+      p_change_fund: 2100, p_petty_cash_fund: 1000, p_assisted_by: ids.server1.id })
+    await t.clock(manila('2026-12-05 12:00'))
+    await pay('1', [{ discount_type_id: ids.regular, pax_count: 2 }], [{ method: 'cash', amount: 998 }])
+    await t.clock(manila('2026-12-05 14:00'))
+    await t.rpc(ids.counter.auth, 'close_cash_shift', { p_token: carlo, p_shift_id: am.id, p_denominations: { '500': 1, '100': 4, '50': 1, '20': 2, '5': 1, '1': 3 },
+      p_endorsed_to: ids.cashier.id, p_endorsed_change_fund: 2100, p_endorsed_petty_cash: 1000 })
+    const pm = await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: carlo, p_terminal_id: ids.terminal, p_opening_float: 0, p_change_fund: 2100, p_petty_cash_fund: 1000 })
+    await t.clock(manila('2026-12-05 19:00'))
+    await pay('2', [{ discount_type_id: ids.regular, pax_count: 3 }, { discount_type_id: ids.senior, pax_count: 1 }], [{ method: 'gcash', amount: 1853.43, reference_no: '998877' }])
+    await pay('3', [{ discount_type_id: ids.regular, pax_count: 2 }], [{ method: 'cash', amount: 500 }, { method: 'maya', amount: 498, reference_no: '5566' }])
+    await t.clock(manila('2026-12-05 22:30'))
+    await t.rpc(ids.counter.auth, 'close_cash_shift', { p_token: carlo, p_shift_id: pm.id, p_denominations: { '500': 1 } })
+    const d = await t.rpc(ids.counter.auth, 'get_day_endorsement', { p_branch: ids.candon, p_date: '2026-12-05' }, carlo)
+    expect(d.shifts).toHaveLength(2)
+    expect(d.shifts[0]).toMatchObject({ assisted_by: 'Ben Ramos', endorsed_to: 'Carlo Cruz' })
+    expect(Number(d.shifts[0].counted_cash)).toBe(998)
+    expect(Number(d.shifts[1].pos_sales)).toBe(2851.43)
+    const row = (label: string) => d.rows.filter((r: any) => r.label === label)
+    expect(row('Unlimited').map((r: any) => [Number(r.cash_qty ?? 0), Number(r.online_qty ?? 0), Number(r.split_qty ?? 0)])).toEqual([[2, 3, 2]])
+    expect(Number(row('Senior/PWD')[0].online_amount)).toBe(356.43)
+  })
+})
