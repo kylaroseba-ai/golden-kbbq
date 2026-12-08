@@ -6,7 +6,7 @@ import { hasRole, isManager, useAuth, type Role } from '../lib/auth'
 import { getBackend } from '../lib/backend'
 import { flushOutbox, localDb } from '../lib/outbox'
 import { setServerTime, useLiveRefresh, useNow, useOnline, useRpc } from '../lib/hooks'
-import { Avatar, Logo } from './ui'
+import { AppVersion, Avatar, Logo } from './ui'
 
 type NavItem = { to: string; key: string; label: string; icon: string; roles: Role[] | 'all'; badge?: string; group: string }
 const NAV: NavItem[] = [
@@ -120,6 +120,7 @@ export function Layout() {
               <div className="text-xs text-silver capitalize truncate">{auth.roles.join(" + ")}{auth.who.mode === 'device' ? ` · ${auth.who.device.label}` : ''}</div>
             </div>
           </div>
+          <AppVersion className="mt-3 px-1" />
         </aside>
 
         <div className="flex-1 min-w-0 flex flex-col">
@@ -189,6 +190,7 @@ export function Layout() {
               </NavLink>
             ))}
             {isManager(auth.role) && <NavLink to="/sync" className="rounded-2xl bg-charcoal-800 border border-charcoal-700 p-3 text-center text-sm"><div className="text-xl mb-1">⇅</div>{t('sync')}</NavLink>}
+            <AppVersion className="col-span-3 text-center mt-1" />
           </div>
         </div>
       )}

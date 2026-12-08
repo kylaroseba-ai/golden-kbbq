@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useAuth } from '../lib/auth'
 import { getBackend } from '../lib/backend'
 import { useRpc } from '../lib/hooks'
-import { Avatar, Button, ErrorBox, Field, Logo, inputCls } from '../components/ui'
+import { AppVersion, Avatar, Button, ErrorBox, Field, Logo, inputCls } from '../components/ui'
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
@@ -12,6 +12,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       <div className="w-full max-w-xl">
         <Logo className="h-24 sm:h-28 mx-auto mb-10" />
         {children}
+        <AppVersion className="text-center mt-6" />
       </div>
     </div>
   )

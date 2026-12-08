@@ -42,6 +42,14 @@ export function BackLink({ to, label = 'Back', onClick }: { to?: string; label?:
   )
 }
 
+/** VERSION-1: "Version b3f277e · Dec 8, 1:20 AM" — which build this device runs (commit + build time). */
+export function AppVersion({ className = '' }: { className?: string }) {
+  const v = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : { sha: 'dev', branch: '', built: '' }
+  const when = v.built ? new Date(v.built).toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''
+  const env = v.branch === 'main' ? '' : v.branch ? ` · ${v.branch === 'feat/taft-golive' ? 'TEST' : v.branch}` : ''
+  return <div className={`text-[11px] text-silver/70 select-all ${className}`} title={v.built}>Version {v.sha}{when ? ` · ${when}` : ''}{env}</div>
+}
+
 export function PageHeader({ title, eyebrow, children }: { title: string; eyebrow?: string; children?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-3 mb-6">
