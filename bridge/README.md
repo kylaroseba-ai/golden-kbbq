@@ -169,9 +169,21 @@ The Bridge key is like a password for the Bridge. It's shown **only once**, so d
 
 ---
 
-## Step 7 — Test the cash drawer (15 min) — before the cashier sets up
+## Step 7 — Test on the cashier iPad: open a table, bill out, cash drawer (20 min) — before the cashier sets up
 
-Use the **laptop** (signed in as you). These are **TEST** sales — they don't touch Loyverse.
+Do these tests on the **cashier iPad**, the way the cashier will work from Monday. The **laptop only runs the Bridge** — leave it on.
+These are **TEST** sales — they don't touch Loyverse.
+
+**How it works:** the iPad sends the bill to the system; the Bridge on the laptop picks it up and prints it on the receipt printer (and opens the drawer for cash). The iPad doesn't talk to the printer itself.
+
+**7·0. Open the TEST site on the iPad (don't touch Loyverse):**
+
+1. On the iPad, press the **Home** button (or swipe up) to leave Loyverse. **Don't close or sign out of Loyverse.**
+2. Open **Safari**.
+3. Type **`feat-taft-golive.golden-kbbq.pages.dev`** in the address bar → **Go**.
+4. Cloudflare asks for your **email** → enter it → type the **code** from your email.
+5. Sign in with **your own email and password** (not a staff PIN).
+6. Check the branch at the top says **Taft**.
 
 **7a. Cash sale → drawer opens:**
 
@@ -190,7 +202,7 @@ Use the **laptop** (signed in as you). These are **TEST** sales — they don't t
 
 **7c. Reprint → no drawer:**
 
-1. On that receipt screen, click **Reprint**.
+1. On that receipt screen, tap **Reprint**.
 2. ✅ A receipt marked **\*\*\* REPRINT \*\*\*** prints, the drawer **stays closed**.
 
 **7d. Open drawer (no sale):**
@@ -200,20 +212,26 @@ Use the **laptop** (signed in as you). These are **TEST** sales — they don't t
 3. ✅ The drawer **opens**. Close it.
 4. Close the test shift: **Close shift…** → enter **1** next to **₱1** → **Close shift · handover slip**. (This keeps TEST tidy.)
 
-**If the drawer never opens** (but receipts print):
+**If the drawer never opens** (but receipts print) — fix it on the **laptop**:
 
-1. Open **File Explorer** → go to **`C:\GKBBridge`** → right-click **config.ini** → **Open with → Notepad**.
+1. On the laptop, open **File Explorer** → go to **`C:\GKBBridge`** → right-click **config.ini** → **Open with → Notepad**.
 2. Change `drawer_pin = 2` to `drawer_pin = 5` → **File → Save**.
 3. **Start** → type **Task Scheduler** → open it → **Task Scheduler Library** → right-click **GKB Bridge** → **End**, then right-click again → **Run**.
-4. Repeat test **7a**.
+4. Repeat test **7a** on the iPad.
 
 **Take the ₱1 test money back out of the drawer** when you're done.
+
+**7e. Put the iPad back for service:**
+
+1. In the TEST site, tap **More** → **Sign out** (or the **Sign out** button at the top).
+2. Close the Safari tab: tap the **tabs** button → swipe the tab away.
+3. Press **Home** and open **Loyverse** again, so the cashier sees it as usual.
 
 ---
 
 ## Step 8 — Time clock numbers (10 min) — while staff arrive
 
-1. On the laptop: **Setup → Bridge** → scroll to **ZKTeco time clock**.
+1. On the **laptop** (in Chrome, where you made the Bridge key): **Setup → Bridge** → scroll to **ZKTeco time clock**.
 2. Type each person's number in the box next to their name, then click somewhere else (it saves by itself — you'll see "Saved"):
 
    | Name | Number |
