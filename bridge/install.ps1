@@ -49,6 +49,8 @@ bridge_key = $($key.Trim())
 host = $pHost
 port = $pPort
 drawer_pin = $pin
+; on = print receipts and open the drawer; off = paused (time-clock scans still come in)
+printing = on
 
 [zkteco]
 host = $zHost

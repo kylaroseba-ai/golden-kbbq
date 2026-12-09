@@ -28,7 +28,7 @@ import sys
 import time
 from pathlib import Path
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 HOME = Path(os.environ.get("GKB_BRIDGE_HOME", Path(__file__).resolve().parent))
 MANILA = dt.timezone(dt.timedelta(hours=8))
 log = logging.getLogger("gkb-bridge")
@@ -196,6 +196,8 @@ class Bridge:
         self.cfg = cfg
         p = cfg["printer"]
         self.printer = Printer(p.get("host"), p.getint("port", 9100), drawer_pin=p.getint("drawer_pin", 2))
+        # BRIDGE-1b: printing = off pauses printing and the drawer; scans keep coming in. Jobs wait in the system.
+        self.printing = p.getboolean("printing", fallback=True)
         z = cfg["zkteco"] if cfg.has_section("zkteco") else None
         self.clock = TimeClock(z.get("host"), z.getint("port", 4370), z.getint("comm_key", 0)) if z and z.get("host") else None
         self.system = System(cfg["system"]["bridge_key"])
@@ -248,14 +250,15 @@ class Bridge:
         return result
 
     def heartbeat(self):
-        status, err = self.printer.status()
+        status, err = ("paused", "Printing is switched off in C:\\GKBBridge\\config.ini") if not self.printing else self.printer.status()
         self.info.update(printer=status, printer_error=err)
         r = self.system.rpc("bridge_heartbeat", {"p_info": self.info}) or {}
         f = r.get("zk_import_from")
         self.import_from = dt.datetime.fromisoformat(f.replace("Z", "+00:00")) if f else None
 
     def run(self, once: bool = False):
-        log.info("GKB Bridge %s starting (printer %s, time clock %s)", VERSION, self.printer.host, self.clock.host if self.clock else "—")
+        log.info("GKB Bridge %s starting (printer %s%s, time clock %s)", VERSION, self.printer.host,
+                 "" if self.printing else " — PRINTING PAUSED", self.clock.host if self.clock else "—")
         timers = {"beat": 0.0, "jobs": 0.0, "scans": 0.0}
         every = {"jobs": self.cfg.getfloat("timing", "print_every_s", fallback=2), "beat": 30, "scans": self.cfg.getfloat("timing", "scan_every_s", fallback=60)}
         backoff = 1
@@ -265,7 +268,9 @@ class Bridge:
                 if now >= timers["beat"]:   # first, so the scan start date is known before the first pull
                     self.heartbeat(); timers["beat"] = now + every["beat"]
                 if now >= timers["jobs"]:
-                    self.print_jobs(); timers["jobs"] = now + every["jobs"]
+                    if self.printing:
+                        self.print_jobs()
+                    timers["jobs"] = now + every["jobs"]
                 if now >= timers["scans"]:
                     self.pull_scans(); timers["scans"] = now + every["scans"]
                 backoff = 1

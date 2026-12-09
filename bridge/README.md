@@ -215,7 +215,7 @@ These are **TEST** sales — they don't touch Loyverse.
 
 **If the drawer never opens** (but receipts print) — fix it on the **laptop**:
 
-1. On the laptop, open **File Explorer** → go to **`C:\GKBBridge`** → right-click **config.ini** → **Open with → Notepad**.
+1. On the laptop, open **File Explorer** → go to **`C:\GKBBridge`** → right-click **config.ini** → **Open with → Notepad**. *(If it won't save: see the permission tip in step 10a.)*
 2. Change `drawer_pin = 2` to `drawer_pin = 5` → **File → Save**.
 3. **Start** → type **Task Scheduler** → open it → **Task Scheduler Library** → right-click **GKB Bridge** → **End**, then right-click again → **Run**.
 4. Repeat test **7a** on the iPad.
@@ -265,18 +265,36 @@ These are **TEST** sales — they don't touch Loyverse.
 
 ---
 
-## Step 10 — Before the restaurant opens (by 10:45) ⚠️
+## Step 10 — Pause printing before the restaurant opens (by 10:45) ⚠️
 
-Until go-live (Mon Dec 14), the Bridge is connected to **TEST**. If anyone tests a Taft bill on TEST during service, it would **print at Taft and could open the drawer**. So stop it before opening:
+Until go-live (Mon Dec 14) the Bridge is connected to **TEST**. If anyone tests a Taft bill on TEST during service, it would **print at Taft and could open the drawer**. So we **pause printing** — the Bridge keeps running and keeps bringing in **time-clock scans all day** (a real attendance test on a busy day), but it **won't print or open the drawer**.
+
+**10a. Switch printing off** (on the **laptop**):
+
+1. Open **File Explorer** (the folder icon on the taskbar).
+2. In the address bar at the top, type **`C:\GKBBridge`** and press **Enter**.
+3. Right-click **config.ini** → **Open with** → **Notepad**. *(If Windows says you need permission, open **Notepad** from Start with **right-click → Run as administrator**, then **File → Open** → `C:\GKBBridge\config.ini` — set the file type box to **All files** to see it.)*
+4. Find the line **`printing = on`** and change it to **`printing = off`**.
+5. **File → Save**, then close Notepad.
+
+**10b. Restart the Bridge so it reads the change:**
 
 1. **Start** → type **Task Scheduler** → open it.
 2. Click **Task Scheduler Library** (left side).
 3. Find **GKB Bridge** → right-click → **End**.
-4. Right-click it again → **Disable**.
+4. Right-click it again → **Run**.
 
-It stays off until we install it with the **live (PROD) key on Sunday, Dec 13**. Nothing is lost: the time clock keeps all scans as usual.
+**10c. Check:**
 
-Before you leave, tell the staff: **keep the laptop plugged in and switched on** (don't shut it down).
+1. In Chrome on the laptop, **Setup → Bridge** → press **F5**.
+2. It should say **Status: Online**, **Printer: paused**, **Time clock: ok**.
+3. On the billing and shift pages a grey note says **"Printing is paused"** — that's expected.
+
+**10d. During the day** (from your phone, any time): **Setup → Bridge → Scans in the last 3 days** shows each time-in, break and time-out as staff scan. Odd scans show as **Needs checking** — note anything strange for Claude.
+
+Before you leave, tell the staff: **keep the laptop plugged in and switched on** (don't shut it down or close the lid).
+
+On **Sunday, Dec 13** we reinstall with the live (PROD) key, and printing goes back **on** for Monday.
 
 ---
 

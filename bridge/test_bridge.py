@@ -106,6 +106,19 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual([d["p_ok"] for d in done], [True, True])
         self.assertEqual(br.printer.status(), ("ok", None))
 
+    def test_printing_paused_takes_no_jobs_but_still_beats(self):
+        br = gb.Bridge.__new__(gb.Bridge)
+        br.printer = gb.Printer("127.0.0.1", 9)
+        br.system = StubSystem([{"id": "j1", "kind": "receipt", "payload": RECEIPT, "open_drawer": True}])
+        br.printing, br.clock, br.info = False, None, {}
+        br.state, br.state_file, br.import_from = {}, None, None
+        br.cfg = gb.configparser.ConfigParser(); br.cfg.read_dict({"timing": {"print_every_s": "2", "scan_every_s": "60"}})
+        br.run(once=True)
+        names = [n for n, _ in br.system.calls]
+        self.assertNotIn("bridge_next_jobs", names)          # no job is taken, so nothing prints or opens the drawer
+        self.assertIn("bridge_heartbeat", names)
+        self.assertEqual(br.info["printer"], "paused")
+
     def test_unreachable_printer_is_reported(self):
         br = gb.Bridge.__new__(gb.Bridge)
         s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()   # nothing listening

@@ -18,6 +18,10 @@ export function useBridge() {
 /** Shown on billing and the shift page when the Bridge is installed but not answering. */
 export function BridgeBanner() {
   const b = useBridge()
+  if (b.installed && b.online && b.data?.info?.printer === 'paused') return (
+    <div className="rounded-xl border border-charcoal-600 bg-charcoal-800 p-3 mb-3 text-sm">
+      <strong>Printing is paused.</strong> The GKB Bridge is on but set not to print or open the drawer. Sales are still recorded; receipts wait in the system.
+    </div>)
   if (!b.installed || b.online) return null
   return (
     <div className="rounded-xl border border-warn/50 bg-warn-bg/40 text-warn p-3 mb-3 text-sm">
