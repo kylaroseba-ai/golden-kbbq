@@ -119,3 +119,25 @@ describe('BRIDGE-1 ZKTeco scans', () => {
     await expectCode(t.rpc(ids.phone1.auth, 'import_scans', { p_scans: [], p_source: 'bridge' }), 'FORBIDDEN')
   })
 })
+
+describe('BRIDGE-1c scan start date', () => {
+  it('skips scans before the start date (Bridge and USB); the Bridge learns the date with its heartbeat', async () => {
+    await t.rpc(ids.manager.auth, 'set_zk_number', { p_branch: ids.candon, p_user_id: ids.server1.id, p_number: 7 })
+    await t.rpc(ids.manager.auth, 'set_zk_start', { p_branch: ids.candon, p_date: '2026-12-05' })
+    await t.clock(manila('2026-12-05 15:00'))
+    const r = await t.rpc(bridge.auth, 'import_scans', { p_source: 'bridge', p_scans: [
+      { zk_number: 7, scanned_at: '2026-09-01T10:00:00+08:00', punch: 0 },
+      { zk_number: 7, scanned_at: '2026-12-04T23:59:00+08:00', punch: 1 },
+      { zk_number: 7, scanned_at: '2026-12-05T10:00:00+08:00', punch: 0 }] })
+    expect(r).toMatchObject({ new: 1, recorded: 1, old: 2 })
+    expect(Number((await t.one<any>(`select count(*) n from zk_scans where branch_id = $1`, [ids.candon])).n)).toBe(1)
+    const usb = await t.rpc(ids.manager.auth, 'import_scans', { p_source: 'usb', p_branch: ids.candon,
+      p_scans: [{ zk_number: 7, scanned_at: '2026-11-30T10:00:00+08:00', punch: 0 }] })
+    expect(usb.old).toBe(1)
+    const hb = await t.rpc(bridge.auth, 'bridge_heartbeat', { p_info: {} })
+    expect(new Date(hb.zk_import_from).toISOString()).toBe('2026-12-04T20:00:00.000Z')   // Dec 5, 4:00 AM Manila (start of the business day)
+    await t.rpc(ids.manager.auth, 'set_zk_start', { p_branch: ids.candon, p_date: null })
+    expect((await t.rpc(bridge.auth, 'bridge_heartbeat', { p_info: {} })).zk_import_from).toBeNull()
+  })
+})
+

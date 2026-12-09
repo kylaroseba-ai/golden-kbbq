@@ -28,7 +28,7 @@ import sys
 import time
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 HOME = Path(os.environ.get("GKB_BRIDGE_HOME", Path(__file__).resolve().parent))
 MANILA = dt.timezone(dt.timedelta(hours=8))
 log = logging.getLogger("gkb-bridge")
@@ -161,6 +161,19 @@ def scans_since(records, since: dt.datetime | None) -> list[dict]:
     return out
 
 
+def scan_window_start(last_scan: str | None, import_from: dt.datetime | None, now: dt.datetime) -> dt.datetime:
+    """Which scans to send (BRIDGE-1c). The time clock keeps months of history; we never send it all.
+    Normally: from 10 minutes before the last scan sent. On the very first run: from the start of today (Manila).
+    Never before the branch's start date set in the app (Setup -> Bridge)."""
+    if last_scan:
+        start = dt.datetime.fromisoformat(last_scan) - dt.timedelta(minutes=10)
+    else:
+        start = now.astimezone(MANILA).replace(hour=0, minute=0, second=0, microsecond=0)
+    if import_from and import_from > start:
+        start = import_from
+    return start
+
+
 class TimeClock:
     def __init__(self, host: str, port: int, comm_key: int):
         self.host, self.port, self.comm_key = host, port, comm_key
@@ -189,6 +202,7 @@ class Bridge:
         self.state_file = HOME / "state.json"
         self.state = json.loads(self.state_file.read_text()) if self.state_file.exists() else {}
         self.info = {"version": VERSION, "host": socket.gethostname()}
+        self.import_from: dt.datetime | None = None   # the branch's scan start date, from the heartbeat (BRIDGE-1c)
 
     def save_state(self):
         self.state_file.write_text(json.dumps(self.state))
@@ -220,8 +234,7 @@ class Bridge:
         dtime = device_time.replace(tzinfo=MANILA) if device_time and not device_time.tzinfo else device_time
         self.info.update(zk="ok", zk_error=None, zk_last_pull=now.isoformat(),
                          zk_clock_drift_s=round((dtime - now).total_seconds()) if dtime else None)
-        since = dt.datetime.fromisoformat(self.state["last_scan"]) - dt.timedelta(minutes=10) if self.state.get("last_scan") else None
-        scans = scans_since(records, since)
+        scans = scans_since(records, scan_window_start(self.state.get("last_scan"), self.import_from, now))
         if not scans:
             return {"new": 0}
         result = {"new": 0, "recorded": 0, "flagged": 0, "unknown": 0}
@@ -237,22 +250,24 @@ class Bridge:
     def heartbeat(self):
         status, err = self.printer.status()
         self.info.update(printer=status, printer_error=err)
-        self.system.rpc("bridge_heartbeat", {"p_info": self.info})
+        r = self.system.rpc("bridge_heartbeat", {"p_info": self.info}) or {}
+        f = r.get("zk_import_from")
+        self.import_from = dt.datetime.fromisoformat(f.replace("Z", "+00:00")) if f else None
 
     def run(self, once: bool = False):
         log.info("GKB Bridge %s starting (printer %s, time clock %s)", VERSION, self.printer.host, self.clock.host if self.clock else "—")
-        timers = {"jobs": 0.0, "beat": 0.0, "scans": 0.0}
+        timers = {"beat": 0.0, "jobs": 0.0, "scans": 0.0}
         every = {"jobs": self.cfg.getfloat("timing", "print_every_s", fallback=2), "beat": 30, "scans": self.cfg.getfloat("timing", "scan_every_s", fallback=60)}
         backoff = 1
         while True:
             try:
                 now = time.monotonic()
+                if now >= timers["beat"]:   # first, so the scan start date is known before the first pull
+                    self.heartbeat(); timers["beat"] = now + every["beat"]
                 if now >= timers["jobs"]:
                     self.print_jobs(); timers["jobs"] = now + every["jobs"]
                 if now >= timers["scans"]:
                     self.pull_scans(); timers["scans"] = now + every["scans"]
-                if now >= timers["beat"]:
-                    self.heartbeat(); timers["beat"] = now + every["beat"]
                 backoff = 1
                 if once:
                     return

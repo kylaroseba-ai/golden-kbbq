@@ -73,6 +73,21 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(out, [{"zk_number": 7, "scanned_at": "2026-12-10T10:00:00+08:00", "punch": 0}])
 
 
+class ScanWindowTests(unittest.TestCase):
+    NOW = dt.datetime(2026, 12, 10, 9, 30, tzinfo=gb.MANILA)
+
+    def test_first_run_reads_today_only(self):
+        self.assertEqual(gb.scan_window_start(None, None, self.NOW), dt.datetime(2026, 12, 10, 0, 0, tzinfo=gb.MANILA))
+
+    def test_after_that_from_the_last_scan(self):
+        self.assertEqual(gb.scan_window_start("2026-12-10T09:20:00+08:00", None, self.NOW), dt.datetime(2026, 12, 10, 9, 10, tzinfo=gb.MANILA))
+
+    def test_never_before_the_start_date(self):
+        start = dt.datetime(2026, 12, 14, 4, 0, tzinfo=gb.MANILA)
+        self.assertEqual(gb.scan_window_start(None, start, self.NOW), start)
+        self.assertEqual(gb.scan_window_start("2026-12-10T09:20:00+08:00", start, self.NOW), start)
+
+
 class BridgeTests(unittest.TestCase):
     def test_prints_jobs_and_reports_back(self):
         fp = FakePrinter()

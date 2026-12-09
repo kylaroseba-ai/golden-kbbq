@@ -97,6 +97,8 @@ The Bridge key is like a password for the Bridge. It's shown **only once**, so d
 5. Go to **Setup** → tab **Bridge**.
 6. Leave the name **"Taft laptop (GKB Bridge)"** and click **Create Bridge key** → **OK**.
 7. A box appears with a long key. Click **Copy**. **Keep this Chrome tab open.**
+8. On the same page, scroll down to **ZKTeco time clock** → **Bring in scans from (date)**. It should show **Dec 10, 2026** (already set for TEST). If it's empty, pick **today's date** and click **Save**.
+   *Why:* the time clock keeps months of old scans. This makes sure only today's scans come into the system.
 
 > Don't paste the key into chat, email or notes. It goes only into the installer in step 5.
 
@@ -239,7 +241,7 @@ Use the **laptop** (signed in as you). These are **TEST** sales — they don't t
 2. On the ZKTeco: **M/OK** → admin fingerprint → **USB Manager** (or **Data Mgt. → USB**) → **Download** → **Attendance Data** (*AttLog*). Wait for "Download success".
 3. Take the stick to the laptop. You'll find a file like **`1_attlog.dat`**.
 4. **Setup → Bridge → Bring in scans from a USB file** → choose that file.
-5. It should say *"N scans from … to …"* → click **Bring in**. Most will say *already in* (the Bridge already read them) — that's fine; it proves the file works.
+5. It should say *"N scans from … to …"* → click **Bring in**. The message will say most were **before the start date (skipped)** or already in — that's fine; it proves the file can be read.
 6. If it says **"No scans found"**, send a photo of the file name to Claude (don't send the file itself).
 
 ---

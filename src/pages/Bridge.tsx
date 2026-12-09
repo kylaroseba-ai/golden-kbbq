@@ -112,6 +112,7 @@ function TimeClockAdmin() {
   const zk = useRpc<any>('get_zk_scans', { p_branch: auth.branchId, p_days: 3 }, { enabled: !!auth.branchId })
   const people = useRpc<any[]>('list_people', { p_branch: auth.branchId }, { enabled: !!auth.branchId })
   const [ignore, setIgnore] = useState<string | null>(null)
+  const [start, setStart] = useState<string | null>(null)
   const [file, setFile] = useState<{ name: string; scans: ReturnType<typeof parseAttlog> } | null>(null)
   const nums = new Map<string, number>((zk.data?.numbers ?? []).map((n: any) => [n.user_id, n.zk_number]))
   const ign: string = ignore ?? (zk.data?.ignore ?? []).join(', ')
@@ -137,6 +138,14 @@ function TimeClockAdmin() {
             .then(() => { toast('Saved', 'ok'); setIgnore(null); zk.refetch() }).catch((e) => toast(e.message, 'error'))}>Save</Button></div>
       </Field>
 
+      <Field label="Bring in scans from (date)" hint="The time clock keeps months of scans. Only scans from this date on are brought in — set it to the first day the system is used (TEST: Dec 10 · live: Dec 14, go-live).">
+        <div className="flex gap-2">
+          <input type="date" className={inputCls} value={start ?? (zk.data?.import_from ?? '')} onChange={(e) => setStart(e.target.value)} />
+          <Button onClick={() => mutate('set_zk_start', { p_branch: auth.branchId, p_date: (start ?? '') || null })
+            .then(() => { toast('Saved', 'ok'); setStart(null); zk.refetch() }).catch((e) => toast(e.message, 'error'))}>Save</Button></div>
+        {!zk.data?.import_from && <p className="text-warn text-xs mt-1">Not set: on its first start the Bridge only reads today's scans, but set a date to be safe.</p>}
+      </Field>
+
       <div className="mt-4 border-t border-charcoal-700 pt-3">
         <h4 className="font-semibold mb-1">Bring in scans from a USB file</h4>
         <p className="text-sm text-silver mb-2">Backup when the Bridge can't reach the time clock: on the ZKTeco, export attendance to a USB stick, then choose the file here (…attlog.dat). Scans already in are skipped.</p>
@@ -149,7 +158,7 @@ function TimeClockAdmin() {
             {file.scans.length === 0 ? <p className="text-bad">No scans found in {file.name}. Is it the attendance file?</p> : <>
               <p>{file.name}: {file.scans.length} scans from {dateTime(file.scans[0].scanned_at)} to {dateTime(file.scans[file.scans.length - 1].scanned_at)}.</p>
               <Button variant="gold" className="mt-2" onClick={() => mutate('import_scans', { p_scans: file.scans, p_source: 'usb', p_branch: auth.branchId })
-                .then((r) => { toast(`New ${r.result.new} · recorded ${r.result.recorded} · to check ${r.result.flagged} · unknown ${r.result.unknown}`, 'ok'); setFile(null); zk.refetch() })
+                .then((r) => { toast(`New ${r.result.new} · recorded ${r.result.recorded} · to check ${r.result.flagged} · unknown ${r.result.unknown}${r.result.old ? ` · ${r.result.old} before the start date (skipped)` : ''}`, 'ok'); setFile(null); zk.refetch() })
                 .catch((x) => toast(x.message, 'error'))}>Bring in {file.scans.length} scans</Button></>}
           </div>)}
       </div>
