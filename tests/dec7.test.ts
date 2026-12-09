@@ -192,3 +192,18 @@ describe('RES-BADGE-1 reservations badge', () => {
     await expectCode(t.rpc(ids.manager.auth, 'close_past_booking', { p_reservation_id: fut.id, p_status: 'no_show' }), 'BAD_STATE')
   })
 })
+
+describe('SHIFT-REQ-1 open shift before settling', () => {
+  it('the cashier station needs an open shift to settle; opening tables does not', async () => {
+    const ben = await t.pin(ids.phone1, ids.server1)
+    const carlo = await t.pin(ids.counter, ids.cashier)
+    const sid = await open(ben, '8', [{ discount_type_id: ids.regular, pax_count: 2 }])   // no shift needed to open a table
+    const pay = () => t.rpc(ids.counter.auth, 'settle_bill', { p_client_uuid: uuid(), p_token: carlo, p_session_id: sid,
+      p_terminal_id: ids.terminal, p_payments: [{ method: 'cash', amount: 998 }] })
+    await expectCode(pay(), 'NO_SHIFT')
+    await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: carlo, p_terminal_id: ids.terminal, p_opening_float: 0 })
+    const r = await pay()
+    expect(r.invoice_id).toBeTruthy()
+  })
+})
+

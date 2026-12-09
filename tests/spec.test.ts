@@ -240,6 +240,7 @@ describe('§6 POS', () => {
     await t.db.query(`update branches set settings = settings || '{"receipt_mode":"bir"}' where id = $1`, [ids.candon])
     const server = await t.pin(ids.phone1, ids.server1)
     const cashier = await t.pin(ids.counter, ids.cashier)
+    await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: cashier, p_terminal_id: ids.terminal, p_opening_float: 0 })   // SHIFT-REQ-1
     const settle = (s: string, opts: Record<string, unknown> = {}, device = ids.counter, token = cashier) =>
       t.rpc(device.auth, 'settle_bill', { p_client_uuid: uuid(), p_token: token, p_session_id: s, p_terminal_id: ids.terminal,
         p_payments: [{ method: 'cash', amount: 5000 }], ...opts })
@@ -277,6 +278,7 @@ describe('§6 POS', () => {
   it('6.7 SC/PWD guests need name and ID on the invoice', async () => {
     const server = await t.pin(ids.phone1, ids.server1)
     const cashier = await t.pin(ids.counter, ids.cashier)
+    await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: cashier, p_terminal_id: ids.terminal, p_opening_float: 0 })   // SHIFT-REQ-1
     const s = await openTable(server, '15', '2026-12-05 18:00', ids.unliPork, [{ discount_type_id: ids.senior, pax_count: 1 }])
     const args = { p_client_uuid: uuid(), p_token: cashier, p_session_id: s, p_terminal_id: ids.terminal, p_manual_booklet_no: 'BK-9',
       p_payments: [{ method: 'gcash', amount: 427.86, reference_no: 'GC123' }] }   // one guest → solo price ₱599, SC/PWD ₱427.86

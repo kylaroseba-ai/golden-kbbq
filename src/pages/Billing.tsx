@@ -32,6 +32,9 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
   const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, staleTime: 60_000 })
   const [totals, setTotals] = useState<any>(null)
   const [busy, setBusy] = useState(false)
+  // SHIFT-REQ-1: on the cashier station a bill is settled only while a cashier shift is open (every payment lands in a count)
+  const openShift = useRpc<any>('get_open_shift', { p_terminal_id: terminal?.id }, { enabled: !!terminal?.id, refetchInterval: 30_000 })
+  const needsShift = !!terminal?.id && openShift.isSuccess && !openShift.data
   const [payments, setPayments] = useState<{ method: string; amount: string; reference_no: string }[]>([{ method: 'cash', amount: '', reference_no: '' }])
   const [scpwd, setScpwd] = useState<{ kind: string; full_name: string; id_number: string }[]>([])
   const [booklet, setBooklet] = useState('')
@@ -178,8 +181,13 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
           </Field>
         )}
         <ErrorBox error={err} />
+        {needsShift && (
+          <div className="rounded-xl border border-warn/50 bg-warn-bg/40 text-warn p-3 mb-3 text-sm flex flex-wrap items-center gap-3">
+            <span className="flex-1"><strong>Open your cashier shift first.</strong> Every payment belongs to a shift's cash count.</span>
+            <Button onClick={() => nav('/shift')}>Open shift</Button>
+          </div>)}
         {!payments.every(refOk) && <p className="text-warn text-sm mb-2">Type the GCash / Maya / card reference no. (at least the last 4 digits).</p>}
-        <Button variant="ok" big className="w-full" disabled={busy || paid < due || !payments.filter((p) => Number(p.amount) > 0).every(refOk) || (!official && !internal && !booklet)} onClick={settle}>Settle {peso(due)}</Button>
+        <Button variant="ok" big className="w-full" disabled={busy || needsShift || paid < due || !payments.filter((p) => Number(p.amount) > 0).every(refOk) || (!official && !internal && !booklet)} onClick={settle}>Settle {peso(due)}</Button>
         <p className="text-xs text-silver mt-2">Manager discount or comps need a manager PIN at order time.</p>
       </Card>
     </div>
