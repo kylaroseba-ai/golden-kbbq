@@ -22,6 +22,7 @@ Tick each one:
 - [ ] **ZKTeco Comm Key** — the number set on the time clock. You type it **only into the installer on the laptop**. Never send it in chat, text or email.
 - [ ] **₱1 coin** (plus a few coins for change) — for the cash drawer test.
 - [ ] **Your phone**, signed in to the TEST site: `feat-taft-golive.golden-kbbq.pages.dev`.
+- [ ] **The TEST login** "Manager Taft test" (`manager.taft.test@example.com`) — copy its password from `TEST_ACCOUNTS.local` on your Mac into your phone's notes. You'll use it on the laptop and the iPad.
 - [ ] **The Bridge files** — the `GKB-Bridge.zip` file on a **USB stick** (or emailed to yourself so you can download it on the laptop).
 - [ ] *(Optional)* an empty **USB stick** for the time-clock file test (step 9).
 - [ ] Tell JD: **no test bills for the Taft branch on TEST tomorrow during opening hours.**
@@ -91,8 +92,8 @@ Tick each one:
 The Bridge key is like a password for the Bridge. It's shown **only once**, so do steps 4 and 5 back to back.
 
 1. On the **laptop**, in Chrome, open **`feat-taft-golive.golden-kbbq.pages.dev`**.
-2. Cloudflare asks for your **email** → enter it → open your email → type the **code** it sent.
-3. Sign in with **your own email and password** (your admin login — not a staff PIN).
+2. Cloudflare asks for your **email** → enter **your real email** → open your email → type the **code** it sent. (This is only the lock on the TEST site.)
+3. On the Golden Korean BBQ sign-in screen, use the **TEST account "Manager Taft test"**: email **`manager.taft.test@example.com`**, password from **`TEST_ACCOUNTS.local`** (in the project folder on your Mac — copy it to your phone's notes before you leave). Your own email has no account on TEST; it works on the live system from Sunday.
 4. Check the branch at the top says **Taft**.
 5. Go to **Setup** → tab **Bridge**.
 6. Leave the name **"Taft laptop (GKB Bridge)"** and click **Create Bridge key** → **OK**.
@@ -181,8 +182,8 @@ These are **TEST** sales — they don't touch Loyverse.
 1. On the iPad, press the **Home** button (or swipe up) to leave Loyverse. **Don't close or sign out of Loyverse.**
 2. Open **Safari**.
 3. Type **`feat-taft-golive.golden-kbbq.pages.dev`** in the address bar → **Go**.
-4. Cloudflare asks for your **email** → enter it → type the **code** from your email.
-5. Sign in with **your own email and password** (not a staff PIN).
+4. Cloudflare asks for your **email** → enter **your real email** → type the **code** from your email.
+5. Sign in with the same TEST account: **`manager.taft.test@example.com`** and its password (from your notes).
 6. Check the branch at the top says **Taft**.
 
 **7a. Cash sale → drawer opens:**
