@@ -1,32 +1,263 @@
-# GKB Bridge — Taft laptop
+# GKB Bridge — step-by-step setup at Taft
 
-The Bridge is a small program on the Taft laptop (Windows 11, ASUS TUF). While the laptop is on it:
+The **GKB Bridge** is a small program on the Taft laptop. While the laptop is on, it:
 
-- prints receipts, shift reports and the Cash Endorsement Form on the **LogicOwl OJ-8030** (LAN, 192.168.1.102:9100);
-- opens the **cash drawer** (wired to the printer) only for **cash payments**, or for **Open drawer** with a manager PIN and a reason. Reprints never open it. A drawer kick that waited more than 2 minutes (printer or laptop was off) is dropped; the receipt still prints;
-- pulls fingerprint scans from the **ZKTeco WL20** (192.168.1.17:4370, Comm Key) every minute;
-- tells the app it's alive every 30 s. The app shows **"Printer offline"** on billing and the shift page if it stops.
+- prints receipts, shift reports and handover slips on the **LogicOwl receipt printer** (192.168.1.102);
+- opens the **cash drawer** only for **cash** payments, or for **Open drawer** (manager PIN + reason). Reprints never open it;
+- reads fingerprint scans from the **ZKTeco** time clock (192.168.1.17) every minute;
+- tells the app it's alive. If it stops, the app shows **"Printer offline"**.
 
-Nothing in the restaurant depends on it to record sales: if the Bridge or printer is down, sales are still recorded, receipts wait and print when it's back, and the BIR booklet is the backup.
+Sales are always recorded in the system even if the Bridge or printer is down — receipts wait and print when it's back, and the BIR booklet is the backup.
 
-## On-site setup (Thu Dec 10)
+Plan about **2 to 2½ hours**. At Taft, start around **8:00–8:30 AM** and be **out of the counter area by 10:30–10:45 AM** (Taft opens at 11:00).
 
-**Before:** bring the PLDT router's admin login.
+---
 
-1. **Router:** reserve the addresses so they never change — ZKTeco **192.168.1.17**, printer **192.168.1.102** (DHCP reservation by MAC address).
-2. **Python:** on the laptop, install Python 3.12 from python.org (tick *Add python.exe to PATH*).
-3. **Bridge key:** sign in to the app on the laptop with a **manager email** → Setup → **Bridge** → *Create Bridge key*. Copy it (shown once).
-4. **Install:** copy this `bridge` folder to the laptop, open PowerShell **as administrator** in it, and run:
+## Before you leave home
+
+Tick each one:
+
+- [ ] **Router login** — the PLDT router's admin username and password (usually on a sticker under or behind the router; otherwise ask PLDT).
+- [ ] **Laptop's Windows password** — and the account must be an **administrator** (it usually is the main account).
+- [ ] **ZKTeco Comm Key** — the number set on the time clock. You type it **only into the installer on the laptop**. Never send it in chat, text or email.
+- [ ] **₱1 coin** (plus a few coins for change) — for the cash drawer test.
+- [ ] **Your phone**, signed in to the TEST site: `feat-taft-golive.golden-kbbq.pages.dev`.
+- [ ] **The Bridge files** — the `GKB-Bridge.zip` file on a **USB stick** (or emailed to yourself so you can download it on the laptop).
+- [ ] *(Optional)* an empty **USB stick** for the time-clock file test (step 9).
+- [ ] Tell JD: **no test bills for the Taft branch on TEST tomorrow during opening hours.**
+
+---
+
+## Step 0 — Get the laptop ready (5 min)
+
+1. Plug the laptop into its **charger**.
+2. Click the **Wi-Fi icon** (bottom-right of the screen, next to the clock). Make sure it's connected to **PLDTHOMEFIBRwZu2t** — the same Wi-Fi the time clock uses.
+3. Open **Google Chrome** (or Edge). Check the internet works (open any website).
+
+---
+
+## Step 1 — Router: keep the printer and time clock on fixed addresses (15–30 min)
+
+**Why:** the Bridge looks for the printer at **192.168.1.102** and the time clock at **192.168.1.17**. After a power outage the router could give them different addresses, and printing/scans would stop. A *reservation* tells the router to always give them the same address.
+
+**1a. Find the two MAC addresses** (a MAC address looks like `AA:BB:CC:11:22:33`):
+
+- **Printer:** turn the printer **off**. Hold down the **FEED** button and turn it back **on**; let go after a second. It prints a **self-test page** — look for **MAC** (and **IP** should say 192.168.1.102). Keep the page.
+- **Time clock:** on the ZKTeco press **M/OK** → (admin fingerprint: Paulo or Love) → **Comm.** → **Wireless Network** → choose **PLDTHOMEFIBRwZu2t** → **Details** (or **System Info → Device Info**). Note the **MAC**. If you can't find it there, skip it — you'll see it in the router's list in step 1b.
+
+**1b. Open the router page:**
+
+1. In Chrome, type **`192.168.1.1`** in the address bar and press **Enter**.
+2. Sign in with the **router login**.
+3. Find the list of connected devices. It's usually under one of: **Status → LAN** / **DHCP Clients** / **Connected Devices** / **Device List** / **Network → LAN**.
+4. Find the rows with **192.168.1.102** (printer) and **192.168.1.17** (time clock). Check their MAC addresses match what you noted (or note them here).
+
+**1c. Add the reservations:**
+
+1. Go to the DHCP settings. Look for: **LAN → DHCP Server** / **DHCP Binding** / **Static IP** / **Address Reservation** / **IP-MAC Binding**.
+2. Click **Add** (or **New**) and enter:
+   - MAC of the **time clock** → IP **192.168.1.17**
+3. **Add** again:
+   - MAC of the **printer** → IP **192.168.1.102**
+4. Click **Save** / **Apply**. **Do not restart the router** — it's not needed.
+
+> **Stuck?** Menu names differ between PLDT router models. Take a photo of the router's menu and send it to Claude. If you can't sign in at all, **skip this step** — everything still works today; it just protects against a future address change.
+
+---
+
+## Step 2 — Install Python on the laptop (10 min)
+
+1. In Chrome go to **python.org/downloads/windows**.
+2. Under **Stable Releases**, find **Python 3.12.x** and click **Windows installer (64-bit)**. It downloads a file like `python-3.12.8-amd64.exe`.
+3. Open the downloaded file.
+4. On the first screen, **tick the box at the bottom: "Add python.exe to PATH"**. ⚠️ Don't miss this.
+5. Click **Install Now**. If Windows asks "Do you want to allow this app to make changes?" click **Yes**.
+6. Wait until it says **Setup was successful**, then click **Close**.
+
+**Check it worked:** click **Start**, type **PowerShell**, open **Windows PowerShell**, type `py --version` and press **Enter**. It should say `Python 3.12.x`. Close that window.
+
+---
+
+## Step 3 — Put the Bridge files on the laptop (5 min)
+
+1. Plug in the USB stick (or download `GKB-Bridge.zip` from your email).
+2. Copy **`GKB-Bridge.zip`** to the laptop's **Desktop**.
+3. **Right-click** the zip → **Extract All…** → **Extract**. You now have a folder on the Desktop called **`GKB-Bridge`**. Inside it you should see `install.ps1`, `gkb_bridge.py`, `requirements.txt` and this README.
+
+---
+
+## Step 4 — Create the Bridge key in the app (5 min)
+
+The Bridge key is like a password for the Bridge. It's shown **only once**, so do steps 4 and 5 back to back.
+
+1. On the **laptop**, in Chrome, open **`feat-taft-golive.golden-kbbq.pages.dev`**.
+2. Cloudflare asks for your **email** → enter it → open your email → type the **code** it sent.
+3. Sign in with **your own email and password** (your admin login — not a staff PIN).
+4. Check the branch at the top says **Taft**.
+5. Go to **Setup** → tab **Bridge**.
+6. Leave the name **"Taft laptop (GKB Bridge)"** and click **Create Bridge key** → **OK**.
+7. A box appears with a long key. Click **Copy**. **Keep this Chrome tab open.**
+
+> Don't paste the key into chat, email or notes. It goes only into the installer in step 5.
+
+---
+
+## Step 5 — Run the installer (15–20 min)
+
+**5a. Open PowerShell as administrator:**
+
+1. Click **Start**, type **PowerShell**.
+2. **Right-click** **Windows PowerShell** → **Run as administrator** → **Yes**.
+3. A blue/black window opens. Type this and press **Enter** (goes to the folder):
 
    ```
-   Set-ExecutionPolicy -Scope Process Bypass; .\install.ps1
+   cd $HOME\Desktop\GKB-Bridge
    ```
 
-   Paste the Bridge key; keep the suggested printer/ZKTeco addresses; type the **Comm Key** (stays on the laptop). Say **y** to the test print, the time-clock read and *keep the laptop awake*.
-5. **Check in the app** (Setup → Bridge): Status *Online*, Printer *ok*, Time clock *ok*. Press **Test print**.
-6. **Drawer:** do a ₱1 cash test sale → receipt prints and the drawer opens. A GCash sale → receipt only. Reprint → no drawer. **Open drawer** on the Cashier shift page → asks for reason + manager PIN, drawer opens, and it's listed on the shift report. If the drawer doesn't open, edit `C:\GKBBridge\config.ini` → `drawer_pin = 5`, then restart the task (Task Scheduler → GKB Bridge → End, Run).
-7. **Time clock** (Setup → Bridge → ZKTeco time clock): enter each person's number — 4 Jessie, 5 Annalyn, 7 Robin, 8 Mary Rose, 9 Jenny, 10 Norjay, 16 Elbe, 12 Zion (admin, not timed). Ignore list: **1, 2** (Paulo, Love). A staff member scans → it appears under *Scans* within a minute as *Recorded*.
-8. Check the ZKTeco's clock is right (the Bridge reports the difference as `zk_clock_drift_s`).
+4. Then type this and press **Enter** (allows the installer to run this one time):
+
+   ```
+   Set-ExecutionPolicy -Scope Process Bypass
+   ```
+
+   If it asks *"Do you want to change the execution policy?"* type **Y** and **Enter**.
+
+5. Start the installer — type this and press **Enter**:
+
+   ```
+   .\install.ps1
+   ```
+
+**5b. It installs the libraries** (1–3 minutes, needs internet). Wait.
+
+**5c. Answer the questions.** For each one, the answer in **[brackets]** is used if you just press **Enter**:
+
+| It asks | You do |
+|---|---|
+| **Bridge key** | **Right-click** inside the window once (that pastes the key you copied). Press **Enter**. |
+| **Receipt printer IP [192.168.1.102]** | Press **Enter** |
+| **Receipt printer port [9100]** | Press **Enter** |
+| **Cash drawer pin (2 or 5) [2]** | Press **Enter** |
+| **ZKTeco IP [192.168.1.17]** | Press **Enter** |
+| **ZKTeco port [4370]** | Press **Enter** |
+| **ZKTeco Comm Key** | Type the Comm Key (nothing shows while you type — that's normal). Press **Enter**. |
+| **Print a test slip now? (y/n) [y]** | Press **Enter** → a slip **"GKB BRIDGE TEST PRINT"** should come out of the printer. |
+| **Read the time clock now? (y/n) [y]** | Press **Enter** → it shows how many scans the time clock has and the last few. |
+| **Keep the laptop awake when plugged in…? [y]** | Press **Enter** (the Bridge stops if the laptop sleeps). |
+
+**5d. Done** when you see in green: **"GKB Bridge is running."** You can close the window.
+
+**If something goes wrong:**
+
+- *"Python is not installed"* → close PowerShell, open it again as administrator (step 5a), and retry. If it still says so, reinstall Python and make sure **Add python.exe to PATH** is ticked.
+- *Test slip doesn't print* → is the printer on, with paper, and the network cable plugged in? Check the self-test page says IP **192.168.1.102**.
+- *Time clock read fails* (error about connecting or "unauthenticated") → the Comm Key may be wrong, or the time clock isn't on the Wi-Fi. Run the installer again (step 5a, 5) and re-enter the Comm Key.
+- Take a photo of the error and send it to Claude.
+
+---
+
+## Step 6 — Check it in the app (2 min)
+
+1. Back in Chrome (the tab from step 4), press **F5** to refresh **Setup → Bridge**.
+2. Within a minute it should show:
+   - **Status: Online**
+   - **Printer: ok**
+   - **Time clock: ok**
+3. Click **Test print** → a slip prints.
+
+---
+
+## Step 7 — Test the cash drawer (15 min) — before the cashier sets up
+
+Use the **laptop** (signed in as you). These are **TEST** sales — they don't touch Loyverse.
+
+**7a. Cash sale → drawer opens:**
+
+1. **Tables & POS** → tap a free table (e.g. **T20**).
+2. Choose **Lunch / sets** (no refills), leave 1 guest, tap **Open table**.
+3. Tab **Order** → under **Extra**, tap **Radish** → type price **1** → **Send order**.
+4. Tab **Bill** → **Bill out** → payment **Cash**, amount **1** → **Settle ₱1.00**.
+5. ✅ The receipt **prints** and the **drawer opens**. Put the ₱1 in the drawer and close it.
+
+**7b. GCash sale → no drawer:**
+
+1. Another free table (e.g. **T19**) → **Lunch / sets** → **Open table**.
+2. **Order** → **Extra** → **Radish** → price **1** → **Send order**.
+3. **Bill** → **Bill out** → change payment to **GCash**, amount **1**, reference **1234** → **Settle**.
+4. ✅ The receipt **prints**, the drawer **stays closed**.
+
+**7c. Reprint → no drawer:**
+
+1. On that receipt screen, click **Reprint**.
+2. ✅ A receipt marked **\*\*\* REPRINT \*\*\*** prints, the drawer **stays closed**.
+
+**7d. Open drawer (no sale):**
+
+1. **Cashier shift** → if no shift is open: leave the fields, click **Open shift**.
+2. Click **Open drawer** → reason: `Test` → **OK**.
+3. ✅ The drawer **opens**. Close it.
+4. Close the test shift: **Close shift…** → enter **1** next to **₱1** → **Close shift · handover slip**. (This keeps TEST tidy.)
+
+**If the drawer never opens** (but receipts print):
+
+1. Open **File Explorer** → go to **`C:\GKBBridge`** → right-click **config.ini** → **Open with → Notepad**.
+2. Change `drawer_pin = 2` to `drawer_pin = 5` → **File → Save**.
+3. **Start** → type **Task Scheduler** → open it → **Task Scheduler Library** → right-click **GKB Bridge** → **End**, then right-click again → **Run**.
+4. Repeat test **7a**.
+
+**Take the ₱1 test money back out of the drawer** when you're done.
+
+---
+
+## Step 8 — Time clock numbers (10 min) — while staff arrive
+
+1. On the laptop: **Setup → Bridge** → scroll to **ZKTeco time clock**.
+2. Type each person's number in the box next to their name, then click somewhere else (it saves by itself — you'll see "Saved"):
+
+   | Name | Number |
+   |---|---|
+   | Jessie Dayawon | 4 |
+   | Annalyn Roxas | 5 |
+   | Robin | 7 |
+   | Mary Rose Guevarra | 8 |
+   | Jenny | 9 |
+   | Norjay Magboo | 10 |
+   | Elbe | 16 |
+   | Zion | 12 *(admin — scans are kept but she isn't timed)* |
+
+3. **Numbers to ignore:** type `1, 2` (Paulo, Love) → **Save**.
+4. When a staff member **times in on the ZKTeco as usual**, wait **1–2 minutes**, press **F5**, and look at **Scans in the last 3 days**:
+   - **Recorded** (green) ✅
+   - **Needs checking** (red) → read the note (e.g. "Check-in, but already timed in"). That's the system catching an odd scan — fine for today.
+   - **Unknown number** → that number isn't entered yet; add it in the list above.
+
+---
+
+## Step 9 — *(Optional)* USB file from the time clock (10 min)
+
+1. Plug the empty USB stick into the **ZKTeco** (USB port on the side or bottom).
+2. On the ZKTeco: **M/OK** → admin fingerprint → **USB Manager** (or **Data Mgt. → USB**) → **Download** → **Attendance Data** (*AttLog*). Wait for "Download success".
+3. Take the stick to the laptop. You'll find a file like **`1_attlog.dat`**.
+4. **Setup → Bridge → Bring in scans from a USB file** → choose that file.
+5. It should say *"N scans from … to …"* → click **Bring in**. Most will say *already in* (the Bridge already read them) — that's fine; it proves the file works.
+6. If it says **"No scans found"**, send a photo of the file name to Claude (don't send the file itself).
+
+---
+
+## Step 10 — Before the restaurant opens (by 10:45) ⚠️
+
+Until go-live (Mon Dec 14), the Bridge is connected to **TEST**. If anyone tests a Taft bill on TEST during service, it would **print at Taft and could open the drawer**. So stop it before opening:
+
+1. **Start** → type **Task Scheduler** → open it.
+2. Click **Task Scheduler Library** (left side).
+3. Find **GKB Bridge** → right-click → **End**.
+4. Right-click it again → **Disable**.
+
+It stays off until we install it with the **live (PROD) key on Sunday, Dec 13**. Nothing is lost: the time clock keeps all scans as usual.
+
+Before you leave, tell the staff: **keep the laptop plugged in and switched on** (don't shut it down).
+
+---
 
 ## Useful commands (PowerShell in C:\GKBBridge)
 
@@ -34,13 +265,13 @@ Nothing in the restaurant depends on it to record sales: if the Bridge or printe
 .\venv\Scripts\python.exe gkb_bridge.py --test-print    # print a slip straight to the printer
 .\venv\Scripts\python.exe gkb_bridge.py --test-drawer   # open the drawer
 .\venv\Scripts\python.exe gkb_bridge.py --test-zk       # read the time clock (sends nothing)
-Get-Content .\logs\bridge.log -Tail 30                  # what it has been doing
+Get-Content .\logs\bridge.log -Tail 30                  # what the Bridge has been doing
 ```
 
-## Backup for the time clock
+## Removing the Bridge
 
-If the Bridge can't reach the ZKTeco: on the device, export attendance to a USB stick, then in the app Setup → Bridge → *Bring in scans from a USB file*. Scans already in are skipped.
+Run `uninstall.ps1` (PowerShell as administrator), then revoke it in the app: **Setup → Devices**.
 
 ## Development
 
-`python -m unittest test_bridge.py` (no printer, time clock or internet needed: a fake printer listens on localhost).
+`python -m unittest test_bridge.py` — no printer, time clock or internet needed (a fake printer listens on localhost).
