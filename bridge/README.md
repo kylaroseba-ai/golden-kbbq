@@ -23,7 +23,7 @@ Tick each one:
 - [ ] **₱1 coin** (plus a few coins for change) — for the cash drawer test.
 - [ ] **Your phone**, signed in to the TEST site: `feat-taft-golive.golden-kbbq.pages.dev`.
 - [ ] **The TEST login** "Manager Taft test" (`manager.taft.test@example.com`) — copy its password from `TEST_ACCOUNTS.local` on your Mac into your phone's notes. You'll use it on the laptop and the iPad.
-- [ ] **The Bridge files** — the `GKB-Bridge.zip` file on a **USB stick** (or emailed to yourself so you can download it on the laptop).
+- [ ] **The Bridge files** — the `GKB-Bridge.zip` on a **USB stick**, or download them on the laptop from GitHub (see *Getting the Bridge files from GitHub* below). Email won't work: Gmail blocks this zip.
 - [ ] *(Optional)* an empty **USB stick** for the time-clock file test (step 9).
 - [ ] Tell JD: **no test bills for the Taft branch on TEST tomorrow during opening hours.**
 
@@ -298,12 +298,48 @@ On **Sunday, Dec 13** we reinstall with the live (PROD) key, and printing goes b
 
 ---
 
+## Sunday, Dec 13 — switch the Bridge to the live system
+
+Taft is closed, so take your time. Do this **after** the live site (goldenkoreanbbq.com) is set up.
+
+1. **Get the latest files** on the laptop (Bridge 1.0.4 or newer — see *Getting the Bridge files from GitHub* below) and put the **bridge** folder on the Desktop as **GKB-Bridge** (replace the old one).
+2. On the laptop, open **goldenkoreanbbq.com** in Chrome and sign in with **your own** login (not the TEST account).
+3. **Setup → Bridge → ZKTeco time clock** (on the live site):
+   - **Bring in scans from (date):** **Dec 14, 2026** → **Save**.
+   - **Numbers to ignore:** `1, 2, 13` → **Save**.
+   - Staff numbers: same table as step 8.
+4. **Setup → Bridge → Create Bridge key** → **Copy**.
+5. Run the installer again exactly as in **step 5** (PowerShell as administrator → `cd $HOME\Desktop\GKB-Bridge` → `Set-ExecutionPolicy -Scope Process Bypass` → `.\install.ps1`). Paste the **new live key**, keep the addresses, type the Comm Key. It writes a fresh settings file with **printing = on**.
+6. **Check on the live site:** **Setup → Bridge** shows **Online · Printer: ok · Time clock: ok** → **Test print**.
+7. *(Optional)* On the TEST site, **Setup → Devices** → **Revoke** the old "Taft laptop (GKB Bridge)".
+
+---
+
+## Getting the Bridge files from GitHub
+
+1. On the laptop, open **github.com** in Chrome and sign in.
+2. Go to **github.com/kylaroseba-ai/golden-kbbq** → branch button (top-left) → **feat/taft-golive** (after go-live: **main**).
+3. Green **Code** button → **Download ZIP** → open Downloads → right-click the zip → **Extract All…** → **Extract**.
+4. Inside the extracted folder, open **golden-kbbq-…** → copy the **bridge** folder to the **Desktop** → rename it **GKB-Bridge**.
+5. Afterwards, delete the extra download from Downloads.
+
+To update **only the program** (e.g. a fix), open `bridge/gkb_bridge.py` on GitHub → **Download raw file**, then in PowerShell (administrator):
+
+```
+Copy-Item $HOME\Downloads\gkb_bridge.py C:\GKBBridge\gkb_bridge.py -Force
+```
+
+(If Chrome named it `gkb_bridge (1).py`, use that name in quotes.) Then Task Scheduler → **GKB Bridge** → **End** → **Run**.
+
+---
+
 ## Useful commands (PowerShell in C:\GKBBridge)
 
 ```
 .\venv\Scripts\python.exe gkb_bridge.py --test-print    # print a slip straight to the printer
 .\venv\Scripts\python.exe gkb_bridge.py --test-drawer   # open the drawer
 .\venv\Scripts\python.exe gkb_bridge.py --test-zk       # read the time clock (sends nothing)
+.\venv\Scripts\python.exe gkb_bridge.py --zk-check      # what the time clock reports and the newest scans it can read
 Get-Content .\logs\bridge.log -Tail 30                  # what the Bridge has been doing
 ```
 

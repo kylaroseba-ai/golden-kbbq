@@ -1,4 +1,4 @@
-# GKB Bridge installer — run on the Taft laptop in PowerShell "as Administrator":
+# GKB Bridge installer - run on the Taft laptop in PowerShell "as Administrator":
 #   Set-ExecutionPolicy -Scope Process Bypass; .\install.ps1
 # Installs to C:\GKBBridge, asks for the Bridge key, printer and time clock details, and starts the Bridge
 # automatically whenever the laptop is on. Safe to run again (it keeps nothing it doesn't need and asks again).
@@ -12,20 +12,28 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
   Write-Host 'Please open PowerShell with "Run as administrator" and run this again.' -ForegroundColor Red; exit 1
 }
 
-# 1. Python
-$py = (Get-Command py -ErrorAction SilentlyContinue)
-if (-not $py) { $py = (Get-Command python -ErrorAction SilentlyContinue) }
-if (-not $py) {
+# 1. Python (the "py" launcher from python.org, or python.exe on the PATH - not the Microsoft Store shortcut)
+$hasPy = [bool](Get-Command py -ErrorAction SilentlyContinue)
+$pyCmd = Get-Command python -ErrorAction SilentlyContinue
+$hasPython = [bool]$pyCmd -and ($pyCmd.Source -notlike '*WindowsApps*')
+if (-not $hasPy -and -not $hasPython) {
   Write-Host 'Python is not installed. Install Python 3.12 from https://www.python.org/downloads/windows/ (tick "Add python.exe to PATH"), then run this again.' -ForegroundColor Red
   exit 1
 }
-$pyExe = if ($py.Name -eq 'py.exe') { 'py' } else { 'python' }
-$pyArgs = if ($pyExe -eq 'py') { @('-3') } else { @() }
 
 # 2. Files and libraries
 New-Item -ItemType Directory -Force -Path $Home_ | Out-Null
 Copy-Item -Force "$PSScriptRoot\gkb_bridge.py", "$PSScriptRoot\requirements.txt" $Home_
-if (-not (Test-Path "$Home_\venv\Scripts\python.exe")) { & $pyExe @pyArgs -m venv "$Home_\venv" }
+if (-not (Test-Path "$Home_\venv\Scripts\python.exe")) {
+  Write-Host 'Setting up Python for the Bridge (about 20 seconds)...'
+  # explicit calls: Windows PowerShell 5.1 can drop splatted arguments, which opened a bare Python prompt (Dec 10)
+  if ($hasPy) { & py -3 -m venv "$Home_\venv" } else { & python -m venv "$Home_\venv" }
+  if (-not (Test-Path "$Home_\venv\Scripts\python.exe")) {
+    Write-Host "Could not set up Python in $Home_\venv. Run this, then run the installer again:" -ForegroundColor Red
+    Write-Host "  py -3 -m venv $Home_\venv"
+    exit 1
+  }
+}
 & "$Home_\venv\Scripts\python.exe" -m pip install --quiet --upgrade pip
 & "$Home_\venv\Scripts\python.exe" -m pip install --quiet -r "$Home_\requirements.txt"
 
