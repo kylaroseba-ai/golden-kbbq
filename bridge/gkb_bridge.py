@@ -29,7 +29,7 @@ import sys
 import time
 from pathlib import Path
 
-VERSION = "1.0.3"
+VERSION = "1.0.4"
 HOME = Path(os.environ.get("GKB_BRIDGE_HOME", Path(__file__).resolve().parent))
 MANILA = dt.timezone(dt.timedelta(hours=8))
 log = logging.getLogger("gkb-bridge")
@@ -198,21 +198,30 @@ def _plausible(d: dt.datetime) -> bool:
     return 2015 <= d.year <= 2040
 
 
-def parse_attlog(data: bytes, count_hint: int = 0, users: dict | None = None) -> tuple[list, int]:
-    """Raw attendance buffer (after its 4-byte size header) -> (records, record size). Records look like pyzk's:
-    .user_id (str), .timestamp (naive datetime), .punch (int)."""
+def parse_attlog(data: bytes, count_hint: int = 0, users: dict | None = None, total: int = 0) -> tuple[list, int]:
+    """Raw attendance records (after the 4-byte size header) -> (records, record size). Records look like pyzk's:
+    .user_id (str), .timestamp (naive datetime), .punch (int). `total` is the size the device announced; a record
+    size that divides it is tried first. A partial last record (cut-off read) is ignored."""
     import types
     users = users or {}
-    sizes = [len(data) // count_hint] if count_hint and len(data) % count_hint == 0 else []
-    sizes += [s for s in (40, 16, 8) if s not in sizes]
+    layouts = (22, 40, 16, 8)          # 22 = Taft's WL20 (firmware 6.60)
+    sizes = []
+    if count_hint and len(data) % count_hint == 0 and len(data) // count_hint in layouts:
+        sizes.append(len(data) // count_hint)
+    sizes += [s for s in layouts if total and total % s == 0 and s not in sizes]
+    sizes += [s for s in layouts if s not in sizes]
     for size in sizes:
-        if size not in (40, 16, 8) or not data or len(data) % size:
+        usable = len(data) - len(data) % size
+        if usable <= 0:
             continue
         out, ok = [], True
-        for i in range(0, len(data), size):
+        for i in range(0, usable, size):
             rec = data[i:i + size]
             try:
-                if size == 40:
+                if size == 22:
+                    uid, user_id, status, ts, punch, _ = struct.unpack("<H10sB4sB4s", rec)
+                    user_id = user_id.split(b"\x00")[0].decode(errors="ignore") or str(uid)
+                elif size == 40:
                     uid, user_id, status, ts, punch, _ = struct.unpack("<H24sB4sB8s", rec)
                     user_id = user_id.split(b"\x00")[0].decode(errors="ignore") or str(uid)
                 elif size == 16:
@@ -244,15 +253,64 @@ class TimeClock:
         zk = ZK(self.host, port=self.port, timeout=10, password=self.comm_key, force_udp=False, ommit_ping=True)
         return zk.connect()
 
-    @staticmethod
-    def _raw_attendance(conn):
-        """Ask the device for its attendance list directly (works when it reports 0 records)."""
+    CHUNK = 0x8000          # the WL20 sends at most 32 KB per request
+    TAIL_RECORDS = 3000     # only the newest scans are needed (about a month at Taft)
+
+    def _read_range(self, conn, start: int, end: int) -> bytes:
+        out = b""
+        while start < end:
+            part = conn._ZK__read_chunk(start, min(self.CHUNK, end - start))
+            if not part:
+                break
+            out += part
+            start += len(part)
+        return out
+
+    def _raw_attendance(self, conn):
+        """The newest attendance records, read straight from the device.
+        Returns (records bytes, record size or 0, total bytes the device announced)."""
         from zk import const
-        data, size = conn.read_with_buffer(const.CMD_ATTLOG_RRQ)
-        if not data or size < 4:
-            return b"", 0
-        total = struct.unpack("<I", data[:4])[0]
-        return data[4:4 + total] if total else data[4:], total
+        self.note = ""
+        resp = conn._ZK__send_command(1503, struct.pack("<bhii", 1, const.CMD_ATTLOG_RRQ, 0, 0), 1024)   # prepare buffer
+        if not resp.get("status"):
+            raise RuntimeError("The time clock refused to prepare its attendance list.")
+        try:
+            if resp["code"] == const.CMD_DATA:
+                # The WL20 answers at once but sends only the first 32 KB; take what came, then ask for the rest.
+                data = conn._ZK__data
+                need = getattr(conn, "_ZK__tcp_length", 0) - 8 - len(data)
+                if need > 0:
+                    data += conn._ZK__recieve_raw_data(need)
+                self.note = f"sent {len(data)} bytes at once"
+            else:
+                buf_size = struct.unpack("<I", conn._ZK__data[1:5])[0]
+                data = self._read_range(conn, 0, min(buf_size, self.CHUNK))
+                self.note = f"buffer of {buf_size} bytes"
+            if len(data) < 4:
+                return b"", 0, 0
+            total = struct.unpack("<I", data[:4])[0]
+            _, rec = parse_attlog(data[4:], total=total)
+            if not rec:
+                return data[4:], 0, total
+            n = total // rec
+            begin, end = 4 + max(0, n - self.TAIL_RECORDS) * rec, 4 + n * rec
+            if end <= len(data):
+                body = data[begin:end]
+            else:
+                more = b""
+                try:
+                    more = self._read_range(conn, max(len(data), begin), end)
+                    self.note += f"; read {len(more)} more bytes"
+                except Exception as e:  # noqa: BLE001 — report it; the check command shows the note
+                    self.note += f"; could not read the rest ({e.__class__.__name__}: {e})"
+                body = (data[begin:] if begin < len(data) else b"") + more
+            body = body[:len(body) - len(body) % rec]
+            return body, rec, total
+        finally:
+            try:
+                conn.free_data()
+            except Exception:  # noqa: BLE001
+                pass
 
     def read(self):
         conn = self._connect()
@@ -262,7 +320,7 @@ class TimeClock:
             if not records:
                 try:
                     conn.disable_device()
-                    raw, _total = self._raw_attendance(conn)
+                    raw, _rec, total = self._raw_attendance(conn)
                 finally:
                     conn.enable_device()
                 users = {}
@@ -270,7 +328,7 @@ class TimeClock:
                     users = {u.uid: str(u.user_id) for u in conn.get_users()}
                 except Exception:  # noqa: BLE001 — user list is only needed for 8-byte records
                     pass
-                records, size = parse_attlog(raw, getattr(conn, "records", 0) or 0, users)
+                records, size = parse_attlog(raw, 0, users, total)
                 self.last_method = f"direct ({size}-byte records)" if records else "direct (nothing found)"
             device_time = conn.get_time()
         finally:
@@ -295,17 +353,17 @@ class TimeClock:
             print(f"pyzk get_attendance: {len(a)} scans")
             conn.disable_device()
             try:
-                raw, total = self._raw_attendance(conn)
+                raw, rec, total = self._raw_attendance(conn)
             finally:
                 conn.enable_device()
-            print(f"direct read: header says {total} bytes, received {len(raw)} bytes; first bytes {raw[:48].hex()}")
+            print(f"direct read: device holds {total} bytes ({total // rec if rec else '?'} scans of {rec or '?'} bytes); got the newest {len(raw)} bytes [{self.note}]")
             users = {}
             try:
                 users = {u.uid: str(u.user_id) for u in conn.get_users()}
                 print(f"users on device: {len(users)}")
             except Exception as e:  # noqa: BLE001
                 print(f"get_users failed: {e}")
-            recs, size = parse_attlog(raw, conn.records or 0, users)
+            recs, size = parse_attlog(raw, 0, users, total)
             print(f"decoded: {len(recs)} scans using {size}-byte records")
             for r in recs[-10:]:
                 print(f"   #{r.user_id}  {r.timestamp}  state {r.punch}")

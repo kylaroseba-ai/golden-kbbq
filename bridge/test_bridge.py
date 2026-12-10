@@ -108,6 +108,65 @@ class AttlogTests(unittest.TestCase):
         self.assertEqual(gb.scans_since(recs, None), [{"zk_number": 5, "scanned_at": "2026-12-10T10:14:30+08:00", "punch": 0}])
 
 
+class WL20Tests(unittest.TestCase):
+    """Taft's WL20 (firmware 6.60): 22-byte records, reports 0 records, sends at most 32 KB per request."""
+    SAMPLE = bytes.fromhex("02003200000000000000000001fe71b12e0000000000010031000000000000000000019f72b12e000000000001003100")
+
+    def test_real_sample_from_taft(self):
+        recs, size = gb.parse_attlog(self.SAMPLE, total=521510)
+        self.assertEqual(size, 22)
+        self.assertEqual([(r.user_id, str(r.timestamp)) for r in recs], [("2", "2024-05-15 21:49:50"), ("1", "2024-05-15 21:52:31")])
+
+    @staticmethod
+    def rec22(uid, t, punch=0):
+        return gb.struct.pack("<H10sB4sB4s", uid, str(uid).encode(), 1, gb.encode_zk_time(t), punch, b"")
+
+    def test_reads_the_newest_scans_in_32k_pieces(self):
+        old = dt.datetime(2024, 5, 15, 21, 0)
+        body = b"".join(self.rec22(2, old) for _ in range(5000))
+        body += self.rec22(4, dt.datetime(2026, 12, 10, 9, 52)) + self.rec22(5, dt.datetime(2026, 12, 10, 10, 14))
+        buf = gb.struct.pack("<I", len(body)) + body
+
+        class FakeConn:
+            _ZK__data = b"\x00" + gb.struct.pack("<I", len(buf))
+            def _ZK__send_command(self, cmd, s, size): return {"status": True, "code": 0}
+            def _ZK__read_chunk(self, start, size): return buf[start:start + min(size, 32768)]
+            def free_data(self): pass
+
+        import sys, types as T
+        sys.modules.setdefault("zk", T.ModuleType("zk"))
+        sys.modules["zk"].const = T.SimpleNamespace(CMD_DATA=1501, CMD_ATTLOG_RRQ=13)
+        tc = gb.TimeClock("x", 4370, 0)
+        raw, rec, total = tc._raw_attendance(FakeConn())
+        self.assertEqual((rec, total), (22, len(body)))
+        self.assertEqual(len(raw), gb.TimeClock.TAIL_RECORDS * 22)
+        recs, _ = gb.parse_attlog(raw, total=total)
+        self.assertEqual([(r.user_id, r.timestamp.hour, r.timestamp.minute) for r in recs[-2:]], [("4", 9, 52), ("5", 10, 14)])
+        scans = gb.scans_since(recs, dt.datetime(2026, 12, 10, 4, 0, tzinfo=gb.MANILA))
+        self.assertEqual([s["zk_number"] for s in scans], [4, 5])
+
+    def test_device_sends_first_32k_at_once_then_the_rest(self):
+        old = dt.datetime(2024, 5, 15, 21, 0)
+        body = b"".join(self.rec22(2, old) for _ in range(23000)) + self.rec22(5, dt.datetime(2026, 12, 10, 10, 14))
+        buf = gb.struct.pack("<I", len(body)) + body
+
+        class FakeConn:                     # like Taft's WL20: CMD_DATA with only the first 32 KB
+            _ZK__data = buf[:32768]
+            _ZK__tcp_length = 32768 + 8
+            def _ZK__send_command(self, cmd, s, size): return {"status": True, "code": 1501}
+            def _ZK__read_chunk(self, start, size): return buf[start:start + min(size, 32768)]
+            def free_data(self): pass
+
+        import sys, types as T
+        sys.modules.setdefault("zk", T.ModuleType("zk"))
+        sys.modules["zk"].const = T.SimpleNamespace(CMD_DATA=1501, CMD_ATTLOG_RRQ=13)
+        tc = gb.TimeClock("x", 4370, 0)
+        raw, rec, total = tc._raw_attendance(FakeConn())
+        recs, _ = gb.parse_attlog(raw, total=total)
+        self.assertEqual((rec, recs[-1].user_id, recs[-1].timestamp.hour), (22, "5", 10))
+        self.assertIn("sent 32768 bytes at once", tc.note)
+
+
 class ScanWindowTests(unittest.TestCase):
     NOW = dt.datetime(2026, 12, 10, 9, 30, tzinfo=gb.MANILA)
 
