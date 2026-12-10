@@ -24,11 +24,12 @@ import logging
 import logging.handlers
 import os
 import socket
+import struct
 import sys
 import time
 from pathlib import Path
 
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 HOME = Path(os.environ.get("GKB_BRIDGE_HOME", Path(__file__).resolve().parent))
 MANILA = dt.timezone(dt.timedelta(hours=8))
 log = logging.getLogger("gkb-bridge")
@@ -174,20 +175,143 @@ def scan_window_start(last_scan: str | None, import_from: dt.datetime | None, no
     return start
 
 
+# BRIDGE-1d (Dec 10): Taft's WL20 answers "how many scans?" with 0 even though it has them, so pyzk's
+# get_attendance() returns nothing. When that happens we ask for the attendance list directly and work out the
+# record layout (40-, 16- or 8-byte records) from the data itself.
+def decode_zk_time(b: bytes) -> dt.datetime:
+    """ZKTeco packed time (4 bytes, little-endian) -> naive local datetime."""
+    t = struct.unpack("<I", b)[0]
+    second = t % 60; t //= 60
+    minute = t % 60; t //= 60
+    hour = t % 24; t //= 24
+    day = t % 31 + 1; t //= 31
+    month = t % 12 + 1; t //= 12
+    return dt.datetime(t + 2000, month, day, hour, minute, second)
+
+
+def encode_zk_time(d: dt.datetime) -> bytes:   # used by the tests
+    t = ((d.year % 100) * 12 * 31 + ((d.month - 1) * 31) + d.day - 1) * (24 * 60 * 60) + (d.hour * 60 + d.minute) * 60 + d.second
+    return struct.pack("<I", t)
+
+
+def _plausible(d: dt.datetime) -> bool:
+    return 2015 <= d.year <= 2040
+
+
+def parse_attlog(data: bytes, count_hint: int = 0, users: dict | None = None) -> tuple[list, int]:
+    """Raw attendance buffer (after its 4-byte size header) -> (records, record size). Records look like pyzk's:
+    .user_id (str), .timestamp (naive datetime), .punch (int)."""
+    import types
+    users = users or {}
+    sizes = [len(data) // count_hint] if count_hint and len(data) % count_hint == 0 else []
+    sizes += [s for s in (40, 16, 8) if s not in sizes]
+    for size in sizes:
+        if size not in (40, 16, 8) or not data or len(data) % size:
+            continue
+        out, ok = [], True
+        for i in range(0, len(data), size):
+            rec = data[i:i + size]
+            try:
+                if size == 40:
+                    uid, user_id, status, ts, punch, _ = struct.unpack("<H24sB4sB8s", rec)
+                    user_id = user_id.split(b"\x00")[0].decode(errors="ignore") or str(uid)
+                elif size == 16:
+                    uid_num, ts, status, punch, _r, _wc = struct.unpack("<I4sBB2sI", rec)
+                    user_id = str(uid_num)
+                else:
+                    uid, status, ts, punch = struct.unpack("<HB4sB", rec)
+                    user_id = users.get(uid, str(uid))
+                when = decode_zk_time(ts)
+            except (struct.error, ValueError):
+                ok = False
+                break
+            if not _plausible(when) or not str(user_id).strip().isdigit():
+                ok = False
+                break
+            out.append(types.SimpleNamespace(user_id=str(user_id).strip(), timestamp=when, punch=punch, status=status))
+        if ok and out:
+            return out, size
+    return [], 0
+
+
 class TimeClock:
     def __init__(self, host: str, port: int, comm_key: int):
         self.host, self.port, self.comm_key = host, port, comm_key
+        self.last_method = ""
 
-    def read(self):
+    def _connect(self):
         from zk import ZK  # pyzk
         zk = ZK(self.host, port=self.port, timeout=10, password=self.comm_key, force_udp=False, ommit_ping=True)
-        conn = zk.connect()
+        return zk.connect()
+
+    @staticmethod
+    def _raw_attendance(conn):
+        """Ask the device for its attendance list directly (works when it reports 0 records)."""
+        from zk import const
+        data, size = conn.read_with_buffer(const.CMD_ATTLOG_RRQ)
+        if not data or size < 4:
+            return b"", 0
+        total = struct.unpack("<I", data[:4])[0]
+        return data[4:4 + total] if total else data[4:], total
+
+    def read(self):
+        conn = self._connect()
         try:
             records = conn.get_attendance()
+            self.last_method = "pyzk"
+            if not records:
+                try:
+                    conn.disable_device()
+                    raw, _total = self._raw_attendance(conn)
+                finally:
+                    conn.enable_device()
+                users = {}
+                try:
+                    users = {u.uid: str(u.user_id) for u in conn.get_users()}
+                except Exception:  # noqa: BLE001 — user list is only needed for 8-byte records
+                    pass
+                records, size = parse_attlog(raw, getattr(conn, "records", 0) or 0, users)
+                self.last_method = f"direct ({size}-byte records)" if records else "direct (nothing found)"
             device_time = conn.get_time()
         finally:
             conn.disconnect()
         return records, device_time
+
+    def check(self) -> None:
+        """--zk-check: what the device reports and what we can actually read (prints only; sends nothing)."""
+        conn = self._connect()
+        try:
+            for name in ("get_firmware_version", "get_serialnumber", "get_platform", "get_device_name"):
+                try:
+                    print(f"{name[4:]}: {getattr(conn, name)()}")
+                except Exception as e:  # noqa: BLE001
+                    print(f"{name[4:]}: (error {e.__class__.__name__})")
+            try:
+                conn.read_sizes()
+                print(f"device says: users={conn.users} records={conn.records} fingers={conn.fingers} (capacity {conn.rec_cap})")
+            except Exception as e:  # noqa: BLE001
+                print(f"read_sizes failed: {e}")
+            a = conn.get_attendance()
+            print(f"pyzk get_attendance: {len(a)} scans")
+            conn.disable_device()
+            try:
+                raw, total = self._raw_attendance(conn)
+            finally:
+                conn.enable_device()
+            print(f"direct read: header says {total} bytes, received {len(raw)} bytes; first bytes {raw[:48].hex()}")
+            users = {}
+            try:
+                users = {u.uid: str(u.user_id) for u in conn.get_users()}
+                print(f"users on device: {len(users)}")
+            except Exception as e:  # noqa: BLE001
+                print(f"get_users failed: {e}")
+            recs, size = parse_attlog(raw, conn.records or 0, users)
+            print(f"decoded: {len(recs)} scans using {size}-byte records")
+            for r in recs[-10:]:
+                print(f"   #{r.user_id}  {r.timestamp}  state {r.punch}")
+            print(f"device time: {conn.get_time()}")
+        finally:
+            conn.disconnect()
 
 
 # ───────────────────────── Bridge ─────────────────────────
@@ -234,7 +358,7 @@ class Bridge:
             return None
         now = dt.datetime.now(MANILA)
         dtime = device_time.replace(tzinfo=MANILA) if device_time and not device_time.tzinfo else device_time
-        self.info.update(zk="ok", zk_error=None, zk_last_pull=now.isoformat(),
+        self.info.update(zk="ok", zk_error=None, zk_last_pull=now.isoformat(), zk_method=self.clock.last_method, zk_scans_read=len(records),
                          zk_clock_drift_s=round((dtime - now).total_seconds()) if dtime else None)
         scans = scans_since(records, scan_window_start(self.state.get("last_scan"), self.import_from, now))
         if not scans:
@@ -311,6 +435,7 @@ def main():
     ap.add_argument("--test-print", action="store_true")
     ap.add_argument("--test-drawer", action="store_true")
     ap.add_argument("--test-zk", action="store_true")
+    ap.add_argument("--zk-check", action="store_true", help="show what the time clock reports and what can be read")
     ap.add_argument("--once", action="store_true")
     a = ap.parse_args()
     setup_logging()
@@ -324,10 +449,15 @@ def main():
         printer.send(render(payload, open_drawer=a.test_drawer, drawer_pin=printer.drawer_pin))
         print("Sent. Status:", printer.status())
         return
+    if a.zk_check:
+        z = cfg["zkteco"]
+        TimeClock(z.get("host"), z.getint("port", 4370), z.getint("comm_key", 0)).check()
+        return
     if a.test_zk:
         z = cfg["zkteco"]
-        records, device_time = TimeClock(z.get("host"), z.getint("port", 4370), z.getint("comm_key", 0)).read()
-        print(f"Time clock {z.get('host')}: {len(records)} scans stored, device time {device_time}")
+        tc = TimeClock(z.get("host"), z.getint("port", 4370), z.getint("comm_key", 0))
+        records, device_time = tc.read()
+        print(f"Time clock {z.get('host')}: {len(records)} scans read ({tc.last_method}), device time {device_time}")
         for s in scans_since(records, None)[-10:]:
             print("  ", s)
         return

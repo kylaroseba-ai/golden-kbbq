@@ -73,6 +73,41 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(out, [{"zk_number": 7, "scanned_at": "2026-12-10T10:00:00+08:00", "punch": 0}])
 
 
+class AttlogTests(unittest.TestCase):
+    """BRIDGE-1d: decode the WL20's attendance list ourselves when it reports 0 records."""
+    T1, T2 = dt.datetime(2026, 12, 10, 9, 52, 7), dt.datetime(2026, 12, 10, 10, 14, 30)
+
+    def test_time_roundtrip(self):
+        self.assertEqual(gb.decode_zk_time(gb.encode_zk_time(self.T2)), self.T2)
+
+    def test_40_byte_records(self):
+        rec = lambda uid, t, p: gb.struct.pack("<H24sB4sB8s", uid, str(uid).encode(), 1, gb.encode_zk_time(t), p, b"")
+        recs, size = gb.parse_attlog(rec(4, self.T1, 0) + rec(5, self.T2, 0))
+        self.assertEqual(size, 40)
+        self.assertEqual([(r.user_id, r.timestamp, r.punch) for r in recs], [("4", self.T1, 0), ("5", self.T2, 0)])
+
+    def test_16_byte_records(self):
+        rec = lambda uid, t, p: gb.struct.pack("<I4sBB2sI", uid, gb.encode_zk_time(t), 1, p, b"\x00\x00", 0)
+        recs, size = gb.parse_attlog(rec(4, self.T1, 2) + rec(5, self.T2, 3))
+        self.assertEqual(size, 16)
+        self.assertEqual([(r.user_id, r.punch) for r in recs], [("4", 2), ("5", 3)])
+
+    def test_8_byte_records_use_the_user_list(self):
+        rec = lambda uid, t, p: gb.struct.pack("<HB4sB", uid, 1, gb.encode_zk_time(t), p)
+        recs, size = gb.parse_attlog(rec(1, self.T1, 0) + rec(2, self.T2, 1), users={1: "4", 2: "5"})
+        self.assertEqual(size, 8)
+        self.assertEqual([r.user_id for r in recs], ["4", "5"])
+
+    def test_garbage_gives_nothing(self):
+        self.assertEqual(gb.parse_attlog(b"\xff" * 40), ([], 0))
+        self.assertEqual(gb.parse_attlog(b""), ([], 0))
+
+    def test_records_feed_scans_since(self):
+        rec = lambda uid, t, p: gb.struct.pack("<H24sB4sB8s", uid, str(uid).encode(), 1, gb.encode_zk_time(t), p, b"")
+        recs, _ = gb.parse_attlog(rec(5, self.T2, 0))
+        self.assertEqual(gb.scans_since(recs, None), [{"zk_number": 5, "scanned_at": "2026-12-10T10:14:30+08:00", "punch": 0}])
+
+
 class ScanWindowTests(unittest.TestCase):
     NOW = dt.datetime(2026, 12, 10, 9, 30, tzinfo=gb.MANILA)
 
