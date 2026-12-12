@@ -67,3 +67,19 @@ describe('time clock', () => {
     expect((await t.rpc(ids.phone1.auth, 'get_my_time', { p_token: ben, p_branch: ids.candon })).status).toBe('off')
   })
 })
+
+describe('SCHED-1b shifts added after a time-in', () => {
+  it('links the time-in and works out late minutes; editing the start updates them', async () => {
+    const ben = await t.pin(ids.phone1, ids.server1)
+    await t.clock(manila('2026-12-05 15:12')); await clock(ben, 'in')
+    const mgr = await t.pin(ids.phone1, ids.manager)
+    const s = await t.rpc(ids.phone1.auth, 'upsert_shift', { p_token: mgr, p_branch: ids.candon,
+      p_row: { user_id: ids.server1.id, starts_at: manila('2026-12-05 14:00'), ends_at: manila('2026-12-05 23:00'), position: 'Kitchen' } })
+    const e = async () => t.one<any>(`select late_minutes, schedule_id from time_entries where user_id = $1 and kind = 'in'`, [ids.server1.id])
+    expect(await e()).toMatchObject({ late_minutes: 72, schedule_id: s.id })
+    await t.rpc(ids.phone1.auth, 'upsert_shift', { p_token: mgr, p_branch: ids.candon,
+      p_row: { id: s.id, user_id: ids.server1.id, starts_at: manila('2026-12-05 15:30'), ends_at: manila('2026-12-05 23:00'), position: 'Kitchen' } })
+    expect((await e()).late_minutes).toBe(0)
+    expect(Number((await t.one<{ n: string }>(`select count(*) n from notifications where kind = 'staff_late'`)).n)).toBe(0)
+  })
+})
