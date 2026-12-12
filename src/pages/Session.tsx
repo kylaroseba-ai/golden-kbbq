@@ -25,6 +25,7 @@ export function SessionView({ id, embedded, onClose }: { id: string; embedded?: 
   const session = useRpc<any>('get_session', { p_session_id: id }, { cache: true, refetchInterval: 10_000, retry: false })
   const pendingOpen = useLiveQuery(() => localDb.outbox.where('session_id').equals(id).toArray(), [id], [])
   const [tab, setTab] = useState<'refill' | 'order' | 'bill'>('refill')
+  const [guests, setGuests] = useState(false)
   const s = session.data
 
   if (!s && pendingOpen.length) {
@@ -47,7 +48,7 @@ export function SessionView({ id, embedded, onClose }: { id: string; embedded?: 
         <div className="min-w-0">
           <button className="text-sm text-silver hover:text-gold-300 mb-1" onClick={onClose}>{embedded ? '✕ Close' : `← ${t('floor')}`}</button>
           <h1 className="font-display text-2xl font-bold">Table {s.table_label}</h1>
-          <p className="text-sm text-silver">{s.pax_total} pax · {s.package_name ?? 'Sets / à la carte'}{price ? ` · ₱${Number(price).toFixed(0)} / head` : ''}{lastRound ? ` · Round ${lastRound.round_no}` : ''}</p>
+          <p className="text-sm text-silver">{s.pax_total} pax{['open', 'billing'].includes(s.status) && <button className="ml-1.5 text-gold-300 underline" onClick={() => setGuests(true)}>change</button>} · {s.package_name ?? 'Sets / à la carte'}{price ? ` · ₱${Number(price).toFixed(0)} / head` : ''}{lastRound ? ` · Round ${lastRound.round_no}` : ''}</p>
         </div>
         {left !== null && <div className="text-right shrink-0">
           <div className={`font-display text-3xl font-bold tabular-nums ${left < 0 ? 'text-bad' : left < 15 * 60_000 ? 'text-warn' : 'text-gold-300'}`}>{left < 0 ? `+${mmss(left).slice(1)}` : mmss(left)}</div>
@@ -57,6 +58,7 @@ export function SessionView({ id, embedded, onClose }: { id: string; embedded?: 
       {total && left !== null && <div className="h-1.5 rounded-full bg-charcoal-700 overflow-hidden mt-3 mb-4"><div className={`h-full ${left < 15 * 60_000 ? 'bg-warn' : 'bg-gold-400'}`} style={{ width: `${Math.max(0, Math.min(100, (1 - left / total) * 100))}%` }} /></div>}
       {s.status !== 'open' && <div className="rounded-xl bg-info-bg text-info p-3 mb-4 text-sm">This table is {s.status}.</div>}
       <div className="mb-4 mt-3"><Tabs value={current} onChange={setTab} items={[...(hasRefills ? [['refill', t('refill')]] : []), ['order', t('order')], ...(canBill ? [['bill', t('bill')]] : [])] as any} /></div>
+      {guests && <GuestsDialog s={s} onClose={() => { setGuests(false); session.refetch() }} />}
       {current === 'refill' ? <RefillPanel s={s} now={now} compact={embedded} /> : current === 'bill' ? <Billing s={s} compact={embedded} /> : <OrderPanel s={s} compact={embedded} />}
     </div>
   )
@@ -366,6 +368,64 @@ function PlateWasteDialog({ sessionId, onClose }: { sessionId: string; onClose: 
         }
         toast('Plate waste logged', 'ok'); onClose()
       }}>Save</Button>
+    </Modal>
+  )
+}
+
+// PAX-1: change the guest count (late arrival, someone left). Own PIN + reason; manager PIN once the bill is printed.
+function GuestsDialog({ s, onClose }: { s: any; onClose: () => void }) {
+  const auth = useAuth()
+  const toast = useToast()
+  const askPin = useManagerPin()
+  const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, staleTime: 60_000 })
+  const types: any[] = (boot.data?.discount_types ?? []).filter((d: any) => d.group_min_pax == null)
+  const start: Record<string, number> = Object.fromEntries((s.pax ?? []).map((p: any) => [p.discount_type_id, Number(p.pax_count)]))
+  const [counts, setCounts] = useState<Record<string, number>>(start)
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const shown = types.filter((d) => d.id in start || d.id in counts || d.name === 'Regular')
+  const extra = types.filter((d) => !shown.includes(d))
+  const changed = Object.entries(counts).filter(([k, v]) => (start[k] ?? 0) !== v)
+  const total = Object.values(counts).reduce((a, b) => a + b, 0)
+
+  const save = async () => {
+    setBusy(true)
+    let override: string | null = null
+    try {
+      for (const [type, n] of changed) {
+        const call = () => mutate('change_pax', { p_client_uuid: uuid(), p_token: auth.token, p_session_id: s.id, p_discount_type_id: type,
+          p_pax_count: n, p_reason: reason.trim(), p_override: override })
+        try { await call() } catch (e: any) {
+          if (!['NEEDS_MANAGER', 'TIME_WINDOW'].includes(e.code)) throw e
+          override = await askPin(e.message)
+          if (!override) return
+          await call()
+        }
+      }
+      toast(`Guests: ${total}`, 'ok')
+      onClose()
+    } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+
+  return (
+    <Modal open onClose={onClose} title={`Guests · Table ${s.table_label}`}>
+      {s.status === 'billing' && <p className="text-sm text-warn mb-3">The bill is already printed — a manager PIN is needed.</p>}
+      {shown.map((d) => (
+        <div key={d.id} className="flex items-center justify-between py-2 border-b border-charcoal-800">
+          <span>{d.name}</span>
+          <span className="flex items-center gap-3">
+            <Button disabled={(counts[d.id] ?? 0) <= 0} onClick={() => setCounts({ ...counts, [d.id]: (counts[d.id] ?? 0) - 1 })}>−</Button>
+            <span className="w-8 text-center font-display text-xl tabular-nums">{counts[d.id] ?? 0}</span>
+            <Button onClick={() => setCounts({ ...counts, [d.id]: (counts[d.id] ?? 0) + 1 })}>+</Button>
+          </span>
+        </div>
+      ))}
+      {extra.length > 0 && <select className={`${inputCls} mt-3`} value="" onChange={(e) => e.target.value && setCounts({ ...counts, [e.target.value]: counts[e.target.value] ?? 0 })}>
+        <option value="">+ Another guest type…</option>{extra.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>}
+      <Field label="Reason (required)"><input className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. 2 guests arrived late" /></Field>
+      <p className="text-xs text-silver mb-3">Saved with your name. Added guests get their first serving on the kitchen screen; Senior/PWD guests still need their ID at bill-out.</p>
+      <Button variant="gold" className="w-full" disabled={busy || !changed.length || !reason.trim() || total < 1} onClick={save}>
+        {changed.length ? `Save · ${total} guest${total === 1 ? '' : 's'}` : 'No change'}</Button>
     </Modal>
   )
 }
