@@ -325,8 +325,8 @@ function ImportSchedule({ staff, current, onClose }: { staff: any[]; current: st
   }
 
   return (
-    <Modal open onClose={() => onClose()} title="Import the week from Excel">
-      <div className="max-w-[92vw] w-[900px]">
+    <Modal open wide onClose={() => onClose()} title="Import the week from Excel">
+      <div className="min-w-0">
         <Field label="Schedule file (.xlsx)"><input type="file" accept=".xlsx" className={inputCls} onChange={(e) => load(e.target.files?.[0])} /></Field>
         {sheets && <div className="grid grid-cols-2 gap-3">
           <Field label="Sheet"><select className={inputCls} value={sheetIx} onChange={(e) => { setSheetIx(Number(e.target.value)); setWeekIx(-1) }}>{sheets.map((s, i) => <option key={i} value={i}>{s.name}</option>)}</select></Field>
@@ -336,7 +336,7 @@ function ImportSchedule({ staff, current, onClose }: { staff: any[]; current: st
         {sheets && !weeks.length && <Empty>No week found. The sheet needs a row "NAME | POSITION | MON … SUN" with the day numbers under it.</Empty>}
         {week && <>
           <div className="overflow-x-auto mb-3">
-            <table className="w-full text-xs border-separate border-spacing-0.5">
+            <table className="w-full min-w-[760px] text-xs border-separate border-spacing-0.5">
               <thead><tr><th className="text-left label p-1">In the Excel</th><th className="text-left label p-1">Staff</th>{dates.map((d) => <th key={d} className="label p-1 text-left">{dayLabel(`${d}T12:00:00+08:00`)}</th>)}</tr></thead>
               <tbody>{rows.map((r) => (
                 <tr key={r.name} className={r.user_id ? '' : 'opacity-60'}>
