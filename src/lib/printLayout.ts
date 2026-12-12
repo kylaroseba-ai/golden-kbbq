@@ -24,6 +24,18 @@ export function lr(left: string, right: string, w = WIDTH, b = false): PLine[] {
 }
 const dash: PLine = { t: '-'.repeat(WIDTH) }
 const c = (t: string, b = false, h = false): PLine => ({ t, a: 'c', b, h })
+/** Centered text wrapped at word boundaries. */
+function wrapC(text: string, w = WIDTH): PLine[] {
+  const out: PLine[] = []
+  let cur = ''
+  for (const word of text.split(' ')) {
+    if (cur && (cur + ' ' + word).length > w) { out.push(c(cur)); cur = word } else cur = cur ? cur + ' ' + word : word
+  }
+  if (cur) out.push(c(cur))
+  return out
+}
+/** RCPT-2: Taft's footer wording (Kyla, Dec 12). */
+export const RECEIPT_FOOTER = 'This serves as your order slip only. Use for internal control and inventory purposes. Please ask for Official Receipt! Thank you!'
 
 /** The customer's receipt, from get_invoice. */
 export function receiptPayload(d: any, reprint: boolean): Payload {
@@ -50,7 +62,7 @@ export function receiptPayload(d: any, reprint: boolean): Payload {
   out.push(...lr('TOTAL', 'P ' + money(Number(d.invoice.total) || gross - disc), WIDTH, true))
   for (const p of d.payments ?? []) out.push(...lr(`${String(p.method).toUpperCase()}${p.reference_no ? ' ' + p.reference_no : ''}`, money(p.tendered ?? p.amount)))
   for (const p of (d.payments ?? []).filter((x: any) => Number(x.change) > 0)) out.push(...lr('Change', money(p.change)))
-  out.push(dash, c('Please ask for your official receipt.'), c('Thank you!'), c('*** NOT AN OFFICIAL RECEIPT ***', true))
+  out.push(dash, ...wrapC(RECEIPT_FOOTER), c('*** NOT AN OFFICIAL RECEIPT ***', true))
   return { width: WIDTH, lines: out }
 }
 

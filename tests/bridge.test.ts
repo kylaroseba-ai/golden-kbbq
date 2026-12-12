@@ -41,9 +41,13 @@ describe('BRIDGE-1 receipts and the cash drawer', () => {
     // only the Bridge takes jobs; it gets them in order and reports back
     await expectCode(t.rpc(ids.counter.auth, 'bridge_next_jobs', {}), 'FORBIDDEN')
     const jobs = await t.rpc(bridge.auth, 'bridge_next_jobs', { p_limit: 10 })
-    expect(jobs.map((j: any) => j.open_drawer)).toEqual([true, false, false])
-    await t.rpc(bridge.auth, 'bridge_job_done', { p_job_id: jobs[0].id, p_ok: true, p_drawer_opened: true })
-    await t.rpc(bridge.auth, 'bridge_job_done', { p_job_id: jobs[1].id, p_ok: false, p_error: 'Paper out' })
+    const rc = jobs.filter((j: any) => j.kind === 'receipt'), store = jobs.filter((j: any) => j.kind === 'store_copy')
+    expect(rc.map((j: any) => j.open_drawer)).toEqual([true, false, false])
+    // RCPT-2: a store copy for each first print (not for the reprint), never opening the drawer
+    expect(store.length).toBe(2)
+    expect(store.every((j: any) => !j.open_drawer && j.payload.lines[0].t === '*** STORE COPY ***')).toBe(true)
+    await t.rpc(bridge.auth, 'bridge_job_done', { p_job_id: rc[0].id, p_ok: true, p_drawer_opened: true })
+    await t.rpc(bridge.auth, 'bridge_job_done', { p_job_id: rc[1].id, p_ok: false, p_error: 'Paper out' })
     const st = await t.rpc(ids.counter.auth, 'get_print_status', { p_ref_id: cash.invoice }, cash.carlo)
     expect(st.map((x: any) => x.status).sort()).toEqual(['printed', 'queued'])   // the failed one waits to be tried again
     expect(st.find((x: any) => x.status === 'queued').error).toBe('Paper out')

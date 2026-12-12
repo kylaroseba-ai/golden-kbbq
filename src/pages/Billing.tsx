@@ -8,7 +8,7 @@ import { mutate, uuid } from '../lib/outbox'
 import { dateTime, manilaDate, peso, time } from '../lib/format'
 import { BackLink, Button, Card, ErrorBox, Field, PageHeader, inputCls, useManagerPin, useToast } from '../components/ui'
 import { CashEndorsement, DENOMS, DayEndorsement, MOVE, denomLabel } from './CashEndorsement'
-import { endorsementPayload, receiptPayload, shiftReportPayload } from '../lib/printLayout'
+import { RECEIPT_FOOTER, endorsementPayload, receiptPayload, shiftReportPayload } from '../lib/printLayout'
 import { BridgeBanner, useBridge } from './Bridge'
 
 const METHODS = [['cash', 'Cash'], ['gcash', 'GCash'], ['maya', 'Maya'], ['card', 'Card'], ['bank', 'Bank transfer']] as const
@@ -310,8 +310,7 @@ function OrderSummary({ d, invoiceId, reprint }: { d: any; invoiceId: string; re
           ))}
           {(d.payments ?? []).filter((p: any) => p.change > 0).map((p: any) => <div key={'c' + p.id} className="flex justify-between"><span>Change</span><span>{money(p.change)}</span></div>)}
           <Dash />
-          <div className="text-center">Please ask for your official receipt.</div>
-          <div className="text-center">Thank you! 감사합니다</div>
+          <div className="text-center">{RECEIPT_FOOTER}</div>
           <div className="text-center font-bold mt-1">*** NOT AN OFFICIAL RECEIPT ***</div>
         </div>
       </div>
