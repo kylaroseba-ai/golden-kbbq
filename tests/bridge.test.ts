@@ -84,7 +84,7 @@ describe('BRIDGE-1 receipts and the cash drawer', () => {
 })
 
 describe('BRIDGE-1 ZKTeco scans', () => {
-  it('maps numbers to people, records valid scans, skips repeats and flags what does not fit', async () => {
+  it('maps numbers to people, reads scans by status (not the key), skips repeats', async () => {
     await t.rpc(ids.manager.auth, 'set_zk_number', { p_branch: ids.candon, p_user_id: ids.server1.id, p_number: 7 })
     await t.rpc(ids.manager.auth, 'set_zk_number', { p_branch: ids.candon, p_user_id: ids.admin.id, p_number: 1 })
     await expectCode(t.rpc(ids.manager.auth, 'set_zk_number', { p_branch: ids.candon, p_user_id: ids.server2.id, p_number: 7 }), 'TAKEN')
@@ -93,21 +93,21 @@ describe('BRIDGE-1 ZKTeco scans', () => {
     const scans = [
       { zk_number: 7, scanned_at: at('10:00'), punch: 0 },     // in
       { zk_number: 7, scanned_at: at('10:01'), punch: 0 },     // pressed again
-      { zk_number: 7, scanned_at: at('14:00'), punch: 3 },     // end break without a break
-      { zk_number: 7, scanned_at: at('14:05'), punch: 2 },     // break start
-      { zk_number: 7, scanned_at: at('14:35'), punch: 3 },     // break end
+      { zk_number: 7, scanned_at: at('14:00'), punch: 0 },     // wrong key: working → read as out (break)
+      { zk_number: 7, scanned_at: at('14:05'), punch: 1 },     // within 10 min → repeat
+      { zk_number: 7, scanned_at: at('14:35'), punch: 4 },     // OT-In key: back the same day → end of break
       { zk_number: 1, scanned_at: at('10:02'), punch: 0 },     // admin
       { zk_number: 2, scanned_at: at('10:03'), punch: 0 },     // ignore list
       { zk_number: 99, scanned_at: at('10:04'), punch: 0 },    // unknown
     ]
     await t.clock(manila('2026-12-05 15:00'))
     const r = await t.rpc(bridge.auth, 'import_scans', { p_scans: scans, p_source: 'bridge' })
-    expect(r).toMatchObject({ new: 8, recorded: 3, flagged: 1, unknown: 1 })
+    expect(r).toMatchObject({ new: 8, recorded: 3, flagged: 0, unknown: 1 })
     const again = await t.rpc(bridge.auth, 'import_scans', { p_scans: scans, p_source: 'bridge' })
     expect(again.new).toBe(0)
     const log = await t.rpc(ids.manager.auth, 'get_zk_scans', { p_branch: ids.candon })
     const byNo = (n: number) => log.scans.filter((s: any) => s.zk_number === n).map((s: any) => s.result).sort()
-    expect(byNo(7)).toEqual(['duplicate', 'flagged', 'recorded', 'recorded', 'recorded'])
+    expect(byNo(7)).toEqual(['duplicate', 'duplicate', 'recorded', 'recorded', 'recorded'])
     expect(byNo(1)).toEqual(['not_timed'])
     expect(byNo(2)).toEqual(['ignored'])
     expect(byNo(99)).toEqual(['unknown'])
@@ -141,3 +141,62 @@ describe('BRIDGE-1c scan start date', () => {
   })
 })
 
+
+describe('ZK-BREAK-1 breaks from Check-Out / Check-In', () => {
+  const at = (hm: string) => manila(`2026-12-05 ${hm}`)
+  const scan = (no: number, hm: string, punch: number) => t.rpc(bridge.auth, 'import_scans', { p_source: 'bridge', p_scans: [{ zk_number: no, scanned_at: at(hm), punch }] })
+  const shift = async (user: string, s: string, e: string, brk: number) => {
+    const mgr = await t.pin(ids.phone1, ids.manager)
+    await t.rpc(ids.phone1.auth, 'upsert_shift', { p_token: mgr, p_branch: ids.candon,
+      p_row: { user_id: user, starts_at: at(s), ends_at: at(e), position: 'Server', break_minutes: brk } })
+  }
+  const kinds = async (user: string) => (await t.one<any>(`select string_agg(kind, ',' order by occurred_at) k from time_entries where user_id = $1`, [user])).k
+  const live = async (user: string) => (await t.rpc(ids.manager.auth, 'get_live_shifts', { p_branch: ids.candon })).staff.find((s: any) => s.user_id === user)
+
+  beforeEach(async () => {
+    await t.db.query('delete from shift_schedules')
+    await t.rpc(ids.manager.auth, 'set_zk_number', { p_branch: ids.candon, p_user_id: ids.server1.id, p_number: 7 })
+  })
+
+  it('out then back the same day is a break; the return is never late; boards show "may be on break" meanwhile', async () => {
+    await shift(ids.server1.id, '10:00', '20:00', 120)
+    await t.clock(at('10:05')); await scan(7, '10:05', 0)
+    expect((await t.one<any>(`select late_minutes from time_entries where user_id = $1 and kind = 'in'`, [ids.server1.id])).late_minutes).toBe(5)   // no grace period
+    await t.clock(at('15:00')); await scan(7, '15:00', 1)
+    await t.clock(at('15:30'))
+    let s = await live(ids.server1.id)
+    expect(s.status).toBe('away')
+    expect(s.away.since).toBeTruthy()
+    const mine = await t.rpc(ids.phone1.auth, 'get_my_time', { p_token: await t.pin(ids.phone1, ids.server1), p_branch: ids.candon })
+    expect(mine.status).toBe('off'); expect(mine.away.break_minutes).toBe(120)
+    await t.clock(at('17:11'))    // 2 h break + 10 min → overdue
+    expect((await live(ids.server1.id)).status).toBe('away_overdue')
+    await t.clock(at('17:15')); await scan(7, '17:15', 0)
+    expect(await kinds(ids.server1.id)).toBe('in,break_start,break_end')
+    expect((await t.one<any>(`select count(*)::int n from time_entries where user_id = $1 and late_minutes > 0`, [ids.server1.id])).n).toBe(1)
+    await t.clock(at('20:02')); await scan(7, '20:02', 1)
+    await t.clock(at('20:30'))
+    s = await live(ids.server1.id)
+    expect(s.status).toBe('done')            // end of shift = went home, not "may be on break"
+    expect(s.away).toBeNull()
+  })
+
+  it('the tablet "Time in" after a same-day time-out is "Back from break"', async () => {
+    const ben = await t.pin(ids.phone1, ids.server1)
+    const clock = (kind: string) => t.rpc(ids.phone1.auth, 'clock_event', { p_client_uuid: uuid(), p_token: ben, p_branch: ids.candon, p_kind: kind })
+    await t.clock(at('11:00')); await clock('in')
+    await t.clock(at('14:00')); await clock('out')
+    await t.clock(at('14:20')); expect((await live(ids.server1.id)).status).toBe('away')   // no schedule: may be on break until closing
+    await t.clock(at('15:00')); const r = await clock('in')
+    expect(r.status).toBe('working')
+    expect(await kinds(ids.server1.id)).toBe('in,break_start,break_end')
+  })
+
+  it('a scan on the next business day is a new time in', async () => {
+    await t.clock(at('22:00')); await scan(7, '22:00', 0)
+    await t.clock(at('23:00')); await scan(7, '23:00', 1)
+    await t.clock(manila('2026-12-06 10:00'))
+    await t.rpc(bridge.auth, 'import_scans', { p_source: 'bridge', p_scans: [{ zk_number: 7, scanned_at: manila('2026-12-06 10:00'), punch: 0 }] })
+    expect(await kinds(ids.server1.id)).toBe('in,out,in')
+  })
+})

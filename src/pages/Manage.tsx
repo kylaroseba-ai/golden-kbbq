@@ -105,7 +105,7 @@ export function Dashboard() {
           {(live.data?.staff ?? []).map((s: any) => (
             <div key={s.user_id} className="flex items-center gap-3 py-2 border-b border-charcoal-800 last:border-0 text-sm">
               <Avatar name={s.full_name} className="!size-8" /><span className="flex-1 min-w-0"><span className="block truncate font-medium">{s.full_name}</span><span className="block text-xs text-silver capitalize">{s.shifts[0]?.position ?? s.role}</span></span>
-              <Pill tone={s.status}>{({ working: 'Working', on_break: 'On break', late: s.late_minutes ? `Late ${s.late_minutes}m` : 'Not in', absent: 'Absent', done: 'Done', scheduled: `From ${time(s.first_start)}`, off: 'Off' } as Record<string, string>)[s.status]}</Pill>
+              <Pill tone={s.status}>{({ working: 'Working', on_break: 'On break', away: 'May be on break', away_overdue: 'Not back from break', late: s.late_minutes ? `Late ${s.late_minutes}m` : 'Not in', absent: 'Absent', done: 'Done', scheduled: `From ${time(s.first_start)}`, off: 'Off' } as Record<string, string>)[s.status]}</Pill>
             </div>))}
         </Card>
         <Card>

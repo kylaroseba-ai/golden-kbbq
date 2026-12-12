@@ -79,7 +79,7 @@ const PILL: Record<string, string> = {
   ok: 'bg-ok-bg text-ok', low: 'bg-bad-bg text-bad', out: 'bg-bad-bg text-bad', expired: 'bg-bad-bg text-bad',
   expiring: 'bg-warn-bg text-warn', near: 'bg-warn-bg text-warn', pending: 'bg-warn-bg text-warn', late: 'bg-warn-bg text-warn',
   confirmed: 'bg-ok-bg text-ok', working: 'bg-ok-bg text-ok', seated: 'bg-info-bg text-info', billing: 'bg-info-bg text-info',
-  on_break: 'bg-info-bg text-info', absent: 'bg-bad-bg text-bad', declined: 'bg-bad-bg text-bad', cancelled: 'bg-bad-bg text-bad',
+  on_break: 'bg-info-bg text-info', away: 'bg-info-bg/60 text-info border border-dashed border-info/40', away_overdue: 'bg-warn-bg text-warn', absent: 'bg-bad-bg text-bad', declined: 'bg-bad-bg text-bad', cancelled: 'bg-bad-bg text-bad',
   no_show: 'bg-bad-bg text-bad', completed: 'bg-charcoal-700 text-silver', done: 'bg-charcoal-700 text-silver', off: 'bg-charcoal-700 text-silver',
   scheduled: 'bg-charcoal-700 text-silver',
 }

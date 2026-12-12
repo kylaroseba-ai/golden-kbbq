@@ -39,7 +39,14 @@ export function TimeClock() {
       <div className="label mb-1">{now.toLocaleDateString('en-PH', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'Asia/Manila' })}</div>
       <h1 className="font-display text-3xl font-bold mb-6">Hi, {first}</h1>
       <Card className="text-center !p-7 mb-4">
-        {d.status === 'off' ? (
+        {d.status === 'off' && d.away ? (
+          <>
+            <Pill tone={d.away.overdue ? 'away_overdue' : 'away'}>{d.away.overdue ? "Didn't come back from break" : 'Checked out · may be on break'} · since {time(d.away.since)}</Pill>
+            <div className="font-display text-6xl font-bold my-5 tabular-nums">{mmss(now.getTime() - new Date(d.away.since).getTime())}</div>
+            <p className="text-silver text-sm mb-5">{d.away.break_minutes ? `Your break today: ${d.away.break_minutes} min. ` : ''}Scan in on the time clock or tap below when you're back.</p>
+            <Button variant="gold" big className="w-full text-lg" disabled={busy} onClick={() => act('in', 'Back from break')}>Back from break</Button>
+          </>
+        ) : d.status === 'off' ? (
           <>
             <Pill tone="off">Not timed in</Pill>
             <div className="font-display text-6xl font-bold my-5">{now.toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' })}</div>
@@ -106,7 +113,7 @@ export function ShiftsPage() {
   )
 }
 
-const STATUS_LABEL: Record<string, string> = { working: 'Working', on_break: 'On break', late: 'Late', absent: 'Absent', done: 'Timed out', scheduled: 'Scheduled', off: 'Off' }
+const STATUS_LABEL: Record<string, string> = { working: 'Working', on_break: 'On break', away: 'May be on break', away_overdue: "Didn't come back from break", late: 'Late', absent: 'Absent', done: 'Timed out', scheduled: 'Scheduled', off: 'Off' }
 
 function LiveShifts() {
   const auth = useAuth()
@@ -135,14 +142,14 @@ function LiveShifts() {
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-4">
         <Stat label="Scheduled today" value={d.counts.scheduled} />
         <Stat label="Working now" value={d.counts.working} tone="ok" />
-        <Stat label="On break" value={d.counts.on_break} tone="info" />
+        <Stat label="On break" value={d.counts.on_break + (d.counts.away ?? 0)} tone="info" />
         <Stat label="Late today" value={d.counts.late} tone="warn" />
         <Stat label="Absent" value={d.counts.absent} tone="bad" />
       </div>
       <Card>
         <CardTitle right={<div className="flex flex-wrap gap-3 text-xs text-silver">
           <span><i className="inline-block size-2.5 rounded-sm bg-gold-400 mr-1" />Worked</span><span><i className="inline-block size-2.5 rounded-sm bg-gold-700 mr-1" />Scheduled</span>
-          <span><i className="inline-block size-2.5 rounded-sm bg-info mr-1" />Break</span><span><i className="inline-block size-2.5 rounded-sm bg-warn mr-1" />Late</span></div>}>Live shift schedule</CardTitle>
+          <span><i className="inline-block size-2.5 rounded-sm bg-info mr-1" />Break</span><span><i className="inline-block size-2.5 rounded-sm border border-dashed border-info bg-info/20 mr-1" />May be on break</span><span><i className="inline-block size-2.5 rounded-sm bg-warn mr-1" />Late</span></div>}>Live shift schedule</CardTitle>
         {d.staff.length === 0 && <Empty>No one is scheduled today. Add shifts in the weekly schedule.</Empty>}
         <div className="overflow-x-auto">
           <div className="min-w-[720px]">
@@ -166,11 +173,12 @@ function LiveShifts() {
                   <button className="text-left pr-3" onClick={() => setFix(s)}>
                     <div className="font-semibold text-sm">{s.full_name}</div>
                     <div className="text-xs"><span className="text-silver capitalize">{s.shifts[0]?.position ?? s.role}</span>
-                      {s.status !== 'working' && s.status !== 'scheduled' && <span className={s.status === 'absent' ? 'text-bad' : s.status === 'late' ? 'text-warn' : s.status === 'on_break' ? 'text-info' : 'text-silver'}> · {STATUS_LABEL[s.status]}{s.late_minutes ? ` ${s.late_minutes} min` : ''}</span>}</div>
+                      {s.status !== 'working' && s.status !== 'scheduled' && <span className={s.status === 'absent' ? 'text-bad' : s.status === 'late' ? 'text-warn' : s.status === 'on_break' || s.status === 'away' ? 'text-info' : s.status === 'away_overdue' ? 'text-warn' : 'text-silver'}> · {STATUS_LABEL[s.status]}{s.late_minutes ? ` ${s.late_minutes} min` : ''}</span>}</div>
                   </button>
                   <div className={`relative h-7 rounded-lg ${s.status === 'absent' ? 'bg-bad-bg/40 border border-dashed border-bad/40' : 'bg-charcoal-800'}`}>
                     {s.shifts.map((sh: any) => <div key={sh.id} className="absolute inset-y-1 rounded-md bg-gold-700/70" style={{ left: `${pct(+new Date(sh.starts_at))}%`, width: `${pct(+new Date(sh.ends_at)) - pct(+new Date(sh.starts_at))}%` }} />)}
                     {firstIn?.late_minutes > 0 && s.shifts[0] && <div className="absolute inset-y-1 rounded-md bg-warn" style={{ left: `${pct(+new Date(s.shifts[0].starts_at))}%`, width: `${pct(+new Date(firstIn.occurred_at)) - pct(+new Date(s.shifts[0].starts_at))}%` }} />}
+                    {s.away && <div className={`absolute inset-y-1 rounded-md border border-dashed ${s.away.overdue ? 'border-warn bg-warn/20' : 'border-info bg-info/20'}`} style={{ left: `${pct(+new Date(s.away.since))}%`, width: `${Math.max(0.4, pct(nowT) - pct(+new Date(s.away.since)))}%` }} title="Checked out · may be on break" />}
                     {segs.map((g, i) => <div key={i} className={`absolute inset-y-1 rounded-md ${g.kind === 'work' ? 'bg-gold-400' : 'bg-info'}`} style={{ left: `${pct(g.a)}%`, width: `${Math.max(0.4, pct(g.b) - pct(g.a))}%` }} />)}
                     {nowPct > 0 && nowPct < 100 && <div className="absolute -inset-y-1 w-0.5 bg-[#f3ecdd]" style={{ left: `${nowPct}%` }} />}
                   </div>
