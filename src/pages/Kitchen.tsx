@@ -41,6 +41,11 @@ export function Kitchen() {
   const [station, setStationState] = useState<'kitchen' | 'dispatch'>((localStorage.getItem('gkb-station') as 'kitchen' | 'dispatch') ?? defaultStation)
   const setStation = (v: 'kitchen' | 'dispatch') => { setStationState(v); localStorage.setItem('gkb-station', v) }
   const q = useRpc<any>('get_station_queue', { p_branch: auth.branchId, p_station: station }, { refetchInterval: 3000, cache: true })
+  // STATION-2: one tablet can serve both stations — the other station's waiting tickets are counted and chime too
+  const other: 'kitchen' | 'dispatch' = station === 'kitchen' ? 'dispatch' : 'kitchen'
+  const oq = useRpc<any>('get_station_queue', { p_branch: auth.branchId, p_station: other }, { refetchInterval: 5000, cache: true })
+  const otherSeen = useRef<{ station: string; ids: Set<string> } | null>(null)
+  const [otherNew, setOtherNew] = useState(false)
   const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, staleTime: 60_000 })
   const seen = useRef<Set<string> | null>(null)
   const [fresh, setFresh] = useState<Set<string>>(new Set())
@@ -50,6 +55,8 @@ export function Kitchen() {
   const amber = target * 0.7
   const red = target
   const tickets: any[] = q.data?.tickets ?? []
+  const otherTickets: any[] = oq.data?.tickets ?? []
+  const counts: Record<string, number> = { [station]: tickets.length, [other]: otherTickets.length }
 
   useEffect(() => {
     const ids = new Set(tickets.map((x) => x.id))
@@ -63,6 +70,17 @@ export function Kitchen() {
     }
     seen.current = ids
   }, [q.data]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const ids = new Set(otherTickets.map((x) => x.id))
+    const prev = otherSeen.current
+    if (prev && prev.station === other && [...ids].some((id) => !prev.ids.has(id))) {
+      if (started && audio?.state === 'running') chime(volume)
+      setOtherNew(true)
+    }
+    otherSeen.current = { station: other, ids }
+  }, [oq.data, other]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setOtherNew(false) }, [station])
 
   // Browsers block sound until someone taps the page. After a reload the queue shows at once,
   // and the first tap anywhere turns the chime back on.
@@ -115,8 +133,12 @@ export function Kitchen() {
         <h1 className="font-display text-2xl font-bold">{station === 'dispatch' ? 'Dispatch' : 'Kitchen'} <span className="text-silver text-lg">({tickets.length} open)</span></h1>
         <div className="flex rounded-xl bg-charcoal-800 p-1">
           {(['dispatch', 'kitchen'] as const).map((v) => (
-            <button key={v} onClick={() => setStation(v)} className={`min-h-10 px-4 rounded-lg text-sm capitalize ${station === v ? 'bg-gold-400 text-charcoal-950 font-semibold' : 'text-silver'}`}>{v}</button>))}
+            <button key={v} onClick={() => setStation(v)} className={`min-h-10 px-4 rounded-lg text-sm capitalize flex items-center gap-2 ${station === v ? 'bg-gold-400 text-charcoal-950 font-semibold' : otherNew ? 'text-warn animate-pulse' : 'text-silver'}`}>
+              {v}{(counts[v] ?? 0) > 0 && <span className={`min-w-6 h-6 px-1.5 rounded-full grid place-items-center text-xs font-bold ${station === v ? 'bg-charcoal-950 text-gold-300' : 'bg-warn text-charcoal-950'}`}>{counts[v]}</span>}
+            </button>))}
         </div>
+        {otherTickets.length > 0 && <button onClick={() => setStation(other)} className={`text-sm rounded-lg px-3 py-2 ${otherNew ? 'bg-warn-bg text-warn font-semibold' : 'text-silver underline'}`}>
+          {otherTickets.length} waiting on {other === 'kitchen' ? 'Kitchen' : 'Dispatch'} →</button>}
         <span className="text-sm text-silver">{wake ? '☀ Screen stays on' : 'Wake lock unavailable'}</span>
         <label className="ml-auto flex items-center gap-2 text-sm">Volume
           <input type="range" min={0.05} max={1} step={0.05} value={volume} onChange={(e) => { setVolume(Number(e.target.value)); localStorage.setItem('gkb-volume', e.target.value) }} />
