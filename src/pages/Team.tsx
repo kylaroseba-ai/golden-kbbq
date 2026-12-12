@@ -3,6 +3,8 @@ import { useAuth } from '../lib/auth'
 import { deviceNow, useNow, useRpc } from '../lib/hooks'
 import { mutate, uuid } from '../lib/outbox'
 import { manilaDate, mmss, time } from '../lib/format'
+import { readXlsx, type Sheet } from '../lib/xlsx'
+import { aliasKey, defaultBreak, matchStaff, parseShift, parseWeeks, type Week } from '../lib/scheduleImport'
 import { Avatar, Button, Card, CardTitle, Empty, ErrorBox, Field, Modal, PageHeader, Pill, Stat, Tabs, inputCls, useToast } from '../components/ui'
 
 const dayLabel = (iso: string) => new Date(iso).toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'Asia/Manila' })
@@ -221,10 +223,11 @@ function WeeklySchedule() {
   const staff = useRpc<any[]>('get_branch_staff', { p_branch: auth.branchId })
   const sched = useRpc<any[]>('get_schedule', { p_branch: auth.branchId, p_from: days[0], p_to: days[6] })
   const [edit, setEdit] = useState<any>(null)
+  const [importing, setImporting] = useState(false)
   const shift = (n: number) => { const d = new Date(`${start}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); setStart(d.toISOString().slice(0, 10)) }
   return (
     <Card>
-      <CardTitle right={<div className="flex gap-2"><Button onClick={() => shift(-7)}>← Prev</Button><Button onClick={() => shift(7)}>Next →</Button></div>}>
+      <CardTitle right={<div className="flex gap-2"><Button onClick={() => setImporting(true)}>Import from Excel</Button><Button onClick={() => shift(-7)}>← Prev</Button><Button onClick={() => shift(7)}>Next →</Button></div>}>
         Week of {dayLabel(`${days[0]}T12:00:00+08:00`)}
       </CardTitle>
       <ErrorBox error={staff.error ?? sched.error} />
@@ -253,6 +256,7 @@ function WeeklySchedule() {
           ))}</tbody>
         </table>
       </div>
+      {importing && <ImportSchedule staff={staff.data ?? []} current={start} onClose={(week) => { setImporting(false); if (week) setStart(week); sched.refetch() }} />}
       {edit && <Modal open onClose={() => setEdit(null)} title={edit.id ? 'Edit shift' : 'Add shift'}>
         <Field label="Staff"><select className={inputCls} value={edit.user_id} onChange={(e) => setEdit({ ...edit, user_id: e.target.value })}>{(staff.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select></Field>
         <div className="grid grid-cols-3 gap-3">
@@ -277,6 +281,80 @@ function WeeklySchedule() {
         </div>
       </Modal>}
     </Card>
+  )
+}
+
+// SCHED-1: import a week from Taft's "GB Staff Schedule" Excel (same layout: NAME | POSITION | MON … SUN).
+const ALIAS_KEY = 'gkb-sched-alias'
+function ImportSchedule({ staff, current, onClose }: { staff: any[]; current: string; onClose: (week?: string) => void }) {
+  const auth = useAuth()
+  const toast = useToast()
+  const [sheets, setSheets] = useState<Sheet[] | null>(null)
+  const [sheetIx, setSheetIx] = useState(0)
+  const [weekIx, setWeekIx] = useState(-1)
+  const [alias, setAlias] = useState<Record<string, string>>(() => JSON.parse(localStorage.getItem(ALIAS_KEY) ?? '{}'))
+  const [busy, setBusy] = useState(false)
+  const today = manilaDate(deviceNow())
+  const people = useMemo(() => { const m = new Map<string, any>(); for (const p of staff) m.set(p.id, p); return [...m.values()] }, [staff])
+  const weeks: Week[] = useMemo(() => (sheets ? parseWeeks(sheets[sheetIx]?.rows ?? [], today).filter((w) => w.monday) : []), [sheets, sheetIx, today])
+  const wi = weekIx >= 0 ? weekIx : Math.max(0, weeks.findIndex((w) => w.monday === current) >= 0 ? weeks.findIndex((w) => w.monday === current) : weeks.length - 1)
+  const week = weeks[wi]
+  const dates = week ? Array.from({ length: 7 }, (_, i) => { const d = new Date(`${week.monday}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + i); return d.toISOString().slice(0, 10) }) : []
+  const rows = (week?.people ?? []).map((p) => ({ ...p, user_id: matchStaff(p.name, people, alias) }))
+  const shifts = rows.flatMap((r) => !r.user_id ? [] : r.cells.flatMap((c, i) => {
+    const s = parseShift(c)
+    if (!s) return []
+    const from = new Date(`${dates[i]}T${s.start}:00+08:00`), to = new Date(`${dates[i]}T${s.end}:00+08:00`)
+    if (s.overnight || to <= from) to.setUTCDate(to.getUTCDate() + 1)
+    return [{ user_id: r.user_id, starts_at: from.toISOString(), ends_at: to.toISOString(), break_minutes: defaultBreak(s.hours), position: r.position }]
+  }))
+  const pick = (name: string, id: string) => { const a = { ...alias, [aliasKey(name)]: id }; setAlias(a); localStorage.setItem(ALIAS_KEY, JSON.stringify(a)) }
+
+  const load = async (f: File | undefined) => {
+    if (!f) return
+    try { setSheets(await readXlsx(await f.arrayBuffer())); setSheetIx(0); setWeekIx(-1) } catch (e: any) { toast(e.message ?? 'Could not read the file.', 'error') }
+  }
+  const save = async () => {
+    if (!week || !confirm(`Replace all shifts in the week of ${dayLabel(`${week.monday}T12:00:00+08:00`)} with ${shifts.length} shifts from the Excel?`)) return
+    setBusy(true)
+    try {
+      const r = (await mutate('import_schedule_week', { p_token: auth.token, p_branch: auth.branchId, p_week_start: week.monday, p_rows: shifts, p_replace: true })).result
+      toast(`Imported ${r.imported} shifts${r.skipped.length ? ` · ${r.skipped.length} skipped` : ''}`, r.skipped.length ? 'info' : 'ok')
+      onClose(week.monday)
+    } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+
+  return (
+    <Modal open onClose={() => onClose()} title="Import the week from Excel">
+      <div className="max-w-[92vw] w-[900px]">
+        <Field label="Schedule file (.xlsx)"><input type="file" accept=".xlsx" className={inputCls} onChange={(e) => load(e.target.files?.[0])} /></Field>
+        {sheets && <div className="grid grid-cols-2 gap-3">
+          <Field label="Sheet"><select className={inputCls} value={sheetIx} onChange={(e) => { setSheetIx(Number(e.target.value)); setWeekIx(-1) }}>{sheets.map((s, i) => <option key={i} value={i}>{s.name}</option>)}</select></Field>
+          <Field label="Week"><select className={inputCls} value={wi} onChange={(e) => setWeekIx(Number(e.target.value))}>
+            {weeks.map((w, i) => <option key={i} value={i}>Week of {dayLabel(`${w.monday}T12:00:00+08:00`)}{w.monthLabel ? ` (sheet says ${w.monthLabel} ${w.dayNums[0]})` : ''}</option>)}</select></Field>
+        </div>}
+        {sheets && !weeks.length && <Empty>No week found. The sheet needs a row "NAME | POSITION | MON … SUN" with the day numbers under it.</Empty>}
+        {week && <>
+          <div className="overflow-x-auto mb-3">
+            <table className="w-full text-xs border-separate border-spacing-0.5">
+              <thead><tr><th className="text-left label p-1">In the Excel</th><th className="text-left label p-1">Staff</th>{dates.map((d) => <th key={d} className="label p-1 text-left">{dayLabel(`${d}T12:00:00+08:00`)}</th>)}</tr></thead>
+              <tbody>{rows.map((r) => (
+                <tr key={r.name} className={r.user_id ? '' : 'opacity-60'}>
+                  <td className="p-1"><div className="font-semibold">{r.name}</div><div className="text-silver">{r.position}</div></td>
+                  <td className="p-1"><select className={`${inputCls} !py-1 !text-xs`} value={r.user_id ?? ''} onChange={(e) => pick(r.name, e.target.value)}>
+                    <option value="">— skip —</option>{people.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select></td>
+                  {r.cells.map((c, i) => { const s = parseShift(c); return (
+                    <td key={i} className={`p-1 rounded ${s ? 'bg-gold-700/30' : c ? 'bg-warn-bg text-warn' : ''}`} title={c}>
+                      {s ? <>{time(new Date(`${dates[i]}T${s.start}:00+08:00`).toISOString())}–{time(new Date(`${dates[i]}T${s.end}:00+08:00`).toISOString())}<div className="text-silver">{defaultBreak(s.hours) / 60} h break</div></> : c ? `? ${c}` : 'Off'}
+                    </td>) })}
+                </tr>))}</tbody>
+            </table>
+          </div>
+          <p className="text-xs text-silver mb-3">Names are matched to staff automatically; pick the person once for nicknames (e.g. ELBE) and it's remembered on this device. Breaks: 2 h for 10-hour shifts (opening, mid), 1 h otherwise — edit a shift afterwards if needed. Cells marked "?" aren't read; add those by hand.</p>
+          <Button variant="gold" className="w-full" disabled={busy || !shifts.length} onClick={save}>Replace the week of {dayLabel(`${week.monday}T12:00:00+08:00`)} with {shifts.length} shifts</Button>
+        </>}
+      </div>
+    </Modal>
   )
 }
 
