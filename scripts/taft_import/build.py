@@ -472,7 +472,8 @@ setup = {
     "branch": {"code": "TAFT", "name": "Golden Korean BBQ — Taft", "brand": "Golden Korean BBQ",
                "address": "D'Student's Place, Taft Avenue, Malate, 1004 Metro Manila", "phone": "0976 136 2941",
                "open": "11:00", "close": "23:00",
-               "settings": {"closing_time": "23:00", "unli_to": "23:00", "last_unli_seating_time": "21:30", "closed_weekdays": [0]},
+               "settings": {"closing_time": "23:00", "unli_to": "23:00", "last_unli_seating_time": "21:30", "closed_weekdays": [0],
+                            "sc_pwd_discount_rate": 0.2857},   # DISC-3: as on Taft's discount sheet (649 → 463.58)
                # T1–T14, T17, T18 seat up to 4; T15, T16, T19, T20 seat 6 (Kyla, Dec 7)
                "tables": [{"seats": 4, "count": 14}, {"seats": 6, "count": 2}, {"seats": 4, "count": 2}, {"seats": 6, "count": 2}]},
     "categories": cat_order, "items": item_rows, "retire_items": RETIRE_ITEMS,
