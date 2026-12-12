@@ -52,6 +52,10 @@ begin
     else
       update suppliers set payment_terms = coalesce(payment_terms, x->>'terms'), notes = coalesce(notes, x->>'notes') where id = v_id;
     end if;
+    if x ? 'phones' then   -- STAFF-2/supplier: contact details when known
+      update suppliers set phones = array(select jsonb_array_elements_text(x->'phones')), address = coalesce(x->>'address', address),
+             messenger = coalesce(x->>'messenger', messenger), notes = x->>'notes' where id = v_id;
+    end if;
     v_sup := v_sup || jsonb_build_object(x->>'name', v_id);
   end loop;
 

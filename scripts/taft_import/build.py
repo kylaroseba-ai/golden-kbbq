@@ -231,8 +231,14 @@ for _out, _qty, _ins, _n in RECIPES:
         COST_PER_G[_out] = sum(COST_PER_G[i] * q for i, q in _ins) / _qty
 
 # Suppliers found in the 2026 expense sheets (contact details are not in the files).
+# Contact details from the supplier's sticker at Taft (Kyla, Dec 12)
+SUPPLIER_CONTACT = {
+    "PJC Meat Trading": {"phones": ["0968-1108810", "0910-5020908", "02-8375-1189"],
+                         "address": "Block 12, Lot 3-C, Marang Street, Golden Acres, Talon 5, Las Piñas City",
+                         "messenger": "PJC Meat Trading - Las Piñas City (Facebook)"},
+}
 SUPPLIERS = [
-    ("PJC Meat Products Trading", "Bank transfer", "Pork and beef deliveries (~every 2 weeks)"),
+    ("PJC Meat Trading", "Bank transfer", "Pork and beef deliveries (~every 2 weeks)"),
     ("T&G Frozen Products Trading", "Bank transfer", "Meat and chicken deliveries"),
     ("3KA Vegetable Store", "GCash", "Vegetable deliveries, paid per period"),
     ("Charles Mendoza", "GCash", "Eggs by the tray"),
@@ -254,8 +260,8 @@ SUPPLIERS = [
     ("Shopee", "GCash / Cash", "Online: gloves, tissue, chopsticks, cleaning supplies"),
 ]
 DEFAULT_SUPPLIER = {
-    "Pork Belly (frozen)": "PJC Meat Products Trading", "Pork Shoulder (frozen)": "PJC Meat Products Trading",
-    "Beef Shortplate (frozen)": "PJC Meat Products Trading", "Chicken (frozen)": "T&G Frozen Products Trading",
+    "Pork Belly (frozen)": "PJC Meat Trading", "Pork Shoulder (frozen)": "PJC Meat Trading",
+    "Beef Shortplate (frozen)": "PJC Meat Trading", "Chicken (frozen)": "T&G Frozen Products Trading",
     **{n: "3KA Vegetable Store" for n in ["Lettuce (fresh)", "White Onion", "Peeled Garlic", "Ginger", "Cabbage", "Carrots",
                                            "Onion Leeks", "Potato Marble (raw)", "Radish (fresh)", "Enoki Mushroom"]},
     "Eggs": "Charles Mendoza", "Rice (uncooked)": "YMOO Consumer Goods Trading", "Cooking Oil": "YMOO Consumer Goods Trading",
@@ -269,7 +275,7 @@ DEFAULT_SUPPLIER = {
     "Drinking Water (gallon)": "VC Crystals Water Station", "Zonrox (bleach)": "Fortunes Mart",
     "4 Division Bento": "SKZ Plastic Corp", "5 Division Solo": "SKZ Plastic Corp", "Meat Box (C201 clamshell)": "First Divisoria Supplies Corp",
     "390 cc Paper Bowl": "First Divisoria Supplies Corp", "Ice Cream Cup": "First Divisoria Supplies Corp",
-    "Ice Cream Spoon": "First Divisoria Supplies Corp", "Wooden Chopstick": "Shopee", "Plastic Gloves": "Shopee", "Vinyl Gloves": "Shopee",
+    "Ice Cream Spoon": "First Divisoria Supplies Corp", "Wooden Chopstick": "Shopee", "Plastic Gloves": "Shopee", "Vinyl Gloves": "Shopee", "Blue Gloves": "Shopee", "Black Gloves": "Shopee",
 }
 LAST_PRICE = {  # ₱ per kg on the last delivery in the file (Oct 30)
     "Pork Belly (frozen)": 295, "Pork Shoulder (frozen)": 280, "Beef Shortplate (frozen)": 525, "Chicken (frozen)": 200,
@@ -463,8 +469,8 @@ DISCOUNTS = [  # in Taft's POS today, not in the earlier list
 ]
 
 STAFF = [  # Taft team confirmed earlier (SPEC §15.5); the Excel files have no staff list
-    ("Jessie Dayawon", ["kitchen"]), ("Robin", ["server", "dispatch"]), ("Norjay Magboo", ["kitchen"]),
-    ("Mary Rose Guevarra", ["dispatch"]), ("Annalyn Roxas", ["cashier"]), ("Jenny", ["server"]), ("Elbe", ["server"]),
+    ("Jessie Dayawon", ["kitchen"]), ("Robinson Perez", ["server", "dispatch"]), ("Norjay Magboo", ["kitchen"]),
+    ("Mary Rose Guevarra", ["dispatch"]), ("Annalyn Roxas", ["cashier"]), ("Jenny", ["server"]), ("Loubert Buensalido", ["server"]),
     ("Zion", ["manager", "admin"]),   # manager + admin like JD; not timed (Dec 5)
 ]
 
@@ -477,7 +483,8 @@ setup = {
                # T1–T14, T17, T18 seat up to 4; T15, T16, T19, T20 seat 6 (Kyla, Dec 7)
                "tables": [{"seats": 4, "count": 14}, {"seats": 6, "count": 2}, {"seats": 4, "count": 2}, {"seats": 6, "count": 2}]},
     "categories": cat_order, "items": item_rows, "retire_items": RETIRE_ITEMS,
-    "suppliers": [{"name": n, "terms": t, "notes": w + ". Contact person and number to be added."} for n, t, w in SUPPLIERS],
+    "suppliers": [{"name": n, "terms": t, "notes": w + ("." if n in SUPPLIER_CONTACT else ". Contact person and number to be added."),
+                   **SUPPLIER_CONTACT.get(n, {})} for n, t, w in SUPPLIERS],
     "last_price": [{"item": k, "per_g": v / 1000, "supplier": DEFAULT_SUPPLIER[k]} for k, v in LAST_PRICE.items()],
     "recipes": [{"output": o, "qty": q, "inputs": [{"item": i, "qty": x} for i, x in ins], "notes": n} for o, q, ins, n in RECIPES],
     "menu": MENU, "retire_menu": RETIRE_MENU, "discounts": DISCOUNTS,
