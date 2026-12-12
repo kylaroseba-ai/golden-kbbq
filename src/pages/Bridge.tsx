@@ -179,7 +179,13 @@ function TimeClockAdmin() {
             <div key={i} className="grid grid-cols-[110px_1fr_auto] gap-2 py-1 border-b border-charcoal-800">
               <span className="text-silver">{new Date(s.scanned_at).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })} {time(s.scanned_at)}</span>
               <span>#{s.zk_number} {s.name ?? ''} · {PUNCH[s.punch] ?? '—'}{s.note ? <span className="text-silver"> · {s.note}</span> : ''}</span>
-              <span className={s.result === 'recorded' ? 'text-ok' : s.result === 'flagged' || s.result === 'unknown' ? 'text-bad' : 'text-silver'}>{RESULT[s.result] ?? s.result}</span>
+              <span className={`text-right ${s.result === 'recorded' ? 'text-ok' : s.result === 'flagged' || s.result === 'unknown' ? 'text-bad' : 'text-silver'}`}>{RESULT[s.result] ?? s.result}
+                {s.result === 'flagged' && <button className="block ml-auto text-xs text-silver underline" onClick={async () => {
+                  const reason = prompt('Why is this scan not needed? (e.g. pressed twice, start of break already recorded)')
+                  if (!reason) return
+                  try { await mutate('dismiss_scan', { p_branch: auth.branchId, p_zk_number: s.zk_number, p_scanned_at: s.scanned_at, p_reason: reason }); zk.refetch() }
+                  catch (e: any) { toast(e.message, 'error') }
+                }}>Dismiss</button>}</span>
             </div>))}
         </div>
       </div>

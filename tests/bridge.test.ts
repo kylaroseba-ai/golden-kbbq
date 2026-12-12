@@ -283,3 +283,14 @@ describe('ZK-BREAK-1b repeats', () => {
     expect(r).toMatchObject({ rechecked: 2, recorded: 1, flagged: 0 })
   })
 })
+
+describe('Dismiss a scan', () => {
+  it('a manager dismisses a flagged scan with a reason', async () => {
+    const at = manila('2026-12-05 16:01')
+    await t.db.query(`insert into zk_scans(branch_id, zk_number, scanned_at, punch, source, result) values ($1, 4, $2, 0, 'bridge', 'flagged')`, [ids.candon, at])
+    await expect(t.rpc(ids.manager.auth, 'dismiss_scan', { p_branch: ids.candon, p_zk_number: 4, p_scanned_at: at, p_reason: '' })).rejects.toMatchObject({ code: 'REASON_REQUIRED' })
+    await t.rpc(ids.manager.auth, 'dismiss_scan', { p_branch: ids.candon, p_zk_number: 4, p_scanned_at: at, p_reason: 'pressed twice' })
+    const s = await t.one<any>(`select result, note from zk_scans where zk_number = 4`)
+    expect(s.result).toBe('ignored'); expect(s.note).toContain('pressed twice')
+  })
+})
