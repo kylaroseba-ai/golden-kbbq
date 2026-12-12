@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <title>Meeting with JD · Dec 12</title>
 <style>
-  @page { size: A4; margin: 9mm 11mm 8mm; }
+  @page { size: A4; margin: 8mm 10mm 7mm; }
   :root { --ink:#1c1c1e; --grey:#5f5f66; --gold:#a67c2e; --line:#e3ddd0; --soft:#f8f5ee; --warn:#b06a00; }
   * { box-sizing: border-box; }
-  body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; color: var(--ink); font-size: 8.4pt; line-height: 1.32; margin: 0; }
+  body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; color: var(--ink); font-size: 7.7pt; line-height: 1.24; margin: 0; }
   header { border-bottom: 3px solid var(--gold); padding-bottom: 6px; margin-bottom: 7px; display: flex; justify-content: space-between; align-items: flex-end; }
   .brand { font-size: 7.6pt; letter-spacing: .18em; color: var(--gold); font-weight: 700; }
   h1 { font-size: 15.5pt; margin: 2px 0 0; }
   .sub { color: var(--grey); font-size: 8pt; text-align: right; }
-  h2 { font-size: 9.6pt; margin: 6px 0 2px; padding-bottom: 1px; border-bottom: 1px solid var(--line); }
+  h2 { font-size: 9pt; margin: 4px 0 1px; padding-bottom: 1px; border-bottom: 1px solid var(--line); }
   h2 .n { color: var(--gold); margin-right: 4px; }
   .ask { color: var(--warn); font-weight: 700; }
   ul { margin: 2px 0 2px; padding-left: 14px; } li { margin: 0.5px 0; }
@@ -20,28 +20,44 @@
   .cols { column-count: 2; column-gap: 14px; }
   .sec { break-inside: avoid; }
   .box { background: var(--soft); border: 1px solid var(--line); border-left: 4px solid var(--gold); padding: 5px 9px; margin: 0 0 6px; }
-  table { width: 100%; border-collapse: collapse; font-size: 8pt; }
+  table { width: 100%; border-collapse: collapse; font-size: 7.4pt; }
   th { background: var(--ink); color: #fff; text-align: left; padding: 3px 5px; font-weight: 600; }
-  td { border-bottom: 1px solid var(--line); padding: 2px 5px; vertical-align: top; }
-  td.t { white-space: nowrap; font-weight: 600; width: 92px; }
+  td { border-bottom: 1px solid var(--line); padding: 1.5px 4px; vertical-align: top; }
+  td.t { white-space: nowrap; font-weight: 600; width: 70px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 4px; align-items: start; }
   footer { margin-top: 4px; color: var(--grey); font-size: 7.4pt; border-top: 1px solid var(--line); padding-top: 3px; }
 </style>
 </head>
 <body>
 <header>
-  <div><div class="brand">GOLDEN KOREAN BBQ · TAFT</div><h1>Meeting with JD: the weekend and Monday</h1></div>
-  <div class="sub">Prepared by Kyla · Saturday, Dec 12, 2026<br>Soft launch: <strong>Monday, December 14</strong></div>
+  <div><div class="brand">GOLDEN KOREAN BBQ · TAFT</div><h1>Meeting with JD: the weekend and go-live Monday</h1></div>
+  <div class="sub">Prepared by Kyla · Saturday, Dec 12, 2026<br>Go-live: <strong>Monday, December 14</strong></div>
 </header>
 
-<div class="box"><strong>The plan in one line:</strong> Kyla finishes the revisions on the test site today and Sunday until <strong>6 PM</strong>, tests everything <strong>6–7 PM</strong>, and moves it to the live system <strong>Sunday 8 PM to about 1 AM</strong>. On Monday, Kyla is at Taft for the staff introduction and a practice run before opening. <span class="ask">Items in orange need JD's answer.</span></div>
+<div class="box"><strong>The plan:</strong> Kyla finishes the revisions on the test site today and Sunday, tests everything Sunday evening, and moves it to the live system <strong>Sunday 8 PM to about 1 AM</strong>. <strong>Monday is go:</strong> Kyla is at Taft to introduce the system to the staff, and Taft opens on the new system at 11 AM. <span class="ask">Items in orange need JD's answer.</span></div>
 
-<table style="margin-bottom:5px">
-  <tr><th>When</th><th>Monday, December 14 at Taft</th></tr>
-  <tr><td class="t">9:00 – 9:45</td><td>Kyla sets up the cashier iPad, kitchen tablet, server phones and laptop on the live site, and does a test print.</td></tr>
-  <tr><td class="t">10:00 – 10:45</td><td>Practice run with the opening staff (cashier, server, dispatch) on the test site: open a table, order, refill, serve, bill out, open and close a shift.</td></tr>
-  <tr><td class="t">10:45</td><td><strong>Go / no-go.</strong> Go: start the day on the live system. No-go: open on Loyverse as usual and switch in the afternoon lull.</td></tr>
-  <tr><td class="t">12 PM and 2 PM</td><td>Short walkthrough for the mid and closing shifts as they arrive.</td></tr>
+<div class="two">
+<table>
+  <tr><th colspan="2">Sunday, December 13 (Taft closed)</th></tr>
+  <tr><td class="t">Morning</td><td>Build: daily attendance with same-day OT approval.</td></tr>
+  <tr><td class="t">12 – 4 PM</td><td>Build: split bill. If it isn't ready by 4 PM, it comes in the week after.</td></tr>
+  <tr><td class="t">4 – 6 PM</td><td>Build: tables held for reservations. Import JD's schedule for next week.</td></tr>
+  <tr><td class="t">6 PM</td><td><strong>Freeze:</strong> nothing new after this.</td></tr>
+  <tr><td class="t">6 – 7 PM</td><td>Full test run of everything on the test site.</td></tr>
+  <tr><td class="t">8 PM – 1 AM</td><td><strong>Live release:</strong> website and domain first, backup, database update, Taft setup, staff and PINs, opening stock from tonight's count, schedule, Zion's invite, final check. <span class="ask">JD reachable.</span></td></tr>
 </table>
+<table>
+  <tr><th colspan="2">Monday, December 14 at Taft (opens 11 AM)</th></tr>
+  <tr><td class="t">8:30 – 9:45</td><td>Kyla: devices on the live site; GKB Bridge switched to live (printing on); test print and drawer; check the ZKTeco scans arrive.</td></tr>
+  <tr><td class="t">10:00 – 10:15</td><td>Introduce the system to the opening staff (cashier, server, dispatch). Hand out PINs one by one.</td></tr>
+  <tr><td class="t">10:15 – 10:50</td><td>Hands-on practice on the <strong>test site</strong>: open a table, order, refill, serve, bill out, open a shift.</td></tr>
+  <tr><td class="t">10:50</td><td>Everyone switches to the live site. The cashier opens the shift.</td></tr>
+  <tr><td class="t">11:00</td><td><strong>Open on the new system.</strong> Kyla at the counter and kitchen.</td></tr>
+  <tr><td class="t">12 PM · 2 PM</td><td>Short introduction for the mid and closing shifts as they arrive.</td></tr>
+  <tr><td class="t">3 – 5 PM</td><td>Afternoon lull: review the morning, quick fixes.</td></tr>
+  <tr><td class="t">Closing</td><td>Close the shift, day endorsement form, first <strong>closing count in the system</strong>, laptop shut down.</td></tr>
+</table>
+</div>
 
 <div class="cols">
 <div class="sec"><h2><span class="n">1</span>Schedule for next week (Dec 14–20)</h2>
@@ -59,17 +75,17 @@
 <li><span class="ask">Choose:</span> (a) keep ₱1,000 for 10+ online and ask by phone too · (b) change the amount or group size · (c) remove it.</li></ul></div>
 
 <div class="sec"><h2><span class="n">4</span>Please test the test site (tonight or Sunday)</h2>
-<ul><li>It isn't finished and will change until Sunday 6 PM; the point is to catch problems early.</li>
-<li>Try: open a table as a server, order and refill · <strong>Serve</strong> on the kitchen screen · bill out with a Senior/PWD discount, cash and GCash · open and close a cashier shift · add a phone booking · look at Team → Attendance.</li>
-<li>Problem? Send a <strong>screenshot</strong> with the table and time. Printing at Taft is paused, so nothing prints.</li></ul></div>
+<ul><li>It isn't finished and changes until Sunday 6 PM; the point is to catch problems early.</li>
+<li>Try: open a table, order, refill · <strong>Serve</strong> on the kitchen screen · bill out with a Senior/PWD discount, cash and GCash · open and close a shift · add a phone booking · Team → Attendance.</li>
+<li>Problem? Send a <strong>screenshot</strong> with the table and time. Nothing prints at Taft.</li></ul></div>
 
 <div class="sec"><h2><span class="n">5</span>What's being added this weekend</h2>
-<ul><li>Breaks read correctly from the ZKTeco · change the guest count with the staff's own PIN · store copy of the receipt · discounts matched to the sheet · kitchen tablet counts and beep · schedule import · daily attendance with same-day OT approval · split bill (if ready) · tables held for reservations.</li>
-<li><span class="ask">Be reachable Sunday 8 PM – 1 AM</span> in case a decision comes up.</li></ul></div>
+<ul><li>Breaks read correctly from the ZKTeco · guest count changed with the staff's own PIN · store copy of the receipt · discounts matched to the sheet · kitchen tablet counts and beep · schedule import · daily attendance with OT approval · split bill (if ready) · tables held for reservations.</li></ul></div>
 
-<div class="sec"><h2><span class="n">6</span>Monday: people and Loyverse</h2>
-<ul><li><span class="ask">Which cashier, server and dispatch staff join the 10 AM practice?</span></li>
-<li><span class="ask">How long does Loyverse stay as backup</span> (a few days? a week?), and who decides when to stop?</li></ul></div>
+<div class="sec"><h2><span class="n">6</span>Monday: people, Loyverse and backup internet</h2>
+<ul><li><span class="ask">Which cashier, server and dispatch staff join the 10 AM introduction?</span></li>
+<li>From Monday, <strong>Loyverse is not used</strong>, so staff never enter a sale twice. It stays installed for now. <span class="ask">When should the Loyverse subscription stop?</span></li>
+<li><span class="ask">Backup internet:</span> a phone hotspot or prepaid pocket Wi-Fi for the iPad, kitchen tablet and laptop if PLDT goes down.</li></ul></div>
 
 <div class="sec"><h2><span class="n">7</span>Tonight's closing count (Dec 12)</h2>
 <ul><li><span class="ask">Who counts after service?</span> Send it tonight (Excel or a photo), with units. Mention any delivery after the count.</li>
@@ -96,14 +112,13 @@
 
 <div class="sec"><h2><span class="n">12</span>PINs, logins and reminders</h2>
 <ul><li>Staff PINs are set Sunday night and handed out <strong>one by one</strong> on Monday, not in a group chat. Zion gets an email invite.</li>
-<li>Laptop: on and plugged in during opening hours, shut down after closing, on before the cashier opens the shift.</li>
-<li>Two receipt copies per bill now, so stock more paper rolls.</li></ul></div>
+<li>Laptop: on and plugged in during opening hours, shut down after closing. Two receipt copies per bill, so stock more paper rolls.</li></ul></div>
 
 <div class="sec"><h2><span class="n">13</span>Still open</h2>
 <ul><li><span class="ask">Extra sauce:</span> always the same dip plate, or served on its own?</li>
 <li><span class="ask">Glove costs</span> for Blue and Black (can be fixed later in Setup).</li></ul></div>
 </div>
 
-<footer>If the live system has a problem on Monday, the restaurant keeps running: sales are still recorded offline, receipts come from the booklet, the drawer opens with its key, and Loyverse is still installed.</footer>
+<div class="box" style="margin-top:5px;margin-bottom:0"><strong>If something goes wrong (no Loyverse needed):</strong> <strong>Internet down</strong>: keep using the app (it saves and sends later), booklet receipt, drawer key, or switch to the backup hotspot · <strong>Printer or laptop off</strong>: sales still recorded, booklet receipt, reprint later · <strong>Device broken</strong>: sign in on any other phone, tablet or the laptop · <strong>A feature misbehaves</strong>: Kyla fixes it the same day or rolls the website back in seconds · <strong>Whole system down</strong> (rare): paper order slips and booklet receipts; the manager enters those bills afterwards.</div>
 </body>
 </html>
