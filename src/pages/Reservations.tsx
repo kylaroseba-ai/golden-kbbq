@@ -18,6 +18,7 @@ export function ReservationsPage() {
   const [to, setTo] = useState(today)
   const list = useRpc<any[]>('get_reservations', { p_branch: auth.branchId, p_from: from, p_to: to }, { refetchInterval: 15_000, cache: true })
   const [newOpen, setNewOpen] = useState(false)
+  const [holding, setHolding] = useState<any>(null)
   // RES-BADGE-1: bookings whose date passed while still pending (never confirmed or declined)
   const stale = useRpc<any[]>('list_past_pending', { p_branch: auth.branchId }, { enabled: !!auth.branchId, refetchInterval: 60_000 })
   const [showStale, setShowStale] = useState(false)
@@ -84,7 +85,7 @@ export function ReservationsPage() {
             <div className="w-20"><div className="font-display text-xl font-bold">{time(r.reserved_for).replace(/ [AP]M/, '')}</div>{range !== 'today' && <div className="text-xs text-silver">{r.reserved_for.slice(5, 10)}</div>}</div>
             <div className="flex-1 min-w-52">
               <div className="font-semibold">{r.customer_name}</div>
-              <div className="text-sm text-silver">{r.party_size} pax{r.table_label ? ` · T${r.table_label}` : ''} · {r.package_name ?? r.package_interest.replace(/_/g, ' ')} · {r.code}{r.notes ? ` · “${r.notes}”` : ''}</div>
+              <div className="text-sm text-silver">{r.party_size} pax{r.table_labels ? ` · ${r.table_labels}` : ''} · {r.package_name ?? r.package_interest.replace(/_/g, ' ')} · {r.code}{r.notes ? ` · “${r.notes}”` : ''}</div>
               {Number(r.deposit_amount) > 0 && <div className="text-xs mt-1"><Pill tone={r.deposit_status === 'pending' ? 'warn' : r.deposit_status === 'forfeited' ? 'bad' : 'ok'}>
                 ₱{Number(r.deposit_amount).toLocaleString()} fee · GCash {r.deposit_ref ?? '—'} · {r.deposit_status === 'pending' ? 'not checked yet' : r.deposit_status}</Pill></div>}
               {r.messages?.length > 0 && <div className="text-xs text-silver mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">{r.messages.map((m: any) => (
@@ -99,6 +100,7 @@ export function ReservationsPage() {
                 {r.deposit_status === 'pending' && <Button onClick={() => confirm(`Did you receive ₱${Number(r.deposit_amount).toLocaleString()} by GCash, ref ${r.deposit_ref}?`) &&
                   mutate('verify_reservation_deposit', { p_reservation_id: r.id, p_received: true }).then(() => list.refetch()).catch((e) => toast(e.message, 'error'))}>Fee received</Button>}
                 <Button variant="gold" disabled={r.deposit_status === 'pending'} onClick={() => act('confirm_reservation', { p_reservation_id: r.id })}>Confirm</Button></>}
+              {['pending', 'confirmed'].includes(r.status) && <Button onClick={() => setHolding(r)}>{r.table_labels ? 'Change tables' : 'Hold tables'}</Button>}
               {r.status === 'confirmed' && <><Button onClick={() => act('mark_no_show', { p_reservation_id: r.id })}>{r.suggest_no_show ? 'No-show?' : 'No-show'}</Button>
                 <Button variant="gold" onClick={() => nav('/floor', { state: { reservation: r.id } })}>Seat</Button>
                 <Button variant="ghost" onClick={() => { const reason = prompt('Cancellation note'); if (reason !== null) act('decline_reservation', { p_reservation_id: r.id, p_reason: reason, p_status: 'cancelled' }) }}>Cancel</Button></>}
@@ -107,6 +109,7 @@ export function ReservationsPage() {
         ))}
       </div>
       {newOpen && <StaffBooking onClose={() => { setNewOpen(false); list.refetch() }} />}
+      {holding && <HoldTables r={holding} onClose={() => { setHolding(null); list.refetch() }} />}
     </div>
   )
 }
@@ -358,5 +361,33 @@ export function BookPage() {
         )}
       </main>
     </div>
+  )
+}
+
+// RES-TABLE-1: hold one or more tables for a booking (merged for big groups)
+function HoldTables({ r, onClose }: { r: any; onClose: () => void }) {
+  const auth = useAuth()
+  const toast = useToast()
+  const floor = useRpc<any>('get_floor', { p_branch: auth.branchId }, { cache: true })
+  const tables: any[] = (floor.data?.tables ?? []).filter((x: any) => !x.is_takeout)
+  const [picked, setPicked] = useState<string[]>(r.table_ids ?? (r.table_id ? [r.table_id] : []))
+  const seats = tables.filter((x) => picked.includes(x.id)).reduce((a, x) => a + Number(x.seats ?? 0), 0)
+  const save = (ids: string[]) => mutate('hold_tables', { p_token: auth.token, p_reservation_id: r.id, p_table_ids: ids })
+    .then(() => { toast(ids.length ? 'Tables held' : 'Tables released', 'ok'); onClose() }).catch((e) => toast(e.message, 'error'))
+  return (
+    <Modal open onClose={onClose} title={`Hold tables · ${r.customer_name}`}>
+      <p className="text-sm text-silver mb-3">{r.party_size} pax · {time(r.reserved_for)}. Tap the tables to keep for this booking; several are merged when they're seated.</p>
+      <div className="flex flex-wrap gap-2 mb-3">
+        {tables.map((x) => (
+          <button key={x.id} onClick={() => setPicked(picked.includes(x.id) ? picked.filter((i) => i !== x.id) : [...picked, x.id])}
+            className={`min-h-12 min-w-14 rounded-xl border px-2 font-bold ${picked.includes(x.id) ? 'border-gold-400 bg-gold-400/15 text-gold-200' : 'border-charcoal-700 bg-charcoal-800'}`}>
+            T{x.label}<div className="text-[10px] font-normal text-silver">{x.seats} seats</div></button>))}
+      </div>
+      <p className={`text-sm mb-3 ${seats && seats < r.party_size ? 'text-warn' : 'text-silver'}`}>{picked.length} table{picked.length === 1 ? '' : 's'} · {seats} seats{seats && seats < r.party_size ? ` — fewer than ${r.party_size} guests` : ''}</p>
+      <div className="flex gap-2">
+        <Button variant="gold" className="flex-1" disabled={!picked.length} onClick={() => save(picked)}>Hold {picked.length || ''} table{picked.length === 1 ? '' : 's'}</Button>
+        {(r.table_ids?.length || r.table_id) && <Button onClick={() => save([])}>Release</Button>}
+      </div>
+    </Modal>
   )
 }

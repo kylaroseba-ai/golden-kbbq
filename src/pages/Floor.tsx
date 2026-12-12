@@ -17,6 +17,7 @@ export function Floor() {
   useWakeLock()
   const floor = useRpc<any>('get_floor', { p_branch: auth.branchId }, { cache: true, refetchInterval: 15_000 })
   const [openFor, setOpenFor] = useState<string | null>(null)
+  const [heldFor, setHeldFor] = useState<{ reservation: string; tables: string[] } | null>(null)   // RES-TABLE-1
   const [selected, setSelected] = useState<string | null>(null)
   const wide = useMedia('(min-width: 1180px)')
   const seating: string | undefined = (useLocation().state as { reservation?: string } | null)?.reservation
@@ -32,7 +33,11 @@ export function Floor() {
     else if (tb.status === 'dirty') {
       await mutate('set_table_status', { p_token: auth.token, p_table_id: tb.id, p_status: 'free' }).catch((e) => toast(e.message, 'error'))
       floor.refetch()
-    } else setOpenFor(tb.id)
+    } else if (tb.reservation && !seating) {
+      // RES-TABLE-1: a held table opens the booking with all its held tables, merged
+      setHeldFor({ reservation: tb.reservation.id, tables: (tb.reservation.table_ids ?? [tb.id]).filter((id: string) => tables.find((x) => x.id === id)?.status === 'free') })
+      setOpenFor(tb.id)
+    } else { setHeldFor(null); setOpenFor(tb.id) }
   }
 
   return (
@@ -76,7 +81,7 @@ export function Floor() {
                 <div className="mt-5 text-sm">
                   {s ? <span className={over ? 'text-bad font-semibold' : soon ? 'text-warn font-semibold' : ''}>{s.pax_total} pax · {tb.status === 'billing' ? 'billing' : left === null ? (s.package_name ?? 'sets') : over ? `+${mmss(left).slice(1)} over` : `${mmss(left).replace(/:\d\d$/, '')} left`}</span>
                     : tb.status === 'dirty' ? <span className="text-warn">Tap when cleaned</span>
-                    : r ? <span>{r.customer_name.split(' ').slice(-1)[0]} · {r.party_size} pax · {time(r.reserved_for).replace(/ [AP]M/, '')}</span>
+                    : r ? <span><span className="text-[11px] uppercase tracking-wide text-gold-300">Held</span> {r.customer_name.split(' ').slice(-1)[0]} · {r.party_size} pax · {time(r.reserved_for).replace(/ [AP]M/, '')}</span>
                     : <span className="text-silver">{t('free')}</span>}
                 </div>
               </button>
@@ -90,7 +95,7 @@ export function Floor() {
         </div>
       )}
       {toOpen && <TakeoutDialog onClose={() => setToOpen(false)} onOpened={(id) => { setToOpen(false); floor.refetch(); if (wide) setSelected(id); else nav(`/session/${id}`) }} />}
-      {openFor && <OpenTableDialog tableId={openFor} tables={tables} reservationId={seating} onClose={() => setOpenFor(null)}
+      {openFor && <OpenTableDialog tableId={openFor} tables={tables} reservationId={heldFor?.reservation ?? seating} initialTables={heldFor?.tables} onClose={() => { setOpenFor(null); setHeldFor(null) }}
         onOpened={(id) => { setOpenFor(null); floor.refetch(); if (wide) setSelected(id); else nav(`/session/${id}`) }} />}
     </div>
   )
@@ -124,7 +129,7 @@ function useMedia(q: string) {
   return m
 }
 
-function OpenTableDialog({ tableId, tables, reservationId, onClose, onOpened }: { tableId: string; tables: any[]; reservationId?: string; onClose: () => void; onOpened: (id: string) => void }) {
+function OpenTableDialog({ tableId, tables, reservationId, initialTables, onClose, onOpened }: { tableId: string; tables: any[]; reservationId?: string; initialTables?: string[]; onClose: () => void; onOpened: (id: string) => void }) {
   const auth = useAuth()
   const { t } = useTranslation()
   const toast = useToast()
@@ -132,7 +137,7 @@ function OpenTableDialog({ tableId, tables, reservationId, onClose, onOpened }: 
   const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, staleTime: 60_000 })
   const today = manilaDate(deviceNow())
   const resv = useRpc<any[]>('get_reservations', { p_branch: auth.branchId, p_from: today, p_to: today }, { cache: true })
-  const [selected, setSelected] = useState<string[]>([tableId])
+  const [selected, setSelected] = useState<string[]>(() => [tableId, ...(initialTables ?? []).filter((id) => id !== tableId)])
   const [pkg, setPkg] = useState<string | null>(null)
   const [pax, setPax] = useState<Record<string, number>>({})
   const [reservation, setReservation] = useState<string>(reservationId ?? '')
@@ -160,7 +165,7 @@ function OpenTableDialog({ tableId, tables, reservationId, onClose, onOpened }: 
       if (r.queued) toast('Table opened offline — pending sync', 'info')
       onOpened(sessionId)
     } catch (e: any) {
-      if (['TIME_WINDOW', 'NEEDS_MANAGER'].includes(e.code)) {
+      if (['TIME_WINDOW', 'NEEDS_MANAGER', 'HELD'].includes(e.code)) {
         const tok = await askPin(e.message)
         if (tok) return submit(tok)
       }
