@@ -294,3 +294,31 @@ describe('Dismiss a scan', () => {
     expect(s.result).toBe('ignored'); expect(s.note).toContain('pressed twice')
   })
 })
+
+describe('ZK-CLOSE-1', () => {
+  const at = (d: string, hm: string) => manila(`2026-12-${d} ${hm}`)
+  beforeEach(async () => {
+    await t.db.query('delete from shift_schedules')
+    await t.rpc(ids.manager.auth, 'set_zk_number', { p_branch: ids.candon, p_user_id: ids.server1.id, p_number: 4 })
+    const mgr = await t.pin(ids.phone1, ids.manager)
+    await t.rpc(ids.phone1.auth, 'upsert_shift', { p_token: mgr, p_branch: ids.candon,
+      p_row: { user_id: ids.server1.id, starts_at: at('05', '14:00'), ends_at: at('05', '23:00'), position: 'Kitchen', break_minutes: 60 } })
+  })
+  const kinds = async () => (await t.one<any>(`select string_agg(to_char(occurred_at at time zone 'Asia/Manila', 'DD HH24:MI') || ' ' || kind, ', ' order by occurred_at, created_at) k from time_entries where user_id = $1`, [ids.server1.id])).k
+
+  it('the nightly job closes a forgotten time-out at the shift end', async () => {
+    await t.db.query(`insert into time_entries(branch_id, user_id, kind, occurred_at) values ($1, $2, 'in', $3)`, [ids.candon, ids.server1.id, at('05', '14:00')])
+    await t.clock(at('06', '04:10'))
+    expect((await t.one<any>(`select public.close_open_days() r`)).r.closed).toBe(1)
+    expect(await kinds()).toBe('05 14:00 in, 05 23:00 out')
+  })
+
+  it("a scan after a manager's end-of-shift time-out is a repeat, not a break", async () => {
+    await t.db.query(`insert into time_entries(branch_id, user_id, kind, occurred_at) values ($1, $2, 'in', $3), ($1, $2, 'out', $4)`,
+      [ids.candon, ids.server1.id, at('05', '15:12'), at('05', '23:04')])
+    await t.clock(at('06', '09:00'))
+    await t.rpc(bridge.auth, 'import_scans', { p_source: 'bridge', p_scans: [{ zk_number: 4, scanned_at: at('05', '23:20'), punch: 1 }] })
+    expect(await kinds()).toBe('05 15:12 in, 05 23:04 out')
+    expect((await t.one<any>(`select result from zk_scans where zk_number = 4`)).result).toBe('duplicate')
+  })
+})
