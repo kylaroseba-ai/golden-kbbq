@@ -271,6 +271,8 @@ function WeeklySchedule() {
         </div>
         <div className="flex gap-2">
           <Button variant="gold" className="flex-1" onClick={() => {
+            // JD-7: a day starts at 4 AM, so 12:00 AM would land on the day before — almost always meant 12:00 PM
+            if (edit.startT < '04:00') { toast(`Starts at ${edit.startT === '00:00' ? '12:00 AM' : edit.startT} (after midnight) — did you mean ${edit.startT === '00:00' ? '12:00 PM' : 'a PM time'}? Change the start time.`, 'error'); return }
             const startsAt = new Date(`${edit.date}T${edit.startT}:00+08:00`)
             const endsAt = new Date(`${edit.date}T${edit.endT}:00+08:00`)
             if (endsAt <= startsAt) endsAt.setUTCDate(endsAt.getUTCDate() + 1)   // ends after midnight
@@ -340,7 +342,7 @@ function DaySheet() {
             </tr>))}</tbody>
         </table>
       </div>
-      <p className="text-xs text-silver mt-3">Overtime = time after the shift end + unused scheduled break; it counts once the person has timed out. Breaks are unpaid; no grace period for late. Hours only — rates are applied in payroll. Correct a missing time on the Live today board.</p>
+      <p className="text-xs text-silver mt-3">Overtime = time after the shift end + unused scheduled break, each counted in full 30-minute blocks (45 min → 30 min, 60 min → 1 h); it counts once the person has timed out. Breaks are unpaid; no grace period for late. Hours only — rates are applied in payroll. Correct a missing time on the Live today board.</p>
       {ot && <Modal open onClose={() => setOt(null)} title={`Overtime · ${ot.row.full_name}`}>
         <p className="text-sm text-silver mb-3">Worked out: {hm(ot.row.ot_minutes)} ({ot.row.ot_minutes} min).</p>
         <Field label="Minutes to approve"><input type="number" className={inputCls} value={ot.minutes} onChange={(e) => setOt({ ...ot, minutes: Number(e.target.value) })} /></Field>

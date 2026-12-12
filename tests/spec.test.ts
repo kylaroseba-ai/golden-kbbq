@@ -301,7 +301,10 @@ describe('§6 POS', () => {
     const o2 = await t.rpc(ids.phone1.auth, 'post_order_lines', { p_client_uuid: uuid(), p_token: server, p_session_id: s,
       p_lines: [{ menu_item_id: ids.bulgogiBowl, qty: 1 }] })
     await t.rpc(ids.kitchenTab.auth, 'mark_ticket_served', { p_token: kitchen, p_ticket_id: o2.ticket_id })
-    await expectCode(t.rpc(ids.phone1.auth, 'void_order_line', { p_token: server, p_line_id: o2.line_ids[0], p_reason: 'x' }), 'NEEDS_MANAGER')
+    // JD-3: once served, nobody can void it — not even with a manager PIN or an owner's login
+    await expectCode(t.rpc(ids.phone1.auth, 'void_order_line', { p_token: server, p_line_id: o2.line_ids[0], p_reason: 'x' }), 'SERVED')
+    const mgr = await t.pin(ids.phone1, ids.manager, 'override')
+    await expectCode(t.rpc(ids.phone1.auth, 'void_order_line', { p_token: server, p_line_id: o2.line_ids[0], p_reason: 'x', p_override: mgr }), 'SERVED')
   })
 })
 

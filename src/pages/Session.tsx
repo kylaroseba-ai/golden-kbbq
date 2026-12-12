@@ -327,7 +327,8 @@ function OrderPanel({ s, compact }: { s: any; compact?: boolean }) {
             <div key={l.id} className={`flex items-center gap-2 py-1.5 text-sm border-b border-charcoal-800 ${l.status === 'voided' ? 'line-through text-silver' : ''}`}>
               <span className="flex-1">{Number(l.qty)}× {l.name}{l.choice_name ? ` — ${l.choice_name}` : ''}{l.discount_name && l.discount_name !== 'Regular' ? ` (${l.discount_name})` : ''}{l.served ? ' ✓' : ''}</span>
               <span>{peso(l.net_amount)}</span>
-              {l.status === 'active' && s.status !== 'closed' && <button className="text-xs text-red-300 underline" onClick={async () => {
+              {l.status === 'active' && s.status !== 'closed' && l.served && <span className="text-[11px] text-silver">served</span>}
+              {l.status === 'active' && s.status !== 'closed' && !l.served && <button className="text-xs text-red-300 underline" onClick={async () => {
                 const reason = prompt('Reason for void?')
                 if (!reason) return
                 try { await mutate('void_order_line', { p_token: auth.token, p_line_id: l.id, p_reason: reason }) }

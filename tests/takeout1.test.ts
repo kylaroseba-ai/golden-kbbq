@@ -33,3 +33,15 @@ describe('TAKEOUT-1', () => {
     expect(Number(rep.by_channel.take_out.net)).toBe(15)
   })
 })
+
+describe('JD-4 timer grace', () => {
+  it('the 2-hour timer starts 10 minutes after opening', async () => {
+    await t.db.query(`update branches set settings = settings || '{"unli_timer_grace_minutes": 10}'::jsonb where id = $1`, [ids.candon])
+    await t.clock(manila('2026-12-05 18:00'))
+    const ben = await t.pin(ids.phone1, ids.server1)
+    const tid = (await t.one<{ id: string }>(`select id from dining_tables where branch_id = $1 and not is_takeout order by label limit 1`, [ids.candon])).id
+    const r = await t.rpc(ids.phone1.auth, 'open_session', { p_client_uuid: uuid(), p_token: ben, p_branch: ids.candon, p_session_id: uuid(),
+      p_table_ids: [tid], p_package_id: ids.unliPork, p_pax: [{ discount_type_id: ids.regular, pax_count: 2 }], p_override: null })
+    expect(new Date(r.timer_ends_at).toISOString()).toBe(new Date(manila('2026-12-05 20:10')).toISOString())
+  })
+})

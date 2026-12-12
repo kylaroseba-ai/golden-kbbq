@@ -438,11 +438,11 @@ MENU = [
                                            ("Hot Dip", "Hot Dip Sauce"), ("Korean Leeks", "Onion Leeks"), ("Meatballs", "Meatballs"),
                                            ("Potato Marbles", "Potato Marble"), ("Radish", "Radish"), ("Ssamjang Sauce", "Ssamjang Dip Sauce")], 1)]},
     {"name": "Drinks", "sort": 5, "items": [
-        *[{"name": n.replace(" (can)", ""), "type": "drink", "price": 60, "station": "dispatch", "deducts": [n, 1], "sort": i}
+        *[{"name": n.replace(" (can)", ""), "type": "drink", "price": 60, "kitchen": True, "station": "dispatch", "deducts": [n, 1], "sort": i}
           for i, n in enumerate(["Coke (can)", "Coke Zero (can)", "Sprite (can)", "Royal (can)", "7 Up (can)", "Mountain Dew (can)",
                                  "Pepsi Blue (can)", "Pepsi Zero (can)", "Mug Root Beer (can)", "Pineapple Juice (can)"], 1)],
-        {"name": "Bottled Water", "type": "drink", "price": 25, "station": "dispatch", "deducts": ["Bottled Water", 1], "sort": 20},
-        {"name": "Iced Tea", "type": "drink", "price": 100, "station": "dispatch", "sort": 21},
+        {"name": "Bottled Water", "type": "drink", "price": 25, "kitchen": True, "station": "dispatch", "deducts": ["Bottled Water", 1], "sort": 20},
+        {"name": "Iced Tea", "type": "drink", "price": 100, "kitchen": True, "station": "dispatch", "sort": 21},
         # the old single button: kept (switched off below) so imported history and older bills still name it
         {"name": "Soft drinks", "type": "drink", "price": 60, "station": "dispatch", "sort": 99}]},
     {"name": "Fees", "sort": 6, "items": [

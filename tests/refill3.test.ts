@@ -23,3 +23,25 @@ describe('REFILL-3', () => {
     expect(Number((await t.one<any>(`select count(*) n from stock_movements`)).n)).toBe(before)
   })
 })
+
+describe('JD-6 skip an out-of-stock line', () => {
+  it('a skipped refill plate gets its stock back and the rest of the ticket can be served', async () => {
+    const ben = await t.pin(ids.phone1, ids.server1)
+    const tid = (await t.one<{ id: string }>(`select id from dining_tables where branch_id = $1 order by label limit 1`, [ids.candon])).id
+    const sid = uuid()
+    await t.rpc(ids.phone1.auth, 'open_session', { p_client_uuid: uuid(), p_token: ben, p_branch: ids.candon, p_session_id: sid,
+      p_table_ids: [tid], p_package_id: ids.unliPork, p_pax: [{ discount_type_id: ids.regular, pax_count: 2 }], p_override: null })
+    const refill = await t.db.query<any>(`select id from items where branch_id = $1 and is_refillable and is_active order by name limit 2`, [ids.candon])
+    const [a, b] = refill.rows.map((r: any) => r.id)
+    await t.rpc(ids.phone1.auth, 'post_refill_round', { p_client_uuid: uuid(), p_token: ben, p_session_id: sid, p_lines: [{ item_id: a, plates: 1 }, { item_id: b, plates: 1 }] })
+    const lines = (await t.db.query<any>(`select l.id, l.item_id, l.ticket_id from kitchen_ticket_lines l join kitchen_tickets k on k.id = l.ticket_id where k.source = 'refill_round'`)).rows
+    const la = lines.find((l: any) => l.item_id === a), lb = lines.find((l: any) => l.item_id === b)
+    const stock = async () => Number((await t.one<any>(`select coalesce(sum(qty_delta),0) q from stock_movements where item_id = $1`, [a])).q)
+    const before = await stock()
+    await t.rpc(ids.phone1.auth, 'skip_ticket_line', { p_token: ben, p_line_id: la.id })
+    expect(await stock()).toBeGreaterThan(before)
+    expect((await t.one<any>(`select voided, skipped_reason from kitchen_ticket_lines where id = $1`, [la.id]))).toMatchObject({ voided: true, skipped_reason: 'Out of stock' })
+    await t.rpc(ids.phone1.auth, 'mark_ticket_served', { p_token: ben, p_ticket_id: lb.ticket_id, p_line_ids: [lb.id] })
+    expect((await t.one<any>(`select status from refill_rounds where session_id = $1`, [sid])).status).toBe('served')
+  })
+})

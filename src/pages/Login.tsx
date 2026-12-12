@@ -40,7 +40,7 @@ export function Login() {
         <h2 className="font-display text-xl font-bold mb-1">Sign in</h2>
         <p className="text-sm text-silver mb-5">Owners and managers sign in with their email. Staff use their PIN on a restaurant device.</p>
         <Field label="Email"><input className={inputCls} type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-        <Field label="Password"><input className={inputCls} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+        <Field label="Password"><PasswordInput autoComplete="current-password" value={password} onChange={setPassword} /></Field>
         <ErrorBox error={err} />
         {resetSent && <p className="text-ok text-sm mb-3">Check your email for a link to set a new password.</p>}
         <Button variant="gold" big className="w-full" type="submit" disabled={busy || !email || !password}>{busy ? 'Signing in…' : 'Sign in'}</Button>
@@ -72,8 +72,8 @@ export function SetPassword() {
       <form className="rounded-3xl bg-charcoal-900/70 border border-charcoal-700 p-6" onSubmit={(e) => { e.preventDefault(); save() }}>
         <h2 className="font-display text-xl font-bold mb-1">Choose your password</h2>
         <p className="text-sm text-silver mb-5">{name ? `Welcome, ${name}. ` : ''}You will use this password with your email to sign in.</p>
-        <Field label="New password"><input className={inputCls} type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
-        <Field label="Type it again"><input className={inputCls} type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} /></Field>
+        <Field label="New password"><PasswordInput autoComplete="new-password" value={pw} onChange={setPw} /></Field>
+        <Field label="Type it again"><PasswordInput autoComplete="new-password" value={pw2} onChange={setPw2} /></Field>
         <ErrorBox error={err} />
         <Button variant="gold" big className="w-full" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save password'}</Button>
       </form>
@@ -179,5 +179,17 @@ export function PinScreen() {
         )}
       </div>
     </Shell>
+  )
+}
+
+// JD-1: password field with a Show / Hide button
+function PasswordInput({ value, onChange, autoComplete }: { value: string; onChange: (v: string) => void; autoComplete: string }) {
+  const [show, setShow] = useState(false)
+  return (
+    <div className="relative">
+      <input className={`${inputCls} pr-20`} type={show ? 'text' : 'password'} autoComplete={autoComplete} value={value} onChange={(e) => onChange(e.target.value)} />
+      <button type="button" className="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 text-sm text-silver hover:text-gold-300" onClick={() => setShow(!show)}
+        aria-label={show ? 'Hide password' : 'Show password'}>{show ? 'Hide' : 'Show'}</button>
+    </div>
   )
 }

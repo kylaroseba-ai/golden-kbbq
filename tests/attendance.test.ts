@@ -115,3 +115,23 @@ describe('ATT-PAY-1a day sheet', () => {
     expect(d).toMatchObject({ night_minutes: 45, undertime_minutes: 15, ot_minutes: 0, late_minutes: 0 })
   })
 })
+
+describe('JD-4 / JD-5', () => {
+  it('overtime counts in full 30-minute blocks', async () => {
+    const mgr = await t.pin(ids.phone1, ids.manager)
+    await t.rpc(ids.phone1.auth, 'upsert_shift', { p_token: mgr, p_branch: ids.candon,
+      p_row: { user_id: ids.server1.id, starts_at: manila('2026-12-05 10:00'), ends_at: manila('2026-12-05 20:00'), position: 'Server', break_minutes: 120 } })
+    for (const [k, hm] of [['in', '10:00'], ['break_start', '15:00'], ['break_end', '16:00'], ['out', '20:45']])
+      await t.db.query(`insert into time_entries(branch_id, user_id, kind, occurred_at) values ($1, $2, $3, $4)`, [ids.candon, ids.server1.id, k, manila(`2026-12-05 ${hm}`)])
+    await t.clock(manila('2026-12-05 21:00'))
+    const d = (await t.rpc(ids.manager.auth, 'get_day_sheet', { p_branch: ids.candon, p_date: '2026-12-05' })).staff.find((x: any) => x.user_id === ids.server1.id)
+    expect(d).toMatchObject({ ot_after_shift: 45, ot_unused_break: 60, ot_minutes: 90 })   // 45 → 30, 60 → 60
+  })
+
+  it('the shift form error names the shift in the way', async () => {
+    const mgr = await t.pin(ids.phone1, ids.manager)
+    const row = { user_id: ids.server1.id, starts_at: manila('2026-12-05 12:00'), ends_at: manila('2026-12-05 22:00'), position: 'Server' }
+    await t.rpc(ids.phone1.auth, 'upsert_shift', { p_token: mgr, p_branch: ids.candon, p_row: row })
+    await expect(t.rpc(ids.phone1.auth, 'upsert_shift', { p_token: mgr, p_branch: ids.candon, p_row: row })).rejects.toMatchObject({ message: expect.stringContaining('Sat Dec 5, 12:00 PM') })
+  })
+})

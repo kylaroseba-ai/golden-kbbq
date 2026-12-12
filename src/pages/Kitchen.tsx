@@ -110,7 +110,7 @@ export function Kitchen() {
   const rowsOf = (tk: any) => {
     const rows: { key: string; label: string; qty: number; lines: any[] }[] = []
     const groups = new Map<string, { key: string; label: string; qty: number; lines: any[] }>()
-    for (const l of (tk.lines ?? []).filter((x: any) => !x.voided)) {
+    for (const l of (tk.lines ?? []).filter((x: any) => !x.voided || x.skipped_reason)) {
       if (!l.plate_group) { rows.push({ key: l.id, label: l.label, qty: Number(l.qty), lines: [l] }); continue }
       let g = groups.get(l.plate_group)
       if (!g) { g = { key: `${tk.id}:${l.plate_group}`, label: l.plate_group, qty: Number(l.qty), lines: [] }; groups.set(l.plate_group, g); rows.push(g) }
@@ -183,19 +183,31 @@ export function Kitchen() {
               <ul className="mb-3">
                 {rowsOf(tk).map((row) => {
                   // TICKET-2: items on one plate (the 3 dips) show as one row; ticking it ticks every line on that plate
-                  const served = row.lines.every((l: any) => l.served_at)
-                  const openIds = row.lines.filter((l: any) => !l.served_at).map((l: any) => l.id)
+                  const skipped = row.lines.every((l: any) => l.skipped_reason)
+                  const served = !skipped && row.lines.every((l: any) => l.served_at)
+                  const openIds = row.lines.filter((l: any) => !l.served_at && !l.voided).map((l: any) => l.id)
                   const on = openIds.length > 0 && openIds.every((id: string) => picked.has(id))
                   const done = served || on   // TICKET-1: a ticked line is crossed out right away
                   const bad = row.lines.find((l: any) => l.stock_status && l.stock_status !== 'ok')
+                  const out = !served && !skipped && row.lines.some((l: any) => l.stock_status === 'out' && !l.voided)
+                  if (skipped) return (
+                    <li key={row.key} className="py-1.5 border-b border-charcoal-700 flex items-center gap-2 text-silver">
+                      <span aria-hidden className="size-10 shrink-0 rounded-lg border border-charcoal-700 grid place-items-center">–</span>
+                      <span className="text-lg flex-1 line-through"><strong>{row.qty}×</strong> {row.label}</span><span className="text-xs text-warn">Skipped · {row.lines[0].skipped_reason}</span>
+                    </li>)
                   return (
                     <li key={row.key} className="py-1.5 border-b border-charcoal-700">
-                      <label className={`flex items-center gap-2 ${served ? '' : 'cursor-pointer'}`}>
-                        <input type="checkbox" className="sr-only" checked={done} disabled={served} onChange={() => toggleMany(openIds, !on)} />
+                      <label className={`flex items-center gap-2 ${served || out ? '' : 'cursor-pointer'}`}>
+                        <input type="checkbox" className="sr-only" checked={done} disabled={served || out} onChange={() => toggleMany(openIds, !on)} />
                         <span aria-hidden className={`size-10 shrink-0 rounded-lg border grid place-items-center text-lg ${served ? 'bg-ok-bg border-ok/50 text-ok' : on ? 'bg-gold-400 border-gold-400 text-charcoal-950' : 'border-charcoal-600 bg-charcoal-800'}`}>{done ? '✓' : ''}</span>
                         <span className={`text-lg flex-1 ${done ? 'line-through text-silver' : ''}`}><strong>{row.qty}×</strong> {row.label}{served ? <span className="text-xs text-ok ml-2 no-underline">served</span> : ''}</span>
                         {bad && <StatusChip status={bad.stock_status} />}
                       </label>
+                      {out && <button className="mt-1 ml-12 text-sm rounded-lg border border-warn/50 text-warn px-3 py-1.5" onClick={async () => {
+                        if (!confirm(`Skip ${row.label}? It's out of stock — a refill plate is cancelled, a paid item comes off the bill.`)) return
+                        try { for (const id of openIds) await mutate('skip_ticket_line', { p_token: auth.token, p_line_id: id, p_reason: 'Out of stock' }); q.refetch() }
+                        catch (e: any) { toast(e.message, 'error') }
+                      }}>Skip — out of stock</button>}
                     </li>
                   )
                 })}
