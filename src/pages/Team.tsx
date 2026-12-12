@@ -31,6 +31,7 @@ export function TimeClock() {
       const r = await mutate('clock_event', { p_client_uuid: uuid(), p_token: auth.token, p_branch: auth.branchId, p_kind: kind, p_occurred_at: deviceNow().toISOString() },
         { queueable: true, label, branch_id: auth.branchId! })
       if (r.queued) toast(`${label} saved offline — will sync`, 'info')
+      else if (r.result?.closed_yesterday) toast(r.result.message, 'info')
       else toast(r.result.late_minutes ? `${label} · ${r.result.late_minutes} min late` : label, r.result.late_minutes ? 'info' : 'ok')
       me.refetch()
     } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }

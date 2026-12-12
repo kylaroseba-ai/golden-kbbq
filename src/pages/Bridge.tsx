@@ -191,7 +191,8 @@ function TimeClockAdmin() {
 function RecheckScans({ flaggedDays, onDone }: { flaggedDays: string[]; onDone: () => void }) {
   const auth = useAuth()
   const toast = useToast()
-  const [day, setDay] = useState(flaggedDays[0] ?? '')
+  const [picked, setDay] = useState(flaggedDays[0] ?? '')
+  const day = flaggedDays.includes(picked) ? picked : flaggedDays[0] ?? ''   // the list shrinks after a re-check
   const [busy, setBusy] = useState(false)
   return (
     <div className="flex items-center gap-2">

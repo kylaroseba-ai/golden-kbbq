@@ -223,3 +223,63 @@ describe('RECHECK-1 re-read flagged scans', () => {
     await expect(t.rpc(ids.phone1.auth, 'recheck_scans', { p_branch: ids.candon, p_date: '2026-12-05' })).rejects.toMatchObject({ code: 'NOT_SIGNED_IN' })
   })
 })
+
+describe('ZK-BREAK-1b forgotten time-out', () => {
+  const at = (d: string, hm: string) => manila(`2026-12-${d} ${hm}`)
+  const scan = (d: string, hm: string, punch: number) => t.rpc(bridge.auth, 'import_scans', { p_source: 'bridge', p_scans: [{ zk_number: 5, scanned_at: at(d, hm), punch }] })
+  const kinds = async () => (await t.one<any>(`select string_agg(to_char(occurred_at at time zone 'Asia/Manila', 'DD HH24:MI') || ' ' || kind, ', ' order by occurred_at, created_at) k from time_entries where user_id = $1`, [ids.server1.id])).k
+  beforeEach(async () => {
+    await t.db.query('delete from shift_schedules')
+    await t.rpc(ids.manager.auth, 'set_zk_number', { p_branch: ids.candon, p_user_id: ids.server1.id, p_number: 5 })
+    const mgr = await t.pin(ids.phone1, ids.manager)
+    for (const d of ['05', '06']) await t.rpc(ids.phone1.auth, 'upsert_shift', { p_token: mgr, p_branch: ids.candon,
+      p_row: { user_id: ids.server1.id, starts_at: at(d, '10:00'), ends_at: at(d, '20:00'), position: 'Server', break_minutes: 120 } })
+  })
+
+  it('a next-day scan closes the open day at the shift end and starts a new day', async () => {
+    await t.clock(at('05', '10:00')); await scan('05', '10:00', 0)
+    await t.clock(at('06', '09:55')); await scan('06', '09:55', 0)
+    expect(await kinds()).toBe('05 10:00 in, 05 20:00 out, 06 09:55 in')
+    const n = await t.one<any>(`select title from notifications where kind = 'scan_flagged' order by created_at desc limit 1`)
+    expect(n.title).toContain("didn't time out")
+  })
+
+  it('a re-check fills in a forgotten time-out and the next-day time-in in the right order', async () => {
+    await t.clock(at('05', '10:00')); await scan('05', '10:00', 0)
+    await t.clock(at('05', '14:09')); await scan('05', '14:09', 1)
+    await t.clock(at('05', '16:01')); await scan('05', '16:01', 0)
+    // flagged under the old rules: 20:27 (Check-In to leave) and the next morning's time-in
+    await t.db.query(`insert into zk_scans(branch_id, zk_number, scanned_at, punch, source, result) values ($1, 5, $2, 0, 'bridge', 'flagged'), ($1, 5, $3, 0, 'bridge', 'flagged')`,
+      [ids.candon, at('05', '20:27'), at('06', '09:55')])
+    // the next day's break was recorded already
+    await t.db.query(`insert into time_entries(branch_id, user_id, kind, occurred_at) values ($1, $2, 'break_start', $3), ($1, $2, 'break_end', $4)`,
+      [ids.candon, ids.server1.id, at('06', '14:04'), at('06', '16:00')])
+    await t.clock(at('06', '17:00'))
+    expect((await t.rpc(ids.manager.auth, 'recheck_scans', { p_branch: ids.candon, p_date: '2026-12-05' })).recorded).toBe(1)
+    expect((await t.rpc(ids.manager.auth, 'recheck_scans', { p_branch: ids.candon, p_date: '2026-12-06' })).recorded).toBe(1)
+    expect(await kinds()).toBe('05 10:00 in, 05 14:09 break_start, 05 16:01 break_end, 05 20:27 out, 06 09:55 in, 06 14:04 break_start, 06 16:00 break_end')
+  })
+
+  it('a tablet tap the next day closes yesterday first', async () => {
+    const clock = async (kind: string) => t.rpc(ids.phone1.auth, 'clock_event', { p_client_uuid: uuid(), p_token: await t.pin(ids.phone1, ids.server1), p_branch: ids.candon, p_kind: kind })
+    await t.clock(at('05', '10:00')); await clock('in')
+    await t.clock(at('06', '10:02'))
+    const r = await clock('out')
+    expect(r.closed_yesterday).toBe(true)
+    await clock('in')
+    expect(await kinds()).toBe('05 10:00 in, 05 20:00 out, 06 10:02 in')
+  })
+})
+
+describe('ZK-BREAK-1b repeats', () => {
+  it('a re-checked repeat right after a recorded scan is skipped, even when later scans exist', async () => {
+    await t.rpc(ids.manager.auth, 'set_zk_number', { p_branch: ids.candon, p_user_id: ids.server1.id, p_number: 5 })
+    const at = (hm: string) => manila(`2026-12-05 ${hm}`)
+    await t.db.query(`insert into zk_scans(branch_id, zk_number, scanned_at, punch, source, result) values ($1, 5, $2, 0, 'bridge', 'flagged'), ($1, 5, $3, 0, 'bridge', 'flagged')`,
+      [ids.candon, at('09:55'), at('09:56')])
+    await t.db.query(`insert into time_entries(branch_id, user_id, kind, occurred_at) values ($1, $2, 'break_start', $3)`, [ids.candon, ids.server1.id, at('14:04')])
+    await t.clock(at('17:00'))
+    const r = await t.rpc(ids.manager.auth, 'recheck_scans', { p_branch: ids.candon, p_date: '2026-12-05' })
+    expect(r).toMatchObject({ rechecked: 2, recorded: 1, flagged: 0 })
+  })
+})
