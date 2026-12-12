@@ -28,7 +28,9 @@ describe('SCHED-1 schedule Excel', () => {
     expect(parseShift('3PM-12AM')).toMatchObject({ start: '15:00', end: '00:00', overnight: true, hours: 9 })
     expect(parseShift('ALL')).toBeNull()
     expect(defaultBreak(10)).toBe(120); expect(defaultBreak(9)).toBe(60)
-    expect(guessMonday([7, 8, 9, 10, 11, 12, 13], '2026-12-12')).toBe('2026-12-07')   // label said NOV
+    expect(guessMonday([7, 8, 9, 10, 11, 12, 13], '2026-12-12', 'NOV')).toBe('2026-12-07')   // label said NOV (Nov 7 isn't a Monday)
+    expect(guessMonday([14, 15, 16, 17, 18, 19, 20], '2026-12-12', 'SEPT')).toBe('2026-09-14')   // an old September block stays September
+    expect(guessMonday([14, 15, 16, 17, 18, 19, 20], '2026-12-12', 'DEC')).toBe('2026-12-14')
     const sheet = `<worksheet><sheetData>${row(1, ['NAME', 'POSITION', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'])}${row(2, ['', 'NOV', 14, 15, 16, 17, 18, 19, 20])}
       ${row(3, ['ROBIN', 'ONCALL', '12PM-10PM', '', '2PM-11PM', '', '', '', ''])}${row(4, ['JD', '', '', '', '', '', '', '', 'ALL'])}</sheetData></worksheet>`
     const buf = zip({ 'xl/workbook.xml': '<workbook><sheets><sheet name="2026" sheetId="1" r:id="rId1"/></sheets></workbook>',

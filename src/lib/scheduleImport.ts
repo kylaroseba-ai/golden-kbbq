@@ -26,18 +26,31 @@ export function parseShift(text: string): ParsedShift | null {
 /** Breaks at Taft: opening and mid shifts (10 h) get 2 hours, closing (9 h) 1 hour. */
 export const defaultBreak = (hours: number) => (hours >= 10 ? 120 : 60)
 
-/** The Monday whose date matches the day numbers, closest to `today` (the month label is sometimes wrong). */
-export function guessMonday(dayNums: number[], today: string): string | null {
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
+/** Month number (0–11) from a label like "DEC", "SEPT", "DEC- JAN 2025" (first month named). */
+export function monthOf(label: string): number | null {
+  const m = /([A-Z]{3,})/.exec(label.toUpperCase())
+  if (!m) return null
+  const i = MONTHS.indexOf(m[1].slice(0, 3))
+  return i >= 0 ? i : null
+}
+
+/** The Monday for a week block. The sheet's month label is used when it gives a Monday (DEC 14, SEPT 14);
+ *  when it doesn't (a copied "NOV" over Dec 7–13), the Monday with those day numbers closest to `today`. */
+export function guessMonday(dayNums: number[], today: string, monthLabel = ''): string | null {
   const first = dayNums[0]
   if (!first) return null
   const t = new Date(`${today}T00:00:00Z`)
-  let best: Date | null = null
-  for (let k = -3; k <= 3; k++) {
-    const d = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + k, first))
-    if (d.getUTCDate() !== first || d.getUTCDay() !== 1) continue
-    if (!best || Math.abs(+d - +t) < Math.abs(+best - +t)) best = d
+  const closest = (cands: Date[]) => cands.filter((d) => d.getUTCDate() === first && d.getUTCDay() === 1)
+    .sort((a, b) => Math.abs(+a - +t) - Math.abs(+b - +t))[0] ?? null
+  const mo = monthOf(monthLabel)
+  if (mo != null) {
+    const y = t.getUTCFullYear()
+    const hit = closest([y - 1, y, y + 1].map((yy) => new Date(Date.UTC(yy, mo, first))))
+    if (hit) return hit.toISOString().slice(0, 10)
   }
-  return best ? best.toISOString().slice(0, 10) : null
+  const near = closest(Array.from({ length: 7 }, (_, i) => new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + i - 3, first))))
+  return near ? near.toISOString().slice(0, 10) : null
 }
 
 /** All week blocks on a sheet, newest last. */
@@ -58,9 +71,10 @@ export function parseWeeks(rows: Cell[][], today: string): Week[] {
       if (!name || SKIP.test(name)) continue
       people.push({ name, position: str(p[nameCol + 1]), cells: DAYS.map((_, k) => str(p[monCol + k])) })
     }
-    weeks.push({ monday: guessMonday(dayNums, today) ?? '', monthLabel: str(dates[nameCol + 1]), dayNums, people })
+    weeks.push({ monday: guessMonday(dayNums, today, str(dates[nameCol + 1])) ?? '', monthLabel: str(dates[nameCol + 1]), dayNums, people })
   }
-  return weeks
+  // the same week written twice: the one further down the sheet is the newer copy
+  return weeks.filter((w, i) => !w.monday || !weeks.slice(i + 1).some((x) => x.monday === w.monday))
 }
 
 const norm = (s: string) => s.toUpperCase().replace(/[^A-Z ]/g, '').replace(/\s+/g, ' ').trim()
