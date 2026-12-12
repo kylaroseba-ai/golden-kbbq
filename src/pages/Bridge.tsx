@@ -4,7 +4,7 @@ import { useAuth } from '../lib/auth'
 import { getBackend } from '../lib/backend'
 import { useRpc } from '../lib/hooks'
 import { mutate } from '../lib/outbox'
-import { dateTime, time } from '../lib/format'
+import { dateTime, manilaDate, time } from '../lib/format'
 import { testPayload } from '../lib/printLayout'
 import { Button, Card, ErrorBox, Field, inputCls, useToast } from '../components/ui'
 
@@ -168,7 +168,10 @@ function TimeClockAdmin() {
       </div>
 
       <div className="mt-4 border-t border-charcoal-700 pt-3">
-        <h4 className="font-semibold mb-2">Scans in the last 3 days</h4>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <h4 className="font-semibold">Scans in the last 3 days</h4>
+          {(zk.data?.scans ?? []).some((s: any) => s.result === 'flagged') && <RecheckScans flaggedDays={[...new Set<string>((zk.data?.scans ?? []).filter((s: any) => s.result === 'flagged').map((s: any) => manilaDate(new Date(new Date(s.scanned_at).getTime() - 4 * 3600_000))))]} onDone={() => zk.refetch()} />}
+        </div>
         <ErrorBox error={zk.error} />
         <div className="max-h-80 overflow-y-auto text-sm">
           {(zk.data?.scans ?? []).length === 0 && <p className="text-silver">No scans yet.</p>}
@@ -181,5 +184,27 @@ function TimeClockAdmin() {
         </div>
       </div>
     </Card>
+  )
+}
+
+// RECHECK-1: re-read a day's "needs checking" scans with the current rules (any key, read by status).
+function RecheckScans({ flaggedDays, onDone }: { flaggedDays: string[]; onDone: () => void }) {
+  const auth = useAuth()
+  const toast = useToast()
+  const [day, setDay] = useState(flaggedDays[0] ?? '')
+  const [busy, setBusy] = useState(false)
+  return (
+    <div className="flex items-center gap-2">
+      {flaggedDays.length > 1 && <select className={`${inputCls} !py-1 !text-sm`} value={day} onChange={(e) => setDay(e.target.value)}>
+        {flaggedDays.map((d) => <option key={d} value={d}>{new Date(`${d}T12:00:00+08:00`).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}</option>)}</select>}
+      <Button disabled={busy || !day} onClick={async () => {
+        setBusy(true)
+        try {
+          const r = (await mutate('recheck_scans', { p_branch: auth.branchId, p_date: day })).result
+          toast(`Re-checked ${r.rechecked} scan(s): ${r.recorded} recorded${r.flagged ? `, ${r.flagged} still need checking (add them on the live board)` : ''}`, r.flagged ? 'info' : 'ok')
+          onDone()
+        } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
+      }}>Re-check flagged scans{flaggedDays.length === 1 ? ` (${new Date(`${day}T12:00:00+08:00`).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })})` : ''}</Button>
+    </div>
   )
 }

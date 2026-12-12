@@ -204,3 +204,22 @@ describe('ZK-BREAK-1 breaks from Check-Out / Check-In', () => {
     expect(await kinds(ids.server1.id)).toBe('in,out,in')
   })
 })
+
+describe('RECHECK-1 re-read flagged scans', () => {
+  it('records flagged scans of a day with the current rules; leaves recorded ones alone', async () => {
+    await t.rpc(ids.manager.auth, 'set_zk_number', { p_branch: ids.candon, p_user_id: ids.server1.id, p_number: 8 })
+    const at = (hm: string) => manila(`2026-12-05 ${hm}`)
+    // two scans flagged under the old rules (Check-Out pressed to time in)
+    await t.db.query(`insert into zk_scans(branch_id, zk_number, scanned_at, punch, source, result, note) values
+      ($1, 8, $2, 1, 'bridge', 'flagged', 'Check-out, but not timed in.'), ($1, 8, $3, 1, 'bridge', 'flagged', 'Check-out, but not timed in.')`,
+      [ids.candon, at('11:49'), at('15:21')])
+    await t.clock(at('16:00'))
+    const r = await t.rpc(ids.manager.auth, 'recheck_scans', { p_branch: ids.candon, p_date: '2026-12-05' })
+    expect(r).toMatchObject({ rechecked: 2, recorded: 2, flagged: 0 })
+    const k = await t.one<any>(`select string_agg(kind, ',' order by occurred_at) k from time_entries where user_id = $1`, [ids.server1.id])
+    expect(k.k).toBe('in,out')
+    const again = await t.rpc(ids.manager.auth, 'recheck_scans', { p_branch: ids.candon, p_date: '2026-12-05' })
+    expect(again.rechecked).toBe(0)
+    await expect(t.rpc(ids.phone1.auth, 'recheck_scans', { p_branch: ids.candon, p_date: '2026-12-05' })).rejects.toMatchObject({ code: 'NOT_SIGNED_IN' })
+  })
+})
