@@ -62,6 +62,7 @@ function salesSummary(d: any): Omit<ReportDoc, keyof Ctx | 'id' | 'title' | 'pre
       { label: 'Net sales', value: php(net) }, { label: 'Gross sales', value: php(sum('gross')) },
       { label: 'Discounts', value: php(sum('discounts')) }, { label: 'VAT', value: php(sum('vat')) },
       { label: 'Guests', value: num(pax, 0) }, { label: 'Tables served', value: num(tables, 0) },
+      ...(d.by_channel?.take_out ? [{ label: 'Take-out', value: `${num(n(d.by_channel.take_out.bills), 0)} orders · ${php(n(d.by_channel.take_out.net) ?? 0)}` }] : []),
       { label: 'Average per guest', value: pax ? php(net / pax) : '—' },
       ...(inv.first ? [{ label: 'Receipt numbers', value: `${inv.first} – ${inv.last}` }] : []),
       { label: 'Voided receipts', value: num(n(d.voids), 0) },

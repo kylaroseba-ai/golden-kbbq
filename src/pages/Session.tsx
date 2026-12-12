@@ -47,8 +47,9 @@ export function SessionView({ id, embedded, onClose }: { id: string; embedded?: 
       <div className="flex items-start justify-between gap-3 mb-1">
         <div className="min-w-0">
           <button className="text-sm text-silver hover:text-gold-300 mb-1" onClick={onClose}>{embedded ? '✕ Close' : `← ${t('floor')}`}</button>
-          <h1 className="font-display text-2xl font-bold">Table {s.table_label}</h1>
-          <p className="text-sm text-silver">{s.pax_total} pax{['open', 'billing'].includes(s.status) && <button className="ml-1.5 text-gold-300 underline" onClick={() => setGuests(true)}>change</button>} · {s.package_name ?? 'Sets / à la carte'}{price ? ` · ₱${Number(price).toFixed(0)} / head` : ''}{lastRound ? ` · Round ${lastRound.round_no}` : ''}</p>
+          <h1 className="font-display text-2xl font-bold">{/^Take-out/.test(s.table_label ?? '') ? s.table_label : `Table ${s.table_label}`}</h1>
+          {/^Take-out/.test(s.table_label ?? '') ? <p className="text-sm text-silver">Take-out{s.notes ? ` · ${s.notes}` : ''}</p> :
+          <p className="text-sm text-silver">{s.pax_total} pax{['open', 'billing'].includes(s.status) && <button className="ml-1.5 text-gold-300 underline" onClick={() => setGuests(true)}>change</button>} · {s.package_name ?? 'Sets / à la carte'}{price ? ` · ₱${Number(price).toFixed(0)} / head` : ''}{lastRound ? ` · Round ${lastRound.round_no}` : ''}</p>}
         </div>
         {left !== null && <div className="text-right shrink-0">
           <div className={`font-display text-3xl font-bold tabular-nums ${left < 0 ? 'text-bad' : left < 15 * 60_000 ? 'text-warn' : 'text-gold-300'}`}>{left < 0 ? `+${mmss(left).slice(1)}` : mmss(left)}</div>

@@ -20,7 +20,10 @@ export function Floor() {
   const [selected, setSelected] = useState<string | null>(null)
   const wide = useMedia('(min-width: 1180px)')
   const seating: string | undefined = (useLocation().state as { reservation?: string } | null)?.reservation
-  const tables: any[] = floor.data?.tables ?? []
+  const all: any[] = floor.data?.tables ?? []
+  const tables = all.filter((x) => !x.is_takeout)
+  const takeouts = all.filter((x) => x.is_takeout && x.session)
+  const [toOpen, setToOpen] = useState(false)
   const branchName = (auth.branches.find((b) => b.id === auth.branchId)?.name ?? '').replace('Golden Korean BBQ — ', '')
 
   const tap = async (tb: any) => {
@@ -44,6 +47,14 @@ export function Floor() {
           </div>
         </PageHeader>
         <ErrorBox error={floor.error} />
+        {/* TAKEOUT-1: take-out orders without a table */}
+        <div className="flex flex-wrap items-center gap-2 mb-4">
+          <Button onClick={() => setToOpen(true)}>+ Take-out</Button>
+          {takeouts.map((tb) => (
+            <button key={tb.id} onClick={() => tap(tb)} className={`rounded-xl border px-3 py-2 text-left text-sm ${tb.session?.status === 'billing' ? 'border-info/40 bg-info-bg' : 'border-charcoal-600 bg-charcoal-800'} ${selected === tb.session?.id ? '!border-gold-400' : ''}`}>
+              <b>{tb.label}</b>{tb.session?.customer ? <span className="text-silver"> · {tb.session.customer}</span> : ''}{tb.session?.status === 'billing' ? <span className="text-info"> · billing</span> : ''}
+            </button>))}
+        </div>
         {seating && <div className="rounded-xl border border-gold-600/60 bg-gold-700/20 p-3 mb-4 text-sm">Seating a reservation — tap a free table.</div>}
         <div className={`grid gap-3 ${wide && selected ? 'grid-cols-3 xl:grid-cols-4' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'}`}>
           {tables.map((tb) => {
@@ -78,9 +89,32 @@ export function Floor() {
           <SessionView id={selected} embedded onClose={() => setSelected(null)} />
         </div>
       )}
+      {toOpen && <TakeoutDialog onClose={() => setToOpen(false)} onOpened={(id) => { setToOpen(false); floor.refetch(); if (wide) setSelected(id); else nav(`/session/${id}`) }} />}
       {openFor && <OpenTableDialog tableId={openFor} tables={tables} reservationId={seating} onClose={() => setOpenFor(null)}
         onOpened={(id) => { setOpenFor(null); floor.refetch(); if (wide) setSelected(id); else nav(`/session/${id}`) }} />}
     </div>
+  )
+}
+
+function TakeoutDialog({ onClose, onOpened }: { onClose: () => void; onOpened: (id: string) => void }) {
+  const auth = useAuth()
+  const toast = useToast()
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const open = async () => {
+    setBusy(true)
+    const id = uuid()
+    try {
+      await mutate('open_takeout', { p_client_uuid: uuid(), p_token: auth.token, p_branch: auth.branchId, p_session_id: id, p_name: name.trim() || null })
+      onOpened(id)
+    } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+  return (
+    <Modal open onClose={onClose} title="New take-out">
+      <Field label="Customer name or note (optional)"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Ana · pick-up 7 PM" /></Field>
+      <p className="text-xs text-silver mb-3">No table is used. The ₱15 take-out container is added automatically — void it if the customer brings their own. Order sets, 1 kg Kimchi, Raw meat take-out 500 g or Additional meat 100 g, then bill out as usual.</p>
+      <Button variant="gold" className="w-full" disabled={busy} onClick={open}>Open take-out</Button>
+    </Modal>
   )
 }
 
