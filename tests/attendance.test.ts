@@ -83,3 +83,35 @@ describe('SCHED-1b shifts added after a time-in', () => {
     expect(Number((await t.one<{ n: string }>(`select count(*) n from notifications where kind = 'staff_late'`)).n)).toBe(0)
   })
 })
+
+describe('ATT-PAY-1a day sheet', () => {
+  const ins = (kind: string, hm: string, d = '05') => t.db.query(`insert into time_entries(branch_id, user_id, kind, occurred_at) values ($1, $2, $3, $4)`,
+    [ids.candon, ids.server1.id, kind, manila(`2026-12-${d} ${hm}`)])
+  const shift = async (s: string, e: string, brk: number) => {
+    const mgr = await t.pin(ids.phone1, ids.manager)
+    await t.rpc(ids.phone1.auth, 'upsert_shift', { p_token: mgr, p_branch: ids.candon,
+      p_row: { user_id: ids.server1.id, starts_at: manila(`2026-12-05 ${s}`), ends_at: manila(`2026-12-05 ${e}`), position: 'Server', break_minutes: brk } })
+  }
+  const sheet = async () => (await t.rpc(ids.manager.auth, 'get_day_sheet', { p_branch: ids.candon, p_date: '2026-12-05' })).staff.find((x: any) => x.user_id === ids.server1.id)
+
+  it('works out hours, late, OT from staying late and unused break, and the manager approves it', async () => {
+    await shift('10:00', '20:00', 120)
+    await ins('in', '10:05'); await ins('break_start', '15:00'); await ins('break_end', '16:00'); await ins('out', '20:30')
+    await t.db.query(`update time_entries set late_minutes = 5 where kind = 'in'`)
+    await t.clock(manila('2026-12-05 21:00'))
+    const d = await sheet()
+    expect(d).toMatchObject({ worked_minutes: 565, break_minutes: 60, late_minutes: 5, undertime_minutes: 0, ot_minutes: 90, ot_after_shift: 30, ot_unused_break: 60, night_minutes: 0 })
+    await expect(t.rpc(ids.manager.auth, 'decide_ot', { p_branch: ids.candon, p_user: ids.server1.id, p_date: '2026-12-05', p_status: 'approved', p_minutes: 60 }))
+      .rejects.toMatchObject({ code: 'REASON_REQUIRED' })
+    await t.rpc(ids.manager.auth, 'decide_ot', { p_branch: ids.candon, p_user: ids.server1.id, p_date: '2026-12-05', p_status: 'approved', p_minutes: 60, p_reason: 'only 1 h asked' })
+    expect((await sheet()).ot_approved_minutes).toBe(60)
+  })
+
+  it('counts night differential and undertime on a closing shift', async () => {
+    await shift('14:00', '23:00', 60)
+    await ins('in', '14:00'); await ins('break_start', '18:00'); await ins('break_end', '19:00'); await ins('out', '22:45')
+    await t.clock(manila('2026-12-06 01:00'))
+    const d = await sheet()
+    expect(d).toMatchObject({ night_minutes: 45, undertime_minutes: 15, ot_minutes: 0, late_minutes: 0 })
+  })
+})

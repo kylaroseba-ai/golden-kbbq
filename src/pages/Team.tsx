@@ -107,11 +107,11 @@ export function TimeClock() {
 
 // ───── Staff & live shifts (manager / owner) ─────
 export function ShiftsPage() {
-  const [tab, setTab] = useState<'live' | 'schedule'>('live')
+  const [tab, setTab] = useState<'live' | 'day' | 'schedule'>('live')
   return (
     <div>
-      <PageHeader eyebrow="Team" title="Staff & live shifts"><Tabs value={tab} onChange={setTab} items={[['live', 'Live today'], ['schedule', 'Weekly schedule']]} /></PageHeader>
-      {tab === 'live' ? <LiveShifts /> : <WeeklySchedule />}
+      <PageHeader eyebrow="Team" title="Staff & live shifts"><Tabs value={tab} onChange={setTab} items={[['live', 'Live today'], ['day', 'Day sheet'], ['schedule', 'Weekly schedule']]} /></PageHeader>
+      {tab === 'live' ? <LiveShifts /> : tab === 'day' ? <DaySheet /> : <WeeklySchedule />}
     </div>
   )
 }
@@ -280,6 +280,73 @@ function WeeklySchedule() {
           }}>Save shift</Button>
           {edit.id && <Button variant="danger" onClick={() => mutate('delete_shift', { p_token: auth.token, p_shift_id: edit.id }).then(() => { setEdit(null); sched.refetch() }).catch((e) => toast(e.message, 'error'))}>Delete</Button>}
         </div>
+      </Modal>}
+    </Card>
+  )
+}
+
+// ATT-PAY-1a: one day per person — hours, late, undertime, overtime (approve the same day), night differential
+const hm = (m: number | null | undefined) => (m == null ? '—' : `${Math.floor(m / 60)}:${String(Math.round(m % 60)).padStart(2, '0')}`)
+const dec = (m: number | null | undefined) => (m == null ? '' : (m / 60).toFixed(2))
+function DaySheet() {
+  const auth = useAuth()
+  const toast = useToast()
+  const [date, setDate] = useState(() => manilaDate(new Date(deviceNow().getTime() - 4 * 3600_000)))
+  const d = useRpc<any>('get_day_sheet', { p_branch: auth.branchId, p_date: date }, { refetchInterval: 60_000 })
+  const [ot, setOt] = useState<any>(null)
+  const staff: any[] = d.data?.staff ?? []
+  const shiftDay = (n: number) => { const x = new Date(`${date}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); setDate(x.toISOString().slice(0, 10)) }
+  const decide = async (row: any, status: 'approved' | 'rejected', minutes?: number, reason?: string) => {
+    try { await mutate('decide_ot', { p_branch: auth.branchId, p_user: row.user_id, p_date: date, p_status: status, p_minutes: minutes ?? null, p_reason: reason ?? null }); setOt(null); d.refetch() }
+    catch (e: any) { toast(e.message, 'error') }
+  }
+  const pending = staff.filter((s) => s.ot_minutes > 0 && !s.ot_approval).length
+  return (
+    <Card>
+      <CardTitle right={<div className="flex gap-2 items-center"><Button onClick={() => shiftDay(-1)}>←</Button>
+        <input type="date" className={`${inputCls} !w-auto`} value={date} onChange={(e) => setDate(e.target.value)} /><Button onClick={() => shiftDay(1)}>→</Button></div>}>
+        Day sheet · {dayLabel(`${date}T12:00:00+08:00`)}{pending ? <span className="ml-2 text-sm text-warn">{pending} OT to approve</span> : ''}
+      </CardTitle>
+      <ErrorBox error={d.error} />
+      {staff.length === 0 && <Empty>No shifts or time-ins on this day.</Empty>}
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[900px] text-sm">
+          <thead><tr className="text-left label">
+            <th className="p-2">Staff</th><th className="p-2">Shift</th><th className="p-2">In</th><th className="p-2">Breaks</th><th className="p-2">Out</th>
+            <th className="p-2">Worked</th><th className="p-2">Late</th><th className="p-2">Undertime</th><th className="p-2">Night diff.</th><th className="p-2">Overtime</th></tr></thead>
+          <tbody>{staff.map((s) => (
+            <tr key={s.user_id} className="border-t border-charcoal-800 align-top">
+              <td className="p-2"><div className="font-semibold">{s.full_name}</div><div className="text-xs text-silver capitalize">{s.position ?? s.role}</div></td>
+              <td className="p-2 whitespace-nowrap">{s.shift_start ? `${time(s.shift_start)}–${time(s.shift_end)}` : <span className="text-silver">No shift</span>}
+                {s.scheduled_break != null && <div className="text-xs text-silver">{s.scheduled_break / 60} h break</div>}</td>
+              <td className="p-2 whitespace-nowrap">{s.first_in ? time(s.first_in) : '—'}</td>
+              <td className="p-2 text-xs">{s.entries.filter((e: any) => e.kind === 'break_start').map((e: any) => {
+                const end = s.entries.find((x: any) => x.kind === 'break_end' && x.occurred_at > e.occurred_at)
+                return <div key={e.occurred_at}>{time(e.occurred_at)}–{end ? time(end.occurred_at) : '…'}</div>
+              })}{s.break_minutes ? <div className="text-silver">{hm(s.break_minutes)} total</div> : ''}</td>
+              <td className="p-2 whitespace-nowrap">{s.last_out ? time(s.last_out) : s.open ? <span className="text-ok">Working</span> : '—'}
+                {s.entries.some((e: any) => e.note?.startsWith('No time out')) && <div className="text-xs text-warn">set by system</div>}</td>
+              <td className="p-2">{hm(s.worked_minutes)}<div className="text-xs text-silver">{dec(s.worked_minutes)} h</div></td>
+              <td className={`p-2 ${s.late_minutes ? 'text-warn' : ''}`}>{s.late_minutes == null ? '—' : s.late_minutes ? <>{s.late_minutes} min<div className="text-xs">{dec(s.late_minutes)} h</div></> : '0'}</td>
+              <td className={`p-2 ${s.undertime_minutes ? 'text-warn' : ''}`}>{s.undertime_minutes == null ? '—' : s.undertime_minutes ? <>{s.undertime_minutes} min<div className="text-xs">{dec(s.undertime_minutes)} h</div></> : '0'}</td>
+              <td className="p-2">{s.night_minutes ? <>{hm(s.night_minutes)}<div className="text-xs text-silver">{dec(s.night_minutes)} h</div></> : '0'}</td>
+              <td className="p-2">{s.ot_minutes == null ? <span className="text-silver">—</span> : s.ot_minutes === 0 ? '0' : <>
+                <div>{hm(s.ot_minutes)} <span className="text-xs text-silver">({s.ot_after_shift ? `${s.ot_after_shift} min after shift` : ''}{s.ot_after_shift && s.ot_unused_break ? ' + ' : ''}{s.ot_unused_break ? `${s.ot_unused_break} min unused break` : ''})</span></div>
+                {s.ot_approval ? <div className={`text-xs ${s.ot_approval.status === 'approved' ? 'text-ok' : 'text-bad'}`}>{s.ot_approval.status === 'approved' ? `Approved ${hm(s.ot_approval.approved_minutes)}` : 'Rejected'}{s.ot_approval.reason ? ` · ${s.ot_approval.reason}` : ''}
+                    <button className="ml-1 underline text-silver" onClick={() => setOt({ row: s, minutes: s.ot_approval.approved_minutes, reason: s.ot_approval.reason ?? '' })}>change</button></div>
+                  : <div className="flex gap-1 mt-1"><Button className="!min-h-8 !px-2 !text-xs" variant="gold" onClick={() => decide(s, 'approved')}>Approve</Button>
+                      <Button className="!min-h-8 !px-2 !text-xs" onClick={() => setOt({ row: s, minutes: s.ot_minutes, reason: '' })}>Adjust / reject</Button></div>}
+              </>}</td>
+            </tr>))}</tbody>
+        </table>
+      </div>
+      <p className="text-xs text-silver mt-3">Overtime = time after the shift end + unused scheduled break; it counts once the person has timed out. Breaks are unpaid; no grace period for late. Hours only — rates are applied in payroll. Correct a missing time on the Live today board.</p>
+      {ot && <Modal open onClose={() => setOt(null)} title={`Overtime · ${ot.row.full_name}`}>
+        <p className="text-sm text-silver mb-3">Worked out: {hm(ot.row.ot_minutes)} ({ot.row.ot_minutes} min).</p>
+        <Field label="Minutes to approve"><input type="number" className={inputCls} value={ot.minutes} onChange={(e) => setOt({ ...ot, minutes: Number(e.target.value) })} /></Field>
+        <Field label="Reason (needed when changing or rejecting)"><input className={inputCls} value={ot.reason} onChange={(e) => setOt({ ...ot, reason: e.target.value })} /></Field>
+        <div className="flex gap-2"><Button variant="gold" className="flex-1" onClick={() => decide(ot.row, 'approved', ot.minutes, ot.reason)}>Approve {hm(ot.minutes)}</Button>
+          <Button variant="danger" onClick={() => decide(ot.row, 'rejected', 0, ot.reason)}>Reject</Button></div>
       </Modal>}
     </Card>
   )
