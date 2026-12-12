@@ -60,7 +60,8 @@ ITEMS = [
     ("MEATS", "GOCHUJANG W SAUCE", "Gochujang Samgyupsal", "Ready-to-Serve Meats", "prepared", G, {**MEAT, "gpp": 120}),
     ("MEATS", "PLAIN BEEF", "Woo Samgyupsal (beef)", "Ready-to-Serve Meats", "prepared", G, {**MEAT, "gpp": 80}),
     ("MEATS", "Y WOO BEEF W SAUCE", "Yangyum Woo Samgyupsal (beef)", "Ready-to-Serve Meats", "prepared", G, {**MEAT, "gpp": 120}),
-    ("MEATS", "ENOKI", "Enoki", "Ready-to-Serve Meats", "prepared", G, {"refill": True, "gpp": 50, "expiry": True, "shelf": 3}),
+    ("MEATS", "ENOKI", "Enoki", "Ready-to-Serve Meats", "prepared", G, {"refill": True, "gpp": 50, "expiry": True, "shelf": 3,
+                                                                          "meat": True, "set_choice": False}),   # REFILL-3: a meat refill, not a set choice
 
     ("VEGGIES", "LETTUCE", "Lettuce (fresh)", "Vegetables", "raw", G, {"expiry": True, "shelf": 5}),
     ("VEGGIES", "WHITE ONION", "White Onion", "Vegetables", "raw", G, {}),
@@ -366,7 +367,7 @@ for sort, (section, xname, name, cat, stage, unit, flags) in enumerate(items, 1)
     if par and par < reorder:
         par = 0   # suggested order then uses 2 × alert level
     item_rows.append({"name": name, "category": cat, "stage": stage, "base": base, "unit": cu, "factor": factor,
-                      "gpp": GPP.get(name, flags.get("gpp")), "refill": flags.get("refill", False), "meat": flags.get("meat", False),
+                      "gpp": GPP.get(name, flags.get("gpp")), "refill": flags.get("refill", False), "meat": flags.get("meat", False), "set_choice": flags.get("set_choice", True),
                       "watch": flags.get("watch", False), "expiry": flags.get("expiry", False), "shelf": flags.get("shelf"),
                       "near": flags.get("near", 1), "station": flags.get("station", "dispatch"), "sort": sort, "plate": flags.get("plate"),
                       "reorder": reorder, "par": par, "supplier": DEFAULT_SUPPLIER.get(name), "excel": f"{section.split('#')[0]} / {xname}",
@@ -389,7 +390,7 @@ MENU = [
     {"name": "Unlimited Korean Grill", "sort": 1, "items": [
         {"name": "Unlimited Korean Grill", "type": "unli_package", "price": 649, "solo": 749, "sort": 1,
          "meats": ["Samgyupsal", "Daepae", "Moksal", "Yangyum Samgyupsal", "Gochujang Samgyupsal",
-                   "Woo Samgyupsal (beef)", "Yangyum Woo Samgyupsal (beef)"],
+                   "Woo Samgyupsal (beef)", "Yangyum Woo Samgyupsal (beef)", "Enoki"],
          # First serving = ONE tray per table, whatever the headcount (Kyla, Dec 7): one plate of each of the 8 meats,
          # 11 sides and one 3-dip plate, at the weighed plate averages (GPP) → 1,227.2 g per table. Rice is served by
          # headcount but isn't weighed, so it isn't deducted. "Plain Beef" = Woo Samgyupsal (beef).

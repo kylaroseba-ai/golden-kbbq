@@ -71,12 +71,12 @@ begin
   for x in select * from jsonb_array_elements(d->'items') loop
     insert into items as it (branch_id, category_id, name, stage, base_unit, count_unit, count_unit_factor, grams_per_plate,
       is_refillable, is_meat, is_watch, tracks_expiry, shelf_life_days, near_expiry_days, station, sort_order,
-      reorder_level, par_level, default_supplier_id, plate_group)
+      reorder_level, par_level, default_supplier_id, plate_group, set_choice)
     values (v_branch, (v_cats->>(x->>'category'))::uuid, x->>'name', x->>'stage', x->>'base', x->>'unit', (x->>'factor')::numeric,
       (x->>'gpp')::numeric, (x->>'refill')::boolean, (x->>'meat')::boolean, (x->>'watch')::boolean, (x->>'expiry')::boolean,
       (x->>'shelf')::int, (x->>'near')::int, x->>'station', (x->>'sort')::int, (x->>'reorder')::numeric, (x->>'par')::numeric,
-      (v_sup->>(x->>'supplier'))::uuid, x->>'plate')
-    on conflict (branch_id, name) do update set plate_group = excluded.plate_group,
+      (v_sup->>(x->>'supplier'))::uuid, x->>'plate', coalesce((x->>'set_choice')::boolean, true))
+    on conflict (branch_id, name) do update set plate_group = excluded.plate_group, set_choice = excluded.set_choice,
       category_id = excluded.category_id, stage = excluded.stage, count_unit = excluded.count_unit,
       count_unit_factor = excluded.count_unit_factor, grams_per_plate = excluded.grams_per_plate,
       is_refillable = excluded.is_refillable, is_meat = excluded.is_meat, is_watch = excluded.is_watch,

@@ -73,6 +73,7 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
   const online = useOnline()
   const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, staleTime: 60_000 })
   const stock = useRpc<any[]>('get_live_stock', { p_branch: auth.branchId }, { cache: true, refetchInterval: 20_000 })
+  const firstServing = useRpc<any[]>('get_first_serving', { p_package_id: s.package_id }, { cache: true, staleTime: 300_000, enabled: !!s.package_id })
   const pendingRounds = useLiveQuery(() => localDb.outbox.where('session_id').equals(s.id).filter((x) => x.name === 'post_refill_round').count(), [s.id], 0)
   const [plates, setPlates] = useState<Record<string, number>>({})
   const [busy, setBusy] = useState(false)
@@ -90,6 +91,8 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
     if (g) g.ids.push(i.id)
     else sideEntries.push({ key: i.plate_group ? `g:${i.plate_group}` : i.id, name: i.plate_group ?? i.name, ids: [i.id], first: i })
   }
+  // REFILL-3: ticket-only lines of the first serving (Kimchi Soup) can be refilled too — to the kitchen, nothing off stock
+  for (const f of (firstServing.data ?? []).filter((x: any) => !x.item_id && x.label)) sideEntries.push({ key: `label:${f.label}`, name: f.label, ids: [`label:${f.label}`], first: null })
   const bump = (idList: string[], d: number) => setPlates((p) => { const n = { ...p }; idList.forEach((id) => { n[id] = Math.max(0, (n[id] ?? 0) + d) }); return n })
   const meat = meatItems.reduce((a: number, i: any) => a + (plates[i.id] ?? 0), 0)
   const cutoffMs = new Date(s.refill_cutoff_at).getTime() - now.getTime()
@@ -101,7 +104,7 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
   const chosen = Object.entries(plates).filter(([, n]) => n > 0)
 
   const submit = async (override?: string | null) => {
-    const lines = chosen.map(([item_id, n]) => ({ item_id, plates: n }))
+    const lines = chosen.map(([k, n]) => (k.startsWith('label:') ? { label: k.slice(6), plates: n } : { item_id: k, plates: n }))
     setBusy(true)
     try {
       const r = await mutate('post_refill_round', { p_client_uuid: uuid(), p_token: auth.token, p_session_id: s.id, p_lines: lines,
@@ -170,7 +173,7 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
         <div className="flex flex-wrap gap-2 mb-5">
           {sideEntries.map((e) => {
             const n = plates[e.ids[0]] ?? 0
-            const st = e.ids.map((id) => stockText(items.find((x: any) => x.id === id))).find((x) => x && x.bad) ?? stockText(e.first)
+            const st = !e.first ? '' : e.ids.map((id) => stockText(items.find((x: any) => x.id === id))).find((x) => x && x.bad) ?? stockText(e.first)
             return (
               <span key={e.key} className={`inline-flex items-center rounded-full border transition ${n ? 'border-gold-500 bg-gold-700/25' : st && st.bad ? 'border-bad/50' : 'border-charcoal-600'}`}>
                 <button className="min-h-11 pl-4 pr-3 text-sm font-medium" onClick={() => bump(e.ids, 1)}>{e.name}{n ? <b className="ml-1.5 text-gold-200">×{n}</b> : ''}</button>
@@ -232,7 +235,7 @@ function OrderPanel({ s, compact }: { s: any; compact?: boolean }) {
   const cats: any[] = boot.data?.menu_categories ?? []
   const discounts: any[] = (boot.data?.discount_types ?? []).filter((d: any) => d.group_min_pax == null)   // group tiers are applied at bill-out
   // Sets and "500 g meat" use the meat the guest picks (it is taken off stock and shown on the kitchen ticket)
-  const meats: any[] = (boot.data?.items ?? []).filter((i: any) => i.is_meat && i.is_active)
+  const meats: any[] = (boot.data?.items ?? []).filter((i: any) => i.is_meat && i.is_active && i.set_choice !== false)
   const needsChoice = (id: string) => menu.find((m: any) => m.id === id)?.choice_grams != null
   const missingChoice = cart.some((c) => needsChoice(c.menu_item_id) && !c.choice_item_id)
   // MENU-2: EXTRA items and the damaged-pot fee have no fixed price — the cashier types it
