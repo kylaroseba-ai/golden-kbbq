@@ -49,7 +49,7 @@ describe('pricing rules', () => {
 describe('reservations', () => {
   const book = (branch: string, date: string, time: string, party: number, extra: object = {}) =>
     t.rpc(null, 'create_public_reservation', { p_branch_code: branch, p_booking: { date, time, party_size: party,
-      package_interest: 'unli_pork', customer_name: 'Group', phone: `0917${Math.floor(1e6 + Math.random() * 8e6)}`, consent_privacy: true, ...extra } })
+      package_interest: 'unli_pork', customer_name: 'Group', phone: `0917${Math.floor(1e6 + Math.random() * 8e6)}`, email: `g${Math.floor(1e9 * Math.random())}@example.com`, consent_privacy: true, ...extra } })
 
   it('10+ pax pay a ₱1,000 GCash fee: required to book, checked before confirming, deducted from the bill, kept on no-show', async () => {
     await expectCode(book('CANDON', '2026-12-06', '18:00', 12), 'DEPOSIT_REQUIRED')
@@ -100,11 +100,17 @@ describe('kitchen and dispatch', () => {
     const rico = await t.pin(ids.kitchenTab, ids.kitchen)
     const disp = await t.rpc(ids.kitchenTab.auth, 'get_station_queue', { p_branch: ids.candon, p_station: 'dispatch' }, rico)
     const kit = await t.rpc(ids.kitchenTab.auth, 'get_station_queue', { p_branch: ids.candon, p_station: 'kitchen' }, rico)
-    expect(disp.tickets[0].lines.map((l: any) => l.label)).toEqual(['Samgyupsal'])
-    expect(kit.tickets[0].lines.map((l: any) => l.label)).toEqual(['Steam Egg'])
-    // dispatch serves the meat: the next round unlocks even though the egg is still cooking
-    await t.rpc(ids.kitchenTab.auth, 'mark_ticket_served', { p_token: rico, p_ticket_id: disp.tickets[0].id, p_line_ids: disp.tickets[0].lines.map((l: any) => l.id) })
+    // the "New table" ticket (B2) is on Dispatch too; this test is about the refill round's ticket
+    const dt = disp.tickets.find((x: any) => x.title.startsWith('Refill')), kt = kit.tickets.find((x: any) => x.title.startsWith('Refill'))
+    expect(dt.lines.map((l: any) => l.label)).toEqual(['Samgyupsal'])
+    expect(kt.lines.map((l: any) => l.label)).toEqual(['Steam Egg'])
+    expect(kit.tickets.length).toBe(1)
+    // dispatch serves the meat; the next round still waits for the egg (B4: every line must be served)
+    await t.rpc(ids.kitchenTab.auth, 'mark_ticket_served', { p_token: rico, p_ticket_id: dt.id, p_line_ids: dt.lines.map((l: any) => l.id) })
     await t.clock(manila('2026-12-05 18:20'))
+    await expectCode(t.rpc(ids.phone1.auth, 'post_refill_round', { p_client_uuid: uuid(), p_token: ben, p_session_id: sid,
+      p_lines: [{ item_id: await item('Samgyupsal'), plates: 1 }] }), 'PREV_NOT_SERVED')
+    await t.rpc(ids.kitchenTab.auth, 'mark_ticket_served', { p_token: rico, p_ticket_id: kt.id, p_line_ids: kt.lines.map((l: any) => l.id) })
     const r = await t.rpc(ids.phone1.auth, 'post_refill_round', { p_client_uuid: uuid(), p_token: ben, p_session_id: sid,
       p_lines: [{ item_id: await item('Samgyupsal'), plates: 1 }] })
     expect(r.round_no).toBe(2)
@@ -129,7 +135,7 @@ describe('internal receipts and shift report', () => {
     expect(inv2.bill_no).toBe('C-000002')
     expect(inv1.server).toBe('Ben Ramos')
     expect(Number(inv1.pax)).toBe(3)
-    await t.rpc(ids.counter.auth, 'cash_move', { p_token: carlo, p_shift_id: shift.id, p_amount: 500 })
+    await t.rpc(ids.counter.auth, 'cash_move', { p_token: carlo, p_shift_id: shift.id, p_kind: 'cash_in', p_amount: 500, p_purpose: 'Change from manager' })
     await t.rpc(ids.counter.auth, 'close_cash_shift', { p_token: carlo, p_shift_id: shift.id, p_counted_cash: 3854.53 })
     const rep = await t.rpc(ids.counter.auth, 'get_shift_report', { p_shift_id: shift.id }, carlo)
     expect(rep.shift_number).toBe(1)

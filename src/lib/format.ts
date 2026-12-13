@@ -9,6 +9,14 @@ export function qty(base: number | string, item: { base_unit: string; count_unit
   return `${n.toLocaleString('en-PH', { maximumFractionDigits: 1 })} ${item.base_unit}`
 }
 
+// F6: grams (or ml / pieces) first, the count unit (kg, L, pack) beside it.
+export function amount(base: number | string, item: { base_unit: string; count_unit?: string; count_unit_factor?: number | string }) {
+  const n = Number(base), f = Number(item.count_unit_factor ?? 1)
+  const main = item.base_unit === 'pc' ? `${n.toLocaleString('en-PH', { maximumFractionDigits: 1 })} pcs` : `${n.toLocaleString('en-PH', { maximumFractionDigits: 0 })} ${item.base_unit}`
+  const sub = f !== 1 && item.count_unit ? `${(n / f).toLocaleString('en-PH', { maximumFractionDigits: 2 })} ${item.count_unit}` : ''
+  return { main, sub }
+}
+
 export const time = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' }) : '—'
 export const dateTime = (iso?: string | null) =>

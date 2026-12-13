@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Taft Go-Live Plan</title>
+<style>
+  @page { size: A4; margin: 10mm 12mm 9mm; }
+  :root { --ink:#1c1c1e; --grey:#5f5f66; --gold:#a67c2e; --line:#e3ddd0; --soft:#f8f5ee; --ok:#2f7d4f; --warn:#b06a00; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; color: var(--ink); font-size: 9.3pt; line-height: 1.38; margin: 0; }
+  header { border-bottom: 3px solid var(--gold); padding-bottom: 7px; margin-bottom: 9px; display: flex; justify-content: space-between; align-items: flex-end; }
+  .brand { font-size: 8pt; letter-spacing: .18em; color: var(--gold); font-weight: 700; }
+  h1 { font-size: 17pt; margin: 2px 0 0; }
+  .sub { color: var(--grey); font-size: 8.8pt; text-align: right; }
+  h2 { font-size: 11.5pt; margin: 9px 0 4px; padding-bottom: 2px; border-bottom: 1px solid var(--line); }
+  h2 .n { color: var(--gold); margin-right: 5px; }
+  table { width: 100%; border-collapse: collapse; font-size: 8.9pt; }
+  th { background: var(--ink); color: #fff; text-align: left; padding: 4px 6px; font-weight: 600; }
+  td { border-bottom: 1px solid var(--line); padding: 3px 6px; vertical-align: top; }
+  td.t { white-space: nowrap; font-weight: 600; width: 84px; }
+  .box { background: var(--soft); border: 1px solid var(--line); border-left: 4px solid var(--gold); padding: 6px 10px; margin: 7px 0; }
+  ul { margin: 3px 0 4px; padding-left: 16px; } li { margin: 1px 0; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  /* timeline */
+  .tl { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin-top: 5px; }
+  .day { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; }
+  .day .hd { background: var(--ink); color: #fff; padding: 4px 6px; font-weight: 700; font-size: 9pt; }
+  .day .hd span { display: block; font-weight: 400; font-size: 7.8pt; color: #d8d2c4; }
+  .day.live .hd { background: var(--gold); }
+  .day.live .hd span { color: #fff6e0; }
+  .day ul { padding: 4px 6px 5px 18px; margin: 0; font-size: 8.2pt; flex: 1; }
+  .tag { display: inline-block; font-size: 7.3pt; font-weight: 700; padding: 0 5px; border-radius: 8px; margin: 0 6px 4px; }
+  .tag.site { background: #fbe9cc; color: var(--warn); }
+  .tag.remote { background: #e4efe8; color: var(--ok); }
+  .tag.closed { background: #ece9f5; color: #5a4b8a; }
+  .muted { color: var(--grey); }
+  footer { margin-top: 5px; color: var(--grey); font-size: 7.8pt; border-top: 1px solid var(--line); padding-top: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <div><div class="brand">GOLDEN KOREAN BBQ · TAFT</div><h1>Go-live plan: Dec 10 – Dec 14</h1></div>
+  <div class="sub">For JD · prepared by Kyla · Dec 9, 2026<br>Go-live: <strong>Monday, December 14</strong></div>
+</header>
+
+<h2><span class="n">1</span>Tomorrow, Thursday Dec 10: setting up the GKB Bridge at Taft</h2>
+<p>The <strong>GKB Bridge</strong> is a small program on the Taft laptop that lets the new system print receipts on the receipt printer, open the cash drawer for cash payments, and read fingerprint scans from the ZKTeco. Kyla installs and tests it <strong>before opening</strong>, so the 55-pax day isn't disturbed. <strong>Loyverse stays in use all day as usual.</strong></p>
+<table>
+  <tr><th>Time</th><th>What happens</th><th>Effect on the restaurant</th></tr>
+  <tr><td class="t">8:00 – 8:30</td><td>Kyla arrives; laptop on the charger and the Taft Wi-Fi.</td><td>None</td></tr>
+  <tr><td class="t">8:30 – 9:00</td><td>Router: the receipt printer and the ZKTeco get fixed addresses, so they're always found after a power outage.</td><td>None (internet stays on)</td></tr>
+  <tr><td class="t">9:00 – 9:45</td><td>Install Python and the Bridge on the laptop; test print on the receipt printer.</td><td>None</td></tr>
+  <tr><td class="t">9:45 – 10:15</td><td>On the <strong>cashier iPad</strong> (Safari, test site): open a table, bill out ₱1 cash (drawer opens), GCash (no drawer), reprint, Open drawer. Then the iPad goes back to Loyverse.</td><td>Uses the counter — done before the cashier sets up</td></tr>
+  <tr><td class="t">10:00 – 10:45</td><td>Time clock: staff numbers entered; staff time in on the ZKTeco <strong>as usual</strong>; check the scans arrive.</td><td>None — staff scan as normal</td></tr>
+  <tr><td class="t">by 10:45</td><td>Printing is <strong>paused</strong>; Kyla leaves the counter.</td><td>—</td></tr>
+  <tr><td class="t">All day</td><td>The Bridge keeps reading the ZKTeco — a real attendance test on a busy day. It prints nothing and never opens the drawer.</td><td>None</td></tr>
+</table>
+<div class="box"><strong>Please, tomorrow:</strong> no test bills for the Taft branch on the test site during opening hours · keep the laptop <strong>plugged in and switched on</strong> (don't shut it down or close the lid) · if Kyla needs the ZKTeco's admin menu, Paulo or Love's fingerprint.</div>
+
+<h2><span class="n">2</span>Schedule to go-live</h2>
+<div class="tl">
+  <div class="day"><div class="hd">Thu Dec 10<span>Bridge set-up</span></div><span class="tag site" style="margin-top:4px">At Taft, 8–10:45 AM</span>
+    <ul><li>Bridge on the laptop</li><li>Receipt printer and cash drawer tested from the iPad</li><li>Time clock tested all day</li></ul></div>
+  <div class="day"><div class="hd">Fri Dec 11<span>Live system, part 1</span></div><span class="tag remote" style="margin-top:4px">Remote</span>
+    <ul><li>Fix anything found Thursday</li><li>Backup of the live database</li><li>Update the live database to the final version</li><li>Taft set-up: menu, prices, items, recipes, first serving, discounts, staff</li></ul></div>
+  <div class="day"><div class="hd">Sat Dec 12<span>Live system, part 2</span></div><span class="tag remote" style="margin-top:4px">Remote</span>
+    <ul><li>Live website on <strong>goldenkoreanbbq.com</strong>; online booking and emails on</li><li>Candon's online booking stays off</li><li><strong>After service: closing stock count</strong> (paper, as usual — it becomes Monday's opening stock)</li></ul></div>
+  <div class="day"><div class="hd">Sun Dec 13<span>Taft closed</span></div><span class="tag closed" style="margin-top:4px">Set-up day</span>
+    <ul><li>Load Saturday's count as opening stock</li><li>Register the cashier iPad, kitchen tablet and server phones</li><li>Staff choose their 4-digit PINs</li><li>Bridge switched to the live system, printing on</li><li>Full test run</li></ul></div>
+  <div class="day live"><div class="hd">Mon Dec 14<span>GO-LIVE</span></div><span class="tag site" style="margin-top:4px">Kyla on call</span>
+    <ul><li>Staff use the new system from opening</li><li>Receipts print; drawer opens for cash</li><li>Time in by fingerprint (PIN as backup)</li><li>BIR booklet stays for official receipts</li></ul></div>
+</div>
+
+<div class="two">
+  <div>
+    <h2><span class="n">3</span>Needed from JD</h2>
+    <ul>
+      <li><strong>Zion's email</strong> for her login — by <strong>Fri Dec 11</strong>.</li>
+      <li>Decision: keep <strong>"Employee / Birthday 30%"</strong> now that Birthday has its own rules? — by Fri Dec 11.</li>
+      <li>A careful <strong>closing count on Sat Dec 12</strong>: it is Monday's opening stock.</li>
+      <li>Staff available on <strong>Sun Dec 13</strong> for a few minutes each to set their PIN (or on Monday before opening).</li>
+      <li>Your OK before each change on the live system (Kyla asks step by step).</li>
+    </ul>
+  </div>
+  <div>
+    <h2><span class="n">4</span>If something goes wrong</h2>
+    <ul>
+      <li><strong>Printer or laptop off:</strong> sales are still recorded; receipts print when it's back; the BIR booklet is the backup.</li>
+      <li><strong>Time clock not reachable:</strong> staff time in with their PIN on the tablet.</li>
+      <li><strong>Internet down:</strong> tables, orders and refills keep working and send when it's back.</li>
+      <li><strong>A bad update:</strong> the live site can be put back to the previous version in one click.</li>
+    </ul>
+  </div>
+</div>
+
+<footer>Golden Korean BBQ · Taft go-live plan · Times are for Thursday Dec 10; Taft opens 11:00 AM. The full rules are in "GKB Taft System Rules" (PDF).</footer>
+</body>
+</html>

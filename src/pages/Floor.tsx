@@ -17,10 +17,14 @@ export function Floor() {
   useWakeLock()
   const floor = useRpc<any>('get_floor', { p_branch: auth.branchId }, { cache: true, refetchInterval: 15_000 })
   const [openFor, setOpenFor] = useState<string | null>(null)
+  const [heldFor, setHeldFor] = useState<{ reservation: string; tables: string[] } | null>(null)   // RES-TABLE-1
   const [selected, setSelected] = useState<string | null>(null)
   const wide = useMedia('(min-width: 1180px)')
   const seating: string | undefined = (useLocation().state as { reservation?: string } | null)?.reservation
-  const tables: any[] = floor.data?.tables ?? []
+  const all: any[] = floor.data?.tables ?? []
+  const tables = all.filter((x) => !x.is_takeout)
+  const takeouts = all.filter((x) => x.is_takeout && x.session)
+  const [toOpen, setToOpen] = useState(false)
   const branchName = (auth.branches.find((b) => b.id === auth.branchId)?.name ?? '').replace('Golden Korean BBQ — ', '')
 
   const tap = async (tb: any) => {
@@ -29,7 +33,11 @@ export function Floor() {
     else if (tb.status === 'dirty') {
       await mutate('set_table_status', { p_token: auth.token, p_table_id: tb.id, p_status: 'free' }).catch((e) => toast(e.message, 'error'))
       floor.refetch()
-    } else setOpenFor(tb.id)
+    } else if (tb.reservation && !seating) {
+      // RES-TABLE-1: a held table opens the booking with all its held tables, merged
+      setHeldFor({ reservation: tb.reservation.id, tables: (tb.reservation.table_ids ?? [tb.id]).filter((id: string) => tables.find((x) => x.id === id)?.status === 'free') })
+      setOpenFor(tb.id)
+    } else { setHeldFor(null); setOpenFor(tb.id) }
   }
 
   return (
@@ -44,6 +52,14 @@ export function Floor() {
           </div>
         </PageHeader>
         <ErrorBox error={floor.error} />
+        {/* TAKEOUT-1: take-out orders without a table */}
+        <div className="flex flex-wrap items-center gap-2 mb-4">
+          <Button onClick={() => setToOpen(true)}>+ Take-out</Button>
+          {takeouts.map((tb) => (
+            <button key={tb.id} onClick={() => tap(tb)} className={`rounded-xl border px-3 py-2 text-left text-sm ${tb.session?.status === 'billing' ? 'border-info/40 bg-info-bg' : 'border-charcoal-600 bg-charcoal-800'} ${selected === tb.session?.id ? '!border-gold-400' : ''}`}>
+              <b>{tb.label}</b>{tb.session?.customer ? <span className="text-silver"> · {tb.session.customer}</span> : ''}{tb.session?.status === 'billing' ? <span className="text-info"> · billing</span> : ''}
+            </button>))}
+        </div>
         {seating && <div className="rounded-xl border border-gold-600/60 bg-gold-700/20 p-3 mb-4 text-sm">Seating a reservation — tap a free table.</div>}
         <div className={`grid gap-3 ${wide && selected ? 'grid-cols-3 xl:grid-cols-4' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'}`}>
           {tables.map((tb) => {
@@ -65,7 +81,7 @@ export function Floor() {
                 <div className="mt-5 text-sm">
                   {s ? <span className={over ? 'text-bad font-semibold' : soon ? 'text-warn font-semibold' : ''}>{s.pax_total} pax · {tb.status === 'billing' ? 'billing' : left === null ? (s.package_name ?? 'sets') : over ? `+${mmss(left).slice(1)} over` : `${mmss(left).replace(/:\d\d$/, '')} left`}</span>
                     : tb.status === 'dirty' ? <span className="text-warn">Tap when cleaned</span>
-                    : r ? <span>{r.customer_name.split(' ').slice(-1)[0]} · {r.party_size} pax · {time(r.reserved_for).replace(/ [AP]M/, '')}</span>
+                    : r ? <span><span className="text-[11px] uppercase tracking-wide text-gold-300">Held</span> {r.customer_name.split(' ').slice(-1)[0]} · {r.party_size} pax · {time(r.reserved_for).replace(/ [AP]M/, '')}</span>
                     : <span className="text-silver">{t('free')}</span>}
                 </div>
               </button>
@@ -78,9 +94,32 @@ export function Floor() {
           <SessionView id={selected} embedded onClose={() => setSelected(null)} />
         </div>
       )}
-      {openFor && <OpenTableDialog tableId={openFor} tables={tables} reservationId={seating} onClose={() => setOpenFor(null)}
+      {toOpen && <TakeoutDialog onClose={() => setToOpen(false)} onOpened={(id) => { setToOpen(false); floor.refetch(); if (wide) setSelected(id); else nav(`/session/${id}`) }} />}
+      {openFor && <OpenTableDialog tableId={openFor} tables={tables} reservationId={heldFor?.reservation ?? seating} initialTables={heldFor?.tables} onClose={() => { setOpenFor(null); setHeldFor(null) }}
         onOpened={(id) => { setOpenFor(null); floor.refetch(); if (wide) setSelected(id); else nav(`/session/${id}`) }} />}
     </div>
+  )
+}
+
+function TakeoutDialog({ onClose, onOpened }: { onClose: () => void; onOpened: (id: string) => void }) {
+  const auth = useAuth()
+  const toast = useToast()
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const open = async () => {
+    setBusy(true)
+    const id = uuid()
+    try {
+      await mutate('open_takeout', { p_client_uuid: uuid(), p_token: auth.token, p_branch: auth.branchId, p_session_id: id, p_name: name.trim() || null })
+      onOpened(id)
+    } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+  return (
+    <Modal open onClose={onClose} title="New take-out">
+      <Field label="Customer name or note (optional)"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Ana · pick-up 7 PM" /></Field>
+      <p className="text-xs text-silver mb-3">No table is used. The ₱15 take-out container is added automatically — void it if the customer brings their own. Order sets, 1 kg Kimchi, Raw meat take-out 500 g or Additional meat 100 g, then bill out as usual.</p>
+      <Button variant="gold" className="w-full" disabled={busy} onClick={open}>Open take-out</Button>
+    </Modal>
   )
 }
 
@@ -90,7 +129,7 @@ function useMedia(q: string) {
   return m
 }
 
-function OpenTableDialog({ tableId, tables, reservationId, onClose, onOpened }: { tableId: string; tables: any[]; reservationId?: string; onClose: () => void; onOpened: (id: string) => void }) {
+function OpenTableDialog({ tableId, tables, reservationId, initialTables, onClose, onOpened }: { tableId: string; tables: any[]; reservationId?: string; initialTables?: string[]; onClose: () => void; onOpened: (id: string) => void }) {
   const auth = useAuth()
   const { t } = useTranslation()
   const toast = useToast()
@@ -98,13 +137,13 @@ function OpenTableDialog({ tableId, tables, reservationId, onClose, onOpened }: 
   const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, staleTime: 60_000 })
   const today = manilaDate(deviceNow())
   const resv = useRpc<any[]>('get_reservations', { p_branch: auth.branchId, p_from: today, p_to: today }, { cache: true })
-  const [selected, setSelected] = useState<string[]>([tableId])
+  const [selected, setSelected] = useState<string[]>(() => [tableId, ...(initialTables ?? []).filter((id) => id !== tableId)])
   const [pkg, setPkg] = useState<string | null>(null)
   const [pax, setPax] = useState<Record<string, number>>({})
   const [reservation, setReservation] = useState<string>(reservationId ?? '')
   const [err, setErr] = useState<unknown>(null)
   const packages = (boot.data?.menu_items ?? []).filter((m: any) => m.item_type === 'unli_package' && m.is_active)
-  const discounts: any[] = boot.data?.discount_types ?? []
+  const discounts: any[] = (boot.data?.discount_types ?? []).filter((d: any) => d.group_min_pax == null)   // group tiers are applied at bill-out
   const regular = discounts.find((d) => d.kind === 'none')
   const totalPax = Object.values(pax).reduce((a, b) => a + b, 0)
   const free = tables.filter((x) => x.status === 'free')
@@ -126,7 +165,7 @@ function OpenTableDialog({ tableId, tables, reservationId, onClose, onOpened }: 
       if (r.queued) toast('Table opened offline — pending sync', 'info')
       onOpened(sessionId)
     } catch (e: any) {
-      if (['TIME_WINDOW', 'NEEDS_MANAGER'].includes(e.code)) {
+      if (['TIME_WINDOW', 'NEEDS_MANAGER', 'HELD'].includes(e.code)) {
         const tok = await askPin(e.message)
         if (tok) return submit(tok)
       }
@@ -148,7 +187,10 @@ function OpenTableDialog({ tableId, tables, reservationId, onClose, onOpened }: 
         <div className="grid sm:grid-cols-3 gap-2">
           {packages.map((p: any) => (
             <button key={p.id} onClick={() => setPkg(p.id)} className={`rounded-xl border p-3 text-left ${pkg === p.id ? 'border-gold-400 bg-gold-400/10' : 'border-charcoal-700 bg-charcoal-800'}`}>
-              <div className="font-semibold">{p.name}</div><div className="text-sm text-silver">₱{Number(p.price).toFixed(0)}/person · 2 h</div>
+              <div className="font-semibold">{p.name}</div>
+              {totalPax === 1 && p.solo_price != null
+                ? <div className="text-sm text-gold-300">Solo diner · ₱{Number(p.solo_price).toFixed(0)} · 2 h</div>
+                : <div className="text-sm text-silver">₱{Number(p.price).toFixed(0)}/person · 2 h</div>}
             </button>
           ))}
           <button onClick={() => setPkg('')} className={`rounded-xl border p-3 text-left ${pkg === '' ? 'border-gold-400 bg-gold-400/10' : 'border-charcoal-700 bg-charcoal-800'}`}>

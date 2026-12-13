@@ -8,14 +8,14 @@
 -- Fixed auth user ids below stand in for Supabase auth.users; on a real project create the users in
 -- Supabase Auth and update profiles.auth_user_id / devices.auth_user_id.
 
-insert into organizations(id, name) values ('00000000-0000-0000-0000-000000000001', 'Golden Baboy / Golden Korean BBQ');
+insert into organizations(id, name) values ('00000000-0000-0000-0000-000000000001', 'Golden Korean BBQ');
 
 insert into branches(id, organization_id, code, name, address, registered_name, vat_reg_tin, contact_phone, email, settings) values
  ('10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', 'CANDON', 'Golden Korean BBQ — Candon',
   'Candon City, Ilocos Sur', '(Registered business name — set with accountant)', 'VAT REG TIN 000-000-000-00000', '0917 000 0000',
   'candon@example.com', '{}'),
- ('10000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 'TAFT', 'Golden Baboy — Taft (test copy)',
-  'Taft Ave, Manila', 'Golden Baboy (test)', 'VAT REG TIN 000-000-000-00001', '0917 000 0001', null, '{}');
+ ('10000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 'TAFT', 'Golden Korean BBQ — Taft (test copy)',
+  'Taft Ave, Manila', 'Golden Korean BBQ (test)', 'VAT REG TIN 000-000-000-00001', '0917 000 0001', null, '{}');
 
 -- ───── People ─────
 insert into profiles(id, auth_user_id, full_name) values

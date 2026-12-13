@@ -25,6 +25,7 @@ export function SessionView({ id, embedded, onClose }: { id: string; embedded?: 
   const session = useRpc<any>('get_session', { p_session_id: id }, { cache: true, refetchInterval: 10_000, retry: false })
   const pendingOpen = useLiveQuery(() => localDb.outbox.where('session_id').equals(id).toArray(), [id], [])
   const [tab, setTab] = useState<'refill' | 'order' | 'bill'>('refill')
+  const [guests, setGuests] = useState(false)
   const s = session.data
 
   if (!s && pendingOpen.length) {
@@ -46,8 +47,9 @@ export function SessionView({ id, embedded, onClose }: { id: string; embedded?: 
       <div className="flex items-start justify-between gap-3 mb-1">
         <div className="min-w-0">
           <button className="text-sm text-silver hover:text-gold-300 mb-1" onClick={onClose}>{embedded ? '✕ Close' : `← ${t('floor')}`}</button>
-          <h1 className="font-display text-2xl font-bold">Table {s.table_label}</h1>
-          <p className="text-sm text-silver">{s.pax_total} pax · {s.package_name ?? 'Sets / à la carte'}{price ? ` · ₱${Number(price).toFixed(0)} / head` : ''}{lastRound ? ` · Round ${lastRound.round_no}` : ''}</p>
+          <h1 className="font-display text-2xl font-bold">{/^Take-out/.test(s.table_label ?? '') ? s.table_label : `Table ${s.table_label}`}</h1>
+          {/^Take-out/.test(s.table_label ?? '') ? <p className="text-sm text-silver">Take-out{s.notes ? ` · ${s.notes}` : ''}</p> :
+          <p className="text-sm text-silver">{s.pax_total} pax{['open', 'billing'].includes(s.status) && !s.parent_session_id && <button className="ml-1.5 text-gold-300 underline" onClick={() => setGuests(true)}>change</button>} · {s.package_name ?? 'Sets / à la carte'}{price ? ` · ₱${Number(price).toFixed(0)} / head` : ''}{lastRound ? ` · Round ${lastRound.round_no}` : ''}</p>}
         </div>
         {left !== null && <div className="text-right shrink-0">
           <div className={`font-display text-3xl font-bold tabular-nums ${left < 0 ? 'text-bad' : left < 15 * 60_000 ? 'text-warn' : 'text-gold-300'}`}>{left < 0 ? `+${mmss(left).slice(1)}` : mmss(left)}</div>
@@ -57,6 +59,7 @@ export function SessionView({ id, embedded, onClose }: { id: string; embedded?: 
       {total && left !== null && <div className="h-1.5 rounded-full bg-charcoal-700 overflow-hidden mt-3 mb-4"><div className={`h-full ${left < 15 * 60_000 ? 'bg-warn' : 'bg-gold-400'}`} style={{ width: `${Math.max(0, Math.min(100, (1 - left / total) * 100))}%` }} /></div>}
       {s.status !== 'open' && <div className="rounded-xl bg-info-bg text-info p-3 mb-4 text-sm">This table is {s.status}.</div>}
       <div className="mb-4 mt-3"><Tabs value={current} onChange={setTab} items={[...(hasRefills ? [['refill', t('refill')]] : []), ['order', t('order')], ...(canBill ? [['bill', t('bill')]] : [])] as any} /></div>
+      {guests && <GuestsDialog s={s} onClose={() => { setGuests(false); session.refetch() }} />}
       {current === 'refill' ? <RefillPanel s={s} now={now} compact={embedded} /> : current === 'bill' ? <Billing s={s} compact={embedded} /> : <OrderPanel s={s} compact={embedded} />}
     </div>
   )
@@ -71,6 +74,7 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
   const online = useOnline()
   const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, staleTime: 60_000 })
   const stock = useRpc<any[]>('get_live_stock', { p_branch: auth.branchId }, { cache: true, refetchInterval: 20_000 })
+  const firstServing = useRpc<any[]>('get_first_serving', { p_package_id: s.package_id }, { cache: true, staleTime: 300_000, enabled: !!s.package_id })
   const pendingRounds = useLiveQuery(() => localDb.outbox.where('session_id').equals(s.id).filter((x) => x.name === 'post_refill_round').count(), [s.id], 0)
   const [plates, setPlates] = useState<Record<string, number>>({})
   const [busy, setBusy] = useState(false)
@@ -81,6 +85,16 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
   const limit = Number(settings.max_meat_plates_per_round ?? 3) * (s.table_ids?.length ?? 1)
   const meatItems = items.filter((i: any) => i.is_meat)
   const sideItems = items.filter((i: any) => !i.is_meat)
+  // TICKET-2: items served on one plate (the 3 dips) are one button; each item still gets its own line and deduction
+  const sideEntries: { key: string; name: string; ids: string[]; first: any }[] = []
+  for (const i of sideItems) {
+    const g = i.plate_group ? sideEntries.find((e) => e.key === `g:${i.plate_group}`) : null
+    if (g) g.ids.push(i.id)
+    else sideEntries.push({ key: i.plate_group ? `g:${i.plate_group}` : i.id, name: i.plate_group ?? i.name, ids: [i.id], first: i })
+  }
+  // REFILL-3: ticket-only lines of the first serving (Kimchi Soup) can be refilled too — to the kitchen, nothing off stock
+  for (const f of (firstServing.data ?? []).filter((x: any) => !x.item_id && x.label)) sideEntries.push({ key: `label:${f.label}`, name: f.label, ids: [`label:${f.label}`], first: null })
+  const bump = (idList: string[], d: number) => setPlates((p) => { const n = { ...p }; idList.forEach((id) => { n[id] = Math.max(0, (n[id] ?? 0) + d) }); return n })
   const meat = meatItems.reduce((a: number, i: any) => a + (plates[i.id] ?? 0), 0)
   const cutoffMs = new Date(s.refill_cutoff_at).getTime() - now.getTime()
   const last = (s.rounds ?? []).filter((r: any) => r.status !== 'voided').at(-1)
@@ -88,11 +102,10 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
   const waiting = last && last.status !== 'served'
   const waitingMin = waiting ? (now.getTime() - new Date(last.requested_at).getTime()) / 60000 : 0
   const stuck = waiting && waitingMin >= Number(settings.stuck_round_minutes ?? 10)
-  const gpp = Number(settings.default_grams_per_plate ?? 80)
   const chosen = Object.entries(plates).filter(([, n]) => n > 0)
 
   const submit = async (override?: string | null) => {
-    const lines = chosen.map(([item_id, n]) => ({ item_id, plates: n }))
+    const lines = chosen.map(([k, n]) => (k.startsWith('label:') ? { label: k.slice(6), plates: n } : { item_id: k, plates: n }))
     setBusy(true)
     try {
       const r = await mutate('post_refill_round', { p_client_uuid: uuid(), p_token: auth.token, p_session_id: s.id, p_lines: lines,
@@ -112,7 +125,13 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
   const offlineBlocked = !online && (pendingRounds >= Number(settings.max_unsynced_rounds_per_table ?? 1) || waiting)
   const cutoffPassed = cutoffMs <= 0
   const lastCall = cutoffMs > 0 && cutoffMs < 10 * 60_000
-  const stockText = (i: any) => { const l = level.get(i.id); if (!l) return ''; const st = displayStatus(l); return { txt: `${st === 'low' || st === 'out' ? (st === 'out' ? 'Out: ' : 'Low: ') : ''}${qty(l.qty, l)} in stock`, bad: st === 'low' || st === 'out' } }
+  const stockText = (i: any) => {
+    const l = level.get(i.id); if (!l) return ''
+    const st = displayStatus(l), bad = st === 'low' || st === 'out'
+    // servers and cashiers see only Low / Out; kitchen and managers also see the amount (F10)
+    if (l.qty == null) return { txt: st === 'out' ? 'Out of stock' : st === 'low' ? 'Low stock' : '', bad }
+    return { txt: `${bad ? (st === 'out' ? 'Out: ' : 'Low: ') : ''}${qty(l.qty, l)} in stock`, bad }
+  }
 
   return (
     <div className={compact ? '' : 'grid lg:grid-cols-[1fr_300px] gap-4 items-start'}>
@@ -122,7 +141,7 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
           <span className="flex gap-1.5" aria-label={`${meat} of ${limit} plates`}>{Array.from({ length: Math.max(limit, meat) }, (_, i) => (
             <span key={i} className={`size-5 rounded-md ${i < meat ? (i < limit ? 'bg-gold-400' : 'bg-bad') : 'border border-dashed border-gold-500/60'}`} />))}</span>
         </div>
-        {!cutoffPassed && !lastCall && <p className="text-xs text-silver mb-3">{t('refill_closes_in')} {mmss(cutoffMs)} · {gpp} g per plate, deducted live · {t('limit_per_round', { n: limit })}</p>}
+        {!cutoffPassed && !lastCall && <p className="text-xs text-silver mb-3">{t('refill_closes_in')} {mmss(cutoffMs)} · each plate is deducted live at its own weight · {t('limit_per_round', { n: limit })}</p>}
         {waiting && (
           <div className={`rounded-xl p-3 mb-3 text-sm flex flex-wrap items-center gap-3 ${stuck ? 'bg-bad-bg text-bad' : 'bg-warn-bg text-warn'}`}>
             <span className="flex-1">{t('round')} {last.round_no} {stuck ? `— ${t('waiting_on_dispatch')}` : `is not served yet (${Math.floor(waitingMin)} min).`}</span>
@@ -153,19 +172,20 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
         </div>
         <div className="label mb-2">Side refills · no limit</div>
         <div className="flex flex-wrap gap-2 mb-5">
-          {sideItems.map((i: any) => {
-            const n = plates[i.id] ?? 0
-            const st = stockText(i)
+          {sideEntries.map((e) => {
+            const n = plates[e.ids[0]] ?? 0
+            const st = !e.first ? '' : e.ids.map((id) => stockText(items.find((x: any) => x.id === id))).find((x) => x && x.bad) ?? stockText(e.first)
             return (
-              <span key={i.id} className={`inline-flex items-center rounded-full border transition ${n ? 'border-gold-500 bg-gold-700/25' : st && st.bad ? 'border-bad/50' : 'border-charcoal-600'}`}>
-                <button className="min-h-11 pl-4 pr-3 text-sm font-medium" onClick={() => setPlates({ ...plates, [i.id]: n + 1 })}>{i.name}{n ? <b className="ml-1.5 text-gold-200">×{n}</b> : ''}</button>
-                {n > 0 && <button className="min-h-11 pr-3 text-silver" onClick={() => setPlates({ ...plates, [i.id]: n - 1 })} aria-label={`Remove ${i.name}`}>−</button>}
+              <span key={e.key} className={`inline-flex items-center rounded-full border transition ${n ? 'border-gold-500 bg-gold-700/25' : st && st.bad ? 'border-bad/50' : 'border-charcoal-600'}`}>
+                <button className="min-h-11 pl-4 pr-3 text-sm font-medium" onClick={() => bump(e.ids, 1)}>{e.name}{n ? <b className="ml-1.5 text-gold-200">×{n}</b> : ''}</button>
+                {n > 0 && <button className="min-h-11 pr-3 text-silver" onClick={() => bump(e.ids, -1)} aria-label={`Remove ${e.name}`}>−</button>}
               </span>
             )
           })}
         </div>
         {chosen.length > 0 && <div className="rounded-xl bg-charcoal-800 border border-charcoal-700 px-4 py-3 mb-3 text-sm">
-          <span className="font-semibold">This round:</span> {chosen.map(([id, n]) => `${n} ${items.find((i: any) => i.id === id)?.name}`).join(', ')}</div>}
+          <span className="font-semibold">This round:</span> {[...meatItems.map((i: any) => ({ name: i.name, n: plates[i.id] ?? 0 })), ...sideEntries.map((e) => ({ name: e.name, n: plates[e.ids[0]] ?? 0 }))]
+            .filter((x) => x.n > 0).map((x) => `${x.n} ${x.name}`).join(', ')}</div>}
         <div className="grid grid-cols-[auto_1fr] gap-2">
           <Button big onClick={() => setPlates({})} disabled={!chosen.length}>Undo</Button>
           <Button variant="gold" big disabled={busy || s.status !== 'open' || !chosen.length || (waiting && online) || offlineBlocked} onClick={() => submit()}>
@@ -175,7 +195,7 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
       </div>
       <div className={compact ? 'mt-6' : ''}>
         <div className="label mb-2">Rounds</div>
-        {(s.rounds ?? []).length === 0 && <p className="text-silver text-sm">Round 1 is the first serving.</p>}
+        {(s.rounds ?? []).length === 0 && <p className="text-silver text-sm">No refill rounds yet. The first serving went to the kitchen when the table opened.</p>}
         {(s.rounds ?? []).slice().reverse().map((r: any) => (
           <div key={r.id} className="rounded-xl border border-charcoal-700 bg-charcoal-900 p-3 mb-2 text-sm">
             <div className="flex justify-between items-center"><strong>{t('round')} {r.round_no}</strong>
@@ -210,15 +230,18 @@ function OrderPanel({ s, compact }: { s: any; compact?: boolean }) {
   const toast = useToast()
   const askPin = useManagerPin()
   const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, staleTime: 60_000 })
-  const [cart, setCart] = useState<{ menu_item_id: string; qty: number; discount_type_id: string | null; choice_item_id?: string | null }[]>([])
+  const [cart, setCart] = useState<{ menu_item_id: string; qty: number; discount_type_id: string | null; choice_item_id?: string | null; price?: string }[]>([])
   const [wasteFor, setWasteFor] = useState(false)
   const menu = (boot.data?.menu_items ?? []).filter((m: any) => m.is_active && m.item_type !== 'unli_package')
   const cats: any[] = boot.data?.menu_categories ?? []
-  const discounts: any[] = boot.data?.discount_types ?? []
+  const discounts: any[] = (boot.data?.discount_types ?? []).filter((d: any) => d.group_min_pax == null)   // group tiers are applied at bill-out
   // Sets and "500 g meat" use the meat the guest picks (it is taken off stock and shown on the kitchen ticket)
-  const meats: any[] = (boot.data?.items ?? []).filter((i: any) => i.is_meat && i.is_active)
+  const meats: any[] = (boot.data?.items ?? []).filter((i: any) => i.is_meat && i.is_active && i.set_choice !== false)
   const needsChoice = (id: string) => menu.find((m: any) => m.id === id)?.choice_grams != null
   const missingChoice = cart.some((c) => needsChoice(c.menu_item_id) && !c.choice_item_id)
+  // MENU-2: EXTRA items and the damaged-pot fee have no fixed price — the cashier types it
+  const isOpen = (id: string) => !!menu.find((m: any) => m.id === id)?.open_price
+  const missingPrice = cart.some((c) => isOpen(c.menu_item_id) && !(Number(c.price) >= 0 && (c.price ?? '').trim() !== ''))
   const settings = boot.data?.settings ?? {}
   const hour = new Date(deviceNow().getTime() + 8 * 3600_000).toISOString().slice(11, 16)
   const lunchOpen = hour >= settings.lunch_from && hour < settings.lunch_to
@@ -251,12 +274,12 @@ function OrderPanel({ s, compact }: { s: any; compact?: boolean }) {
               <h3 className="text-sm uppercase tracking-wide text-silver mb-2">{c.name}</h3>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {list.map((m: any) => {
-                  const blocked = m.item_type === 'set_meal' && !lunchOpen
+                  const blocked = !!m.lunch_only && !lunchOpen   // only items marked "Lunch only" (LUNCH-1)
                   return (
-                    <button key={m.id} onClick={() => setCart([...cart, { menu_item_id: m.id, qty: 1, discount_type_id: null, choice_item_id: m.choice_grams != null ? null : undefined }])}
+                    <button key={m.id} onClick={() => setCart([...cart, { menu_item_id: m.id, qty: 1, discount_type_id: null, choice_item_id: m.choice_grams != null ? null : undefined, price: m.open_price ? '' : undefined }])}
                       className={`rounded-xl border p-3 text-left min-h-16 ${blocked ? 'border-charcoal-700 opacity-40' : 'border-charcoal-600 bg-charcoal-800 hover:border-gold-400'}`}>
                       <div className="font-semibold leading-tight">{m.name}</div>
-                      <div className="text-sm text-silver">{peso(m.price)}{blocked ? ` · ${settings.lunch_from}–${settings.lunch_to} only` : ''}</div>
+                      <div className="text-sm text-silver">{m.open_price ? 'Type price' : peso(m.price)}{blocked ? ` · ${settings.lunch_from}–${settings.lunch_to} only` : ''}</div>
                     </button>
                   )
                 })}
@@ -280,6 +303,9 @@ function OrderPanel({ s, compact }: { s: any; compact?: boolean }) {
                     <option value="">Pick meat ({Number(m.choice_grams)} g)</option>
                     {meats.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}
                   </select>)}
+                {m?.open_price && (
+                  <input className={`${inputCls} !w-24 !min-h-10 ${c.price?.trim() ? '' : '!border-warn'}`} inputMode="decimal" placeholder="₱ price"
+                    value={c.price ?? ''} onChange={(e) => setCart(cart.map((x, j) => j === i ? { ...x, price: e.target.value } : x))} />)}
                 <input type="number" min={1} className={`${inputCls} !w-16 !min-h-10`} value={c.qty}
                   onChange={(e) => setCart(cart.map((x, j) => j === i ? { ...x, qty: Math.max(1, Number(e.target.value)) } : x))} />
                 {m?.item_type === 'set_meal' && (
@@ -293,7 +319,7 @@ function OrderPanel({ s, compact }: { s: any; compact?: boolean }) {
               </div>
             )
           })}
-          <Button variant="gold" className="w-full mt-3" disabled={!cart.length || s.status !== 'open' || missingChoice} onClick={() => submit()}>{missingChoice ? 'Pick the meat first' : 'Send order'}</Button>
+          <Button variant="gold" className="w-full mt-3" disabled={!cart.length || s.status !== 'open' || missingChoice || missingPrice} onClick={() => submit()}>{missingChoice ? 'Pick the meat first' : missingPrice ? 'Type the price first' : 'Send order'}</Button>
         </Card>
         <Card>
           <h3 className="font-bold mb-2">On this table</h3>
@@ -301,7 +327,8 @@ function OrderPanel({ s, compact }: { s: any; compact?: boolean }) {
             <div key={l.id} className={`flex items-center gap-2 py-1.5 text-sm border-b border-charcoal-800 ${l.status === 'voided' ? 'line-through text-silver' : ''}`}>
               <span className="flex-1">{Number(l.qty)}× {l.name}{l.choice_name ? ` — ${l.choice_name}` : ''}{l.discount_name && l.discount_name !== 'Regular' ? ` (${l.discount_name})` : ''}{l.served ? ' ✓' : ''}</span>
               <span>{peso(l.net_amount)}</span>
-              {l.status === 'active' && s.status !== 'closed' && <button className="text-xs text-red-300 underline" onClick={async () => {
+              {l.status === 'active' && s.status !== 'closed' && l.served && <span className="text-[11px] text-silver">served</span>}
+              {l.status === 'active' && s.status !== 'closed' && !l.served && <button className="text-xs text-red-300 underline" onClick={async () => {
                 const reason = prompt('Reason for void?')
                 if (!reason) return
                 try { await mutate('void_order_line', { p_token: auth.token, p_line_id: l.id, p_reason: reason }) }
@@ -346,6 +373,64 @@ function PlateWasteDialog({ sessionId, onClose }: { sessionId: string; onClose: 
         }
         toast('Plate waste logged', 'ok'); onClose()
       }}>Save</Button>
+    </Modal>
+  )
+}
+
+// PAX-1: change the guest count (late arrival, someone left). Own PIN + reason; manager PIN once the bill is printed.
+function GuestsDialog({ s, onClose }: { s: any; onClose: () => void }) {
+  const auth = useAuth()
+  const toast = useToast()
+  const askPin = useManagerPin()
+  const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, staleTime: 60_000 })
+  const types: any[] = (boot.data?.discount_types ?? []).filter((d: any) => d.group_min_pax == null)
+  const start: Record<string, number> = Object.fromEntries((s.pax ?? []).map((p: any) => [p.discount_type_id, Number(p.pax_count)]))
+  const [counts, setCounts] = useState<Record<string, number>>(start)
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const shown = types.filter((d) => d.id in start || d.id in counts || d.name === 'Regular')
+  const extra = types.filter((d) => !shown.includes(d))
+  const changed = Object.entries(counts).filter(([k, v]) => (start[k] ?? 0) !== v)
+  const total = Object.values(counts).reduce((a, b) => a + b, 0)
+
+  const save = async () => {
+    setBusy(true)
+    let override: string | null = null
+    try {
+      for (const [type, n] of changed) {
+        const call = () => mutate('change_pax', { p_client_uuid: uuid(), p_token: auth.token, p_session_id: s.id, p_discount_type_id: type,
+          p_pax_count: n, p_reason: reason.trim(), p_override: override })
+        try { await call() } catch (e: any) {
+          if (!['NEEDS_MANAGER', 'TIME_WINDOW'].includes(e.code)) throw e
+          override = await askPin(e.message)
+          if (!override) return
+          await call()
+        }
+      }
+      toast(`Guests: ${total}`, 'ok')
+      onClose()
+    } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+
+  return (
+    <Modal open onClose={onClose} title={`Guests · Table ${s.table_label}`}>
+      {s.status === 'billing' && <p className="text-sm text-warn mb-3">The bill is already printed — a manager PIN is needed.</p>}
+      {shown.map((d) => (
+        <div key={d.id} className="flex items-center justify-between py-2 border-b border-charcoal-800">
+          <span>{d.name}</span>
+          <span className="flex items-center gap-3">
+            <Button disabled={(counts[d.id] ?? 0) <= 0} onClick={() => setCounts({ ...counts, [d.id]: (counts[d.id] ?? 0) - 1 })}>−</Button>
+            <span className="w-8 text-center font-display text-xl tabular-nums">{counts[d.id] ?? 0}</span>
+            <Button onClick={() => setCounts({ ...counts, [d.id]: (counts[d.id] ?? 0) + 1 })}>+</Button>
+          </span>
+        </div>
+      ))}
+      {extra.length > 0 && <select className={`${inputCls} mt-3`} value="" onChange={(e) => e.target.value && setCounts({ ...counts, [e.target.value]: counts[e.target.value] ?? 0 })}>
+        <option value="">+ Another guest type…</option>{extra.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>}
+      <Field label="Reason (required)"><input className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. 2 guests arrived late" /></Field>
+      <p className="text-xs text-silver mb-3">Saved with your name. Added guests get their first serving on the kitchen screen; Senior/PWD guests still need their ID at bill-out.</p>
+      <Button variant="gold" className="w-full" disabled={busy || !changed.length || !reason.trim() || total < 1} onClick={save}>
+        {changed.length ? `Save · ${total} guest${total === 1 ? '' : 's'}` : 'No change'}</Button>
     </Modal>
   )
 }

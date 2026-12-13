@@ -1,6 +1,6 @@
 # Golden Korean BBQ — Restaurant System (MVP)
 
-Inventory + in-house POS + reservations PWA for Golden Baboy Taft and Golden Korean BBQ Candon, built from **SPEC v0.6** (`docs/SPEC.md`).
+Inventory + in-house POS + reservations PWA for Golden Korean BBQ Taft (formerly Golden Baboy) and Golden Korean BBQ Candon, built from **SPEC v0.6** (`docs/SPEC.md`).
 React + TypeScript + Vite PWA on Supabase (Postgres, RLS, Realtime, Edge Functions, pg_cron).
 All business rules live in Postgres functions (`supabase/migrations`).
 

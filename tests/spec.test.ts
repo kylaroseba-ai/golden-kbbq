@@ -73,6 +73,8 @@ describe('§5 inventory', () => {
   })
 
   it('5.6 near-expiry list and FIFO skip expired batches', async () => {
+    // the demo seed dates this batch from the real calendar; pin it to the test clock (Dec 5 → expires Dec 6)
+    await t.one(`update stock_batches set expiry_date = date '2026-12-06' where item_id = (select id from items where branch_id = $1 and name = 'Lettuce') returning id`, [ids.candon])
     const list = await t.rpc(ids.manager.auth, 'get_near_expiry', { p_branch: ids.candon })
     expect(list.some((b: any) => b.name === 'Lettuce')).toBe(true)
     const digest = await t.rpc(ids.manager.auth, 'daily_expiry_digest', { p_branch: ids.candon })
@@ -104,6 +106,8 @@ describe('§5 inventory', () => {
     const list = await t.rpc(ids.manager.auth, 'generate_reorder_list', { p_branch: ids.candon })
     const line = list.lines.find((l: any) => l.item_id === pork)
     expect(Number(line.suggested_qty)).toBe(35000 - 10000)
+    // every line is physically checked before the manager approves (F3)
+    for (const l of list.lines) await t.rpc(ids.manager.auth, 'check_reorder_line', { p_list_id: list.id, p_item_id: l.item_id, p_counted_count: 1 })
     await t.rpc(ids.manager.auth, 'approve_reorder', { p_list_id: list.id, p_level: 'manager' })
     await expectCode(t.rpc(ids.manager.auth, 'mark_reorder_ordered', { p_list_id: list.id }), 'NEEDS_OWNER')
     await expectCode(t.rpc(ids.manager.auth, 'approve_reorder', { p_list_id: list.id, p_level: 'owner' }), 'FORBIDDEN')
@@ -197,11 +201,13 @@ describe('§6 POS', () => {
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
   })
 
-  it('6.1 time windows: unli from opening until last seating, no lunch sets from 3 PM; manager override is recorded', async () => {
+  it('6.1 time windows: unli from opening until last seating, lunch-only items not from 3 PM; manager override is recorded', async () => {
     const server = await t.pin(ids.phone1, ids.server1)
     await expectCode(openTable(server, '5', '2026-12-05 10:30'), 'TIME_WINDOW')       // before opening
     await openTable(server, '4', '2026-12-05 11:30')                                    // unli at lunchtime is fine now (v0.6)
     await expectCode(openTable(server, '3', '2026-12-05 20:45'), 'TIME_WINDOW')       // Candon last unli seating 8:30 PM
+    // LUNCH-1: only items marked "lunch only" keep the lunch window
+    await t.db.query('update menu_items set lunch_only = true where id = $1', [ids.bulgogiBowl])
     const lunch = await openTable(server, '6', '2026-12-05 14:00', null as unknown as string, [])
     await t.rpc(ids.phone1.auth, 'post_order_lines', { p_client_uuid: uuid(), p_token: server, p_session_id: lunch, p_lines: [{ menu_item_id: ids.bulgogiBowl, qty: 1 }] })
     await t.clock(manila('2026-12-05 15:00'))
@@ -234,6 +240,7 @@ describe('§6 POS', () => {
     await t.db.query(`update branches set settings = settings || '{"receipt_mode":"bir"}' where id = $1`, [ids.candon])
     const server = await t.pin(ids.phone1, ids.server1)
     const cashier = await t.pin(ids.counter, ids.cashier)
+    await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: cashier, p_terminal_id: ids.terminal, p_opening_float: 0 })   // SHIFT-REQ-1
     const settle = (s: string, opts: Record<string, unknown> = {}, device = ids.counter, token = cashier) =>
       t.rpc(device.auth, 'settle_bill', { p_client_uuid: uuid(), p_token: token, p_session_id: s, p_terminal_id: ids.terminal,
         p_payments: [{ method: 'cash', amount: 5000 }], ...opts })
@@ -271,6 +278,7 @@ describe('§6 POS', () => {
   it('6.7 SC/PWD guests need name and ID on the invoice', async () => {
     const server = await t.pin(ids.phone1, ids.server1)
     const cashier = await t.pin(ids.counter, ids.cashier)
+    await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: cashier, p_terminal_id: ids.terminal, p_opening_float: 0 })   // SHIFT-REQ-1
     const s = await openTable(server, '15', '2026-12-05 18:00', ids.unliPork, [{ discount_type_id: ids.senior, pax_count: 1 }])
     const args = { p_client_uuid: uuid(), p_token: cashier, p_session_id: s, p_terminal_id: ids.terminal, p_manual_booklet_no: 'BK-9',
       p_payments: [{ method: 'gcash', amount: 427.86, reference_no: 'GC123' }] }   // one guest → solo price ₱599, SC/PWD ₱427.86
@@ -293,7 +301,10 @@ describe('§6 POS', () => {
     const o2 = await t.rpc(ids.phone1.auth, 'post_order_lines', { p_client_uuid: uuid(), p_token: server, p_session_id: s,
       p_lines: [{ menu_item_id: ids.bulgogiBowl, qty: 1 }] })
     await t.rpc(ids.kitchenTab.auth, 'mark_ticket_served', { p_token: kitchen, p_ticket_id: o2.ticket_id })
-    await expectCode(t.rpc(ids.phone1.auth, 'void_order_line', { p_token: server, p_line_id: o2.line_ids[0], p_reason: 'x' }), 'NEEDS_MANAGER')
+    // JD-3: once served, nobody can void it — not even with a manager PIN or an owner's login
+    await expectCode(t.rpc(ids.phone1.auth, 'void_order_line', { p_token: server, p_line_id: o2.line_ids[0], p_reason: 'x' }), 'SERVED')
+    const mgr = await t.pin(ids.phone1, ids.manager, 'override')
+    await expectCode(t.rpc(ids.phone1.auth, 'void_order_line', { p_token: server, p_line_id: o2.line_ids[0], p_reason: 'x', p_override: mgr }), 'SERVED')
   })
 })
 
@@ -341,9 +352,10 @@ describe('§11 access', () => {
 
 describe('§7 reservations', () => {
   it('booking alerts staff; confirm queues SMS + reminder; capacity spans overlapping slots', async () => {
+    await t.db.query(`update branches set settings = settings || '{"sms_enabled": true}'::jsonb`)   // SMS on for these checks
     await t.clock(manila('2026-12-05 12:00'))
     const book = (time: string, party: number, phone = '09171234567') => t.rpc(null, 'create_public_reservation', { p_branch_code: 'CANDON', p_booking: {
-      date: '2026-12-05', time, party_size: party, package_interest: 'unli_pork', customer_name: 'Ana', phone, consent_privacy: true } })
+      date: '2026-12-05', time, party_size: party, package_interest: 'unli_pork', customer_name: 'Ana', phone, email: `a${phone}@example.com`, consent_privacy: true } })
     const r = await book('19:00', 6)
     expect(r.code).toMatch(/^GKB-[2-9A-Z]{4}$/)
     const n = await t.one<{ n: string }>(`select count(*) n from notifications where kind = 'reservation_new'`)
@@ -365,17 +377,28 @@ describe('§7 reservations', () => {
     // lead time: 3 hours
     await expectCode(book('14:30', 2, '09170000015'), 'SLOT_UNAVAILABLE')
     await expectCode(t.rpc(null, 'create_public_reservation', { p_branch_code: 'CANDON', p_booking: {
-      date: '2026-12-06', time: '19:00', party_size: 51, customer_name: 'Big group', phone: '09170000016', consent_privacy: true } }), 'PARTY_TOO_LARGE')
+      date: '2026-12-06', time: '19:00', party_size: 51, customer_name: 'Big group', phone: '09170000016', email: 'big@example.com', consent_privacy: true } }), 'PARTY_TOO_LARGE')
   })
 
   it('no reminder when confirmed less than 3 h 30 min before', async () => {
+    await t.db.query(`update branches set settings = settings || '{"sms_enabled": true}'::jsonb`)   // SMS on for these checks
     await t.clock(manila('2026-12-05 16:00'))
     const r = await t.rpc(null, 'create_public_reservation', { p_branch_code: 'CANDON', p_booking: {
-      date: '2026-12-05', time: '19:00', party_size: 2, customer_name: 'Ben', phone: '09170000020', consent_privacy: true } })
+      date: '2026-12-05', time: '19:00', party_size: 2, customer_name: 'Ben', phone: '09170000020', email: 'ben@example.com', consent_privacy: true } })
     const res = (await t.one<{ id: string }>('select id from reservations where code = $1', [r.code])).id
     const cashier = await t.pin(ids.counter, ids.cashier)
     await t.rpc(ids.counter.auth, 'confirm_reservation', { p_token: cashier, p_reservation_id: res })
     const ev = (await t.db.query<{ event: string }>(`select event from outbound_messages where reservation_id = $1 and channel = 'sms'`, [res])).rows
     expect(ev.map((e) => e.event)).toEqual(['confirmed'])
+  })
+})
+
+describe('SMS off until it is set up', () => {
+  it('a staff booking queues no SMS while sms_enabled is off', async () => {
+    const carlo = await t.pin(ids.counter, ids.cashier)
+    const r = await t.rpc(ids.counter.auth, 'create_staff_reservation', { p_token: carlo, p_branch: ids.candon,
+      p_booking: { customer_name: 'Ana', phone: '09171234567', email: '', date: '2026-12-20', time: '19:00', party_size: 4, source: 'phone' } })
+    const n = await t.one<any>(`select count(*)::int n from outbound_messages where reservation_id = $1 and channel = 'sms'`, [r.id])
+    expect(n.n).toBe(0)
   })
 })

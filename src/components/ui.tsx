@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { getBackend } from '../lib/backend'
 
@@ -28,6 +29,25 @@ export function CardTitle({ children, right }: { children: ReactNode; right?: Re
 
 export function Logo({ className = 'h-10' }: { className?: string }) {
   return <img src={logoUrl} alt="Golden Korean BBQ" className={`logo w-auto select-none ${className}`} draggable={false} />
+}
+
+/** "← Back" link above a page title: to a route, or a custom action (e.g. closing a detail view). */
+export function BackLink({ to, label = 'Back', onClick }: { to?: string; label?: string; onClick?: () => void }) {
+  const nav = useNavigate()
+  return (
+    <button type="button" className="no-print inline-flex items-center gap-1.5 min-h-10 mb-2 -ml-1 px-1 text-sm text-silver hover:text-gold-300"
+      onClick={() => (onClick ? onClick() : to ? nav(to) : nav(-1))}>
+      <span aria-hidden className="text-lg leading-none">←</span> {label}
+    </button>
+  )
+}
+
+/** VERSION-1: "Version b3f277e · Dec 8, 1:20 AM" — which build this device runs (commit + build time). */
+export function AppVersion({ className = '' }: { className?: string }) {
+  const v = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : { sha: 'dev', branch: '', built: '' }
+  const when = v.built ? new Date(v.built).toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''
+  const env = v.branch === 'main' ? '' : v.branch ? ` · ${v.branch === 'feat/taft-golive' ? 'TEST' : v.branch}` : ''
+  return <div className={`text-[11px] text-silver/70 select-all ${className}`} title={v.built}>Version {v.sha}{when ? ` · ${when}` : ''}{env}</div>
 }
 
 export function PageHeader({ title, eyebrow, children }: { title: string; eyebrow?: string; children?: ReactNode }) {
@@ -59,7 +79,7 @@ const PILL: Record<string, string> = {
   ok: 'bg-ok-bg text-ok', low: 'bg-bad-bg text-bad', out: 'bg-bad-bg text-bad', expired: 'bg-bad-bg text-bad',
   expiring: 'bg-warn-bg text-warn', near: 'bg-warn-bg text-warn', pending: 'bg-warn-bg text-warn', late: 'bg-warn-bg text-warn',
   confirmed: 'bg-ok-bg text-ok', working: 'bg-ok-bg text-ok', seated: 'bg-info-bg text-info', billing: 'bg-info-bg text-info',
-  on_break: 'bg-info-bg text-info', absent: 'bg-bad-bg text-bad', declined: 'bg-bad-bg text-bad', cancelled: 'bg-bad-bg text-bad',
+  on_break: 'bg-info-bg text-info', away: 'bg-info-bg/60 text-info border border-dashed border-info/40', away_overdue: 'bg-warn-bg text-warn', absent: 'bg-bad-bg text-bad', declined: 'bg-bad-bg text-bad', cancelled: 'bg-bad-bg text-bad',
   no_show: 'bg-bad-bg text-bad', completed: 'bg-charcoal-700 text-silver', done: 'bg-charcoal-700 text-silver', off: 'bg-charcoal-700 text-silver',
   scheduled: 'bg-charcoal-700 text-silver',
 }
@@ -68,7 +88,7 @@ export function Pill({ tone, children }: { tone: string; children: ReactNode }) 
 }
 export function StatusChip({ status }: { status: string }) {
   const { t } = useTranslation()
-  const label: Record<string, string> = { ok: 'OK', low: 'Low', out: 'Out', expiring: 'Expiring', expired: 'Expired', near: 'Near reorder' }
+  const label: Record<string, string> = { ok: 'OK', low: 'Low', out: 'Out', expiring: 'Expiring soon', expired: 'Expired', near: 'Getting low' }
   const icon: Record<string, string> = { ok: '✓', low: '▼', out: '✕', expiring: '⏱', expired: '⚠', near: '◔' }
   return <Pill tone={status}>{icon[status]} {t(`chip_${status}`, { defaultValue: label[status] ?? status })}</Pill>
 }
@@ -185,12 +205,12 @@ function ManagerPinDialog({ reason, onDone }: { reason: string; onDone: (t: stri
             </select>
           </Field>
           <Field label="PIN">
-            <input className={inputCls} type="password" inputMode="numeric" autoFocus value={pin} maxLength={6}
+            <input className={inputCls} type="password" inputMode="numeric" autoFocus value={pin} maxLength={4}
               onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
           </Field>
           {err && <p className="text-red-300 mb-3">{err}</p>}
           <div className="flex gap-2">
-            <Button variant="gold" className="flex-1" disabled={pin.length < 4 || !mgr} onClick={async () => {
+            <Button variant="gold" className="flex-1" disabled={pin.length !== 4 || !mgr} onClick={async () => {
               try { onDone(await auth.managerOverride(mgr, pin)) } catch (e) { setErr((e as Error).message); setPin('') }
             }}>Approve</Button>
             <Button onClick={() => onDone(null)}>Cancel</Button>

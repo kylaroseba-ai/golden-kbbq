@@ -41,7 +41,7 @@ export function PeopleAdmin() {
         <Button variant="gold" onClick={() => setEdit({ full_name: '', roles: ['server'], language: 'en' })}>+ Add staff</Button>
         {isOwner && <Button onClick={() => setInviteFor({ full_name: '', roles: ['manager'] })}>+ Invite manager / owner by email</Button>}
       </div>
-      <p className="text-sm text-silver mb-3">Staff sign in on restaurant devices with a 4–6 digit PIN. Owners and managers can also get an email login for their own phone or laptop.</p>
+      <p className="text-sm text-silver mb-3">Staff sign in on restaurant devices with a 4-digit PIN. Owners and managers can also get an email login for their own phone or laptop.</p>
       <ErrorBox error={people.error} />
       {people.isSuccess && list.length === 0 && <Empty>No staff yet. Add the first person.</Empty>}
       <div className="grid gap-2">
@@ -127,11 +127,11 @@ function PinForm({ person, onClose, onSaved }: { person: Person; onClose(): void
   return (
     <Modal open onClose={onClose} title={`PIN for ${person.full_name}`}>
       <p className="text-sm text-silver mb-3">Let {person.full_name.split(' ')[0]} type their own PIN here, or tell it to them privately. It is never shown again.</p>
-      <Field label="4–6 digits"><input className={inputCls} type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} /></Field>
-      <Field label="Type it again"><input className={inputCls} type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, ''))} /></Field>
-      {pin2.length >= 4 && pin !== pin2 && <p className="text-bad text-sm mb-3">The two PINs do not match.</p>}
+      <Field label="4 digits"><input className={inputCls} type="password" inputMode="numeric" autoComplete="off" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} /></Field>
+      <Field label="Type it again"><input className={inputCls} type="password" inputMode="numeric" autoComplete="off" maxLength={4} value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, ''))} /></Field>
+      {pin2.length === 4 && pin !== pin2 && <p className="text-bad text-sm mb-3">The two PINs do not match.</p>}
       <ErrorBox error={err} />
-      <Button variant="gold" className="w-full" disabled={pin.length < 4 || pin !== pin2}
+      <Button variant="gold" className="w-full" disabled={pin.length !== 4 || pin !== pin2}
         onClick={() => mutate('set_pin', { p_token: auth.token, p_branch: auth.branchId, p_user_id: person.id, p_pin: pin })
           .then(() => { toast('PIN saved', 'ok'); onSaved() }).catch(setErr)}>Save PIN</Button>
     </Modal>
@@ -212,8 +212,10 @@ export function DevicesAdmin() {
             <td className="p-2 capitalize">{d.kind}</td>
             <td className="p-2">{d.registered_by ?? '—'}</td>
             <td className="p-2">{d.last_seen_at ? `${new Date(d.last_seen_at).toLocaleDateString()} ${time(d.last_seen_at)}` : '—'}</td>
-            <td className="p-2">{d.revoked_at ? <Pill tone="bad">Revoked</Pill> : d.registered ? <Pill tone="ok">Active</Pill> : <Pill tone="warn">Not finished</Pill>}</td>
-            <td className="p-2 text-right">{!d.revoked_at && <Button variant="danger" onClick={() => confirm(`Revoke ${d.label}? It is signed out at once and can no longer be used.`) &&
+            <td className="p-2">{d.revoked_at ? <Pill tone="bad">Revoked</Pill> : d.pin_locked_until ? <Pill tone="bad">PIN-locked until {time(d.pin_locked_until)}</Pill> : d.registered ? <Pill tone="ok">Active</Pill> : <Pill tone="warn">Not finished</Pill>}</td>
+            <td className="p-2 text-right whitespace-nowrap">{!d.revoked_at && d.pin_locked_until && <Button className="mr-2" onClick={() =>
+              mutate('unlock_device', { p_token: auth.token, p_device_id: d.id }).then(() => { toast('Device unlocked', 'ok'); devices.refetch() }).catch((e) => toast(e.message, 'error'))}>Unlock</Button>}
+              {!d.revoked_at && <Button variant="danger" onClick={() => confirm(`Revoke ${d.label}? It is signed out at once and can no longer be used.`) &&
               mutate('revoke_device', { p_token: auth.token, p_device_id: d.id }).then(() => { toast('Device revoked', 'ok'); devices.refetch() }).catch((e) => toast(e.message, 'error'))}>Revoke</Button>}</td>
           </tr>))}</tbody></table></div>
       <p className="text-xs text-silver mt-3">Lost or stolen phone? Revoke it here. If a device loses its sign-in (e.g. browser data cleared), register it again and revoke the old entry.</p>

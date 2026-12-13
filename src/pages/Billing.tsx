@@ -1,11 +1,15 @@
-import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { getBackend } from '../lib/backend'
 import { deviceNow, useOnline, useRpc } from '../lib/hooks'
 import { mutate, uuid } from '../lib/outbox'
-import { dateTime, manilaDate, peso } from '../lib/format'
-import { Button, Card, ErrorBox, Field, PageHeader, inputCls, useManagerPin, useToast } from '../components/ui'
+import { dateTime, manilaDate, peso, time } from '../lib/format'
+import { BackLink, Button, Card, ErrorBox, Field, Modal, PageHeader, inputCls, useManagerPin, useToast } from '../components/ui'
+import { CashEndorsement, DENOMS, DayEndorsement, MOVE, denomLabel } from './CashEndorsement'
+import { RECEIPT_FOOTER, endorsementPayload, receiptPayload, shiftReportPayload } from '../lib/printLayout'
+import { BridgeBanner, useBridge } from './Bridge'
 
 const METHODS = [['cash', 'Cash'], ['gcash', 'GCash'], ['maya', 'Maya'], ['card', 'Card'], ['bank', 'Bank transfer']] as const
 
@@ -22,13 +26,19 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
   const auth = useAuth()
   const toast = useToast()
   const nav = useNavigate()
+  const qc = useQueryClient()
   const online = useOnline()
   const terminal = useTerminal()
   const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, staleTime: 60_000 })
   const [totals, setTotals] = useState<any>(null)
+  const [busy, setBusy] = useState(false)
+  // SHIFT-REQ-1: on the cashier station a bill is settled only while a cashier shift is open (every payment lands in a count)
+  const openShift = useRpc<any>('get_open_shift', { p_terminal_id: terminal?.id }, { enabled: !!terminal?.id, refetchInterval: 30_000 })
+  const needsShift = !!terminal?.id && openShift.isSuccess && !openShift.data
   const [payments, setPayments] = useState<{ method: string; amount: string; reference_no: string }[]>([{ method: 'cash', amount: '', reference_no: '' }])
   const [scpwd, setScpwd] = useState<{ kind: string; full_name: string; id_number: string }[]>([])
   const [booklet, setBooklet] = useState('')
+  const [splitting, setSplitting] = useState(false)
   const [err, setErr] = useState<unknown>(null)
   const official = !!terminal?.invoice_printing_enabled && online
   // Internal mode (v0.6): the POS is not BIR-registered; it prints an Order Summary, never an invoice.
@@ -49,6 +59,21 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
     } catch (e) { setErr(e) }
   }
 
+  // DISC-2: group discount on the Unlimited lines of guests with no other discount (tier picked by the server)
+  const groupOn = (s.lines ?? []).some((l: any) => l.status === 'active' && /^Group /.test(l.discount_name ?? ''))
+  const hasGroupTiers = (boot.data?.discount_types ?? []).some((d: any) => d.group_min_pax != null && d.is_active)
+  const toggleGroup = async () => {
+    setBusy(true)
+    try {
+      const r = await mutate('set_group_discount', { p_token: auth.token, p_session_id: s.id, p_on: !groupOn })
+      setTotals(r.result)
+      setPayments((ps) => ps.length === 1 && ps[0].method === 'cash' ? [{ ...ps[0], amount: String(r.result.total) }] : ps)
+      await qc.invalidateQueries()
+      toast(groupOn ? 'Group discount removed' : `${r.result.group_discount} · ${Number(r.result.group_guests)} guests`, 'ok')
+    } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+
+  const refOk = (p: { method: string; reference_no: string }) => p.method === 'cash' || p.reference_no.trim().length >= 4
   const paid = payments.reduce((a, p) => a + Number(p.amount || 0), 0)
   const due = Number(totals?.total ?? 0)
   const cash = payments.filter((p) => p.method === 'cash').reduce((a, p) => a + Number(p.amount || 0), 0)
@@ -61,7 +86,7 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
         p_sc_pwd: scpwd, p_terminal_id: terminal?.id ?? null, p_manual_booklet_no: official ? null : booklet || null },
         { queueable: !official, label: `Settle table ${s.table_label}`, session_id: s.id, branch_id: auth.branchId! })
       if (r.queued) { toast('Payment saved offline — it syncs when the internet is back', 'info'); nav('/floor') }
-      else { toast(`Change ${peso(r.result.change)}`, 'ok'); nav(`/invoice/${r.result.invoice_id}`) }
+      else { toast(`Change ${peso(r.result.change)}`, 'ok'); nav(`/invoice/${r.result.invoice_id}`, { state: { autoprint: true } }) }
     } catch (e) { setErr(e) }
   }
 
@@ -86,10 +111,22 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
         <p className="mb-1 text-silver">Running total</p>
         <p className="text-4xl font-black mb-4">{peso(est)}</p>
         <p className="text-sm text-silver mb-4">Billing out locks the table: no more refills or orders unless you reopen it.</p>
+        {(s.checks ?? []).length > 1 && (
+          <div className="mb-4">
+            <div className="label mb-1">Checks on this table</div>
+            <div className="flex flex-wrap gap-2">{s.checks.map((c: any) => (
+              <button key={c.id} onClick={() => c.id !== s.id && nav(`/session/${c.id}`)}
+                className={`rounded-xl border px-3 py-2 text-left text-sm ${c.id === s.id ? 'border-gold-400 bg-gold-400/10' : 'border-charcoal-700 bg-charcoal-800'}`}>
+                <b>Check {c.label}</b> · {peso(c.total)}{c.status === 'closed' ? <span className="text-ok"> · paid</span> : ''}</button>))}</div>
+          </div>)}
         <div className="flex flex-wrap gap-2">
-          <Button variant="gold" big onClick={prepare}>Bill out</Button>
+          <Button variant="gold" big onClick={prepare}>Bill out{s.check_label ? ` check ${s.check_label}` : ''}</Button>
+          <Button big onClick={() => setSplitting(true)}>Split bill</Button>
+          {s.parent_session_id && <Button big onClick={() => { if (confirm(`Put check ${s.check_label} back on the main check?`)) mutate('merge_check', { p_token: auth.token, p_check_id: s.id })
+            .then((r: any) => { toast('Merged back', 'ok'); nav(`/session/${r.result.id}`) }).catch((e) => toast(e.message, 'error')) }}>Merge back</Button>}
           <Button big onClick={() => window.print()}>Print bill (not an invoice)</Button>
         </div>
+        {splitting && <SplitDialog s={s} onClose={() => setSplitting(false)} onDone={(id) => { setSplitting(false); qc.invalidateQueries(); nav(`/session/${id}`) }} />}
         <ErrorBox error={err} />
       </Card>
     )
@@ -108,6 +145,14 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
           <Row k="VAT-exempt sales" v={peso(totals.vat_exempt_sales)} />
           <div className="flex justify-between text-2xl font-black pt-2"><span>Total</span><span>{peso(totals.total)}</span></div>
         </div>
+        {hasGroupTiers && (
+          <div className="mt-4 rounded-xl border border-charcoal-600 p-3 text-sm">
+            <div className="flex items-center gap-3">
+              <span className="flex-1">{groupOn ? 'Group discount is on.' : 'Group discount: 4–5 guests 5%, 6–9 guests 7%, 10+ guests 10%.'}
+                <span className="block text-silver text-xs">Counts only guests with no other discount (Senior/PWD, kids… keep theirs). Unlimited only.</span></span>
+              <Button disabled={busy} onClick={toggleGroup}>{groupOn ? 'Remove' : 'Apply group discount'}</Button>
+            </div>
+          </div>)}
         <Button className="mt-4" onClick={async () => { await mutate('reopen_session', { p_token: auth.token, p_session_id: s.id }).catch((e) => toast(e.message, 'error')); setTotals(null) }}>Reopen table</Button>
       </Card>
       <Card>
@@ -120,7 +165,7 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
             <input className={inputCls} inputMode="decimal" placeholder={p.method === 'cash' ? 'Tendered' : 'Amount'} value={p.amount}
               onChange={(e) => setPayments(payments.map((x, j) => j === i ? { ...x, amount: e.target.value } : x))} />
             <button className="px-3 text-red-300" onClick={() => setPayments(payments.filter((_, j) => j !== i))} disabled={payments.length === 1}>✕</button>
-            {p.method !== 'cash' && <input className={`${inputCls} col-span-3`} placeholder="Reference no." value={p.reference_no}
+            {p.method !== 'cash' && <input className={`${inputCls} col-span-3 ${refOk(p) ? '' : '!border-warn'}`} placeholder="Reference no. (at least the last 4 digits)" value={p.reference_no}
               onChange={(e) => setPayments(payments.map((x, j) => j === i ? { ...x, reference_no: e.target.value } : x))} />}
           </div>
         ))}
@@ -149,7 +194,13 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
           </Field>
         )}
         <ErrorBox error={err} />
-        <Button variant="ok" big className="w-full" disabled={paid < due || (!official && !internal && !booklet)} onClick={settle}>Settle {peso(due)}</Button>
+        {needsShift && (
+          <div className="rounded-xl border border-warn/50 bg-warn-bg/40 text-warn p-3 mb-3 text-sm flex flex-wrap items-center gap-3">
+            <span className="flex-1"><strong>Open your cashier shift first.</strong> Every payment belongs to a shift's cash count.</span>
+            <Button onClick={() => nav('/shift')}>Open shift</Button>
+          </div>)}
+        {!payments.every(refOk) && <p className="text-warn text-sm mb-2">Type the GCash / Maya / card reference no. (at least the last 4 digits).</p>}
+        <Button variant="ok" big className="w-full" disabled={busy || needsShift || paid < due || !payments.filter((p) => Number(p.amount) > 0).every(refOk) || (!official && !internal && !booklet)} onClick={settle}>Settle {peso(due)}</Button>
         <p className="text-xs text-silver mt-2">Manager discount or comps need a manager PIN at order time.</p>
       </Card>
     </div>
@@ -170,7 +221,7 @@ export function InvoicePage() {
   const d = inv.data
   if (!d) return <ErrorBox error={inv.error ?? new Error('Loading…')} />
   const official = d.invoice.invoice_no != null
-  if (d.receipt_mode === 'internal' && !official) return <OrderSummary d={d} reprint={() => setReprint(true)} />
+  if (d.receipt_mode === 'internal' && !official) return <OrderSummary d={d} invoiceId={id!} reprint={() => setReprint(true)} />
   return (
     <div>
       <div className="no-print flex flex-wrap gap-2 mb-4">
@@ -229,19 +280,62 @@ const Dash = () => <div className="border-t border-dashed border-black my-1" />
 
 // Unofficial receipt for the customer (SPEC §15.5). Deliberately has no BIR invoice fields:
 // no "Sales Invoice"/"Official Receipt" title, no TIN, no VAT breakdown, no serial/permit numbers.
-function OrderSummary({ d, reprint }: { d: any; reprint: () => void }) {
+// SPLIT-1: move items (or part of a quantity, e.g. 2 of 34 guests) to a new check paid on its own
+function SplitDialog({ s, onClose, onDone }: { s: any; onClose: () => void; onDone: (id: string) => void }) {
+  const auth = useAuth()
+  const toast = useToast()
+  const lines = (s.lines ?? []).filter((l: any) => l.status === 'active')
+  const [mv, setMv] = useState<Record<string, number>>({})
+  const [label, setLabel] = useState('')
+  const [busy, setBusy] = useState(false)
+  const moving = lines.filter((l: any) => (mv[l.id] ?? 0) > 0)
+  const amount = moving.reduce((a: number, l: any) => a + (Number(l.net_amount) / Number(l.qty)) * mv[l.id], 0)
+  const save = async () => {
+    setBusy(true)
+    const id = uuid()
+    try {
+      await mutate('split_session', { p_client_uuid: uuid(), p_token: auth.token, p_session_id: s.id, p_new_session_id: id, p_label: label.trim() || null,
+        p_lines: moving.map((l: any) => ({ line_id: l.id, qty: mv[l.id] })) })
+      toast('New check made', 'ok'); onDone(id)
+    } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+  return (
+    <Modal open onClose={onClose} title={`Split bill · Table ${s.table_label}`} wide>
+      <p className="text-sm text-silver mb-3">Pick what goes on the new check. For guests, set how many (e.g. 2 of the 34). Each check is paid and printed on its own.</p>
+      {lines.map((l: any) => {
+        const n = mv[l.id] ?? 0, max = Number(l.qty)
+        return (
+          <div key={l.id} className="flex items-center justify-between gap-3 py-2 border-b border-charcoal-800 text-sm">
+            <span className="flex-1">{max}× {l.name}{l.choice_name ? ` — ${l.choice_name}` : ''}{l.discount_name && l.discount_name !== 'Regular' ? ` · ${l.discount_name}` : ''}<span className="text-silver"> · {peso(l.net_amount)}</span></span>
+            <span className="flex items-center gap-2">
+              <button className="size-9 rounded-lg bg-charcoal-700 text-lg" disabled={n <= 0} onClick={() => setMv({ ...mv, [l.id]: n - 1 })}>−</button>
+              <span className="w-12 text-center font-bold tabular-nums">{n}/{max}</span>
+              <button className="size-9 rounded-lg bg-gold-400 text-charcoal-950 text-lg font-bold" disabled={n >= max} onClick={() => setMv({ ...mv, [l.id]: n + 1 })}>+</button>
+              <button className="text-xs text-silver underline" onClick={() => setMv({ ...mv, [l.id]: n === max ? 0 : max })}>{n === max ? 'none' : 'all'}</button>
+            </span>
+          </div>)
+      })}
+      <Field label="Name on the new check (optional)"><input className={inputCls} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Cash · 2 pax, or the PWD guest's name" /></Field>
+      <Button variant="gold" className="w-full" disabled={busy || !moving.length} onClick={save}>Make new check · {peso(amount)}</Button>
+    </Modal>
+  )
+}
+
+function OrderSummary({ d, invoiceId, reprint }: { d: any; invoiceId: string; reprint: () => void }) {
   const nav = useNavigate()
+  const bridge = useBridge()
   const lines = (d.lines ?? []).filter((l: any) => l.status === 'active')
   const gross = lines.reduce((a: number, l: any) => a + Number(l.gross_amount), 0)
   const disc = lines.reduce((a: number, l: any) => a + Number(l.discount_amount), 0)
   const branch = (d.branch.name ?? '').replace(/^Golden (Korean BBQ|Baboy) — /, '').toUpperCase()
   return (
     <div>
+      {bridge.installed ? <ReceiptPrint d={d} invoiceId={invoiceId} /> : (
       <div className="no-print flex flex-wrap gap-2 mb-4">
         <Button onClick={() => nav('/floor')}>← Floor</Button>
         <Button variant="gold" onClick={() => window.print()}>Print</Button>
         <Button onClick={reprint}>Reprint (marked REPRINT)</Button>
-      </div>
+      </div>)}
       <div className="bg-white text-black rounded-lg p-4 w-fit mx-auto">
         <div className="receipt w-[72mm] font-mono text-[11px] leading-snug">
           {d.reprint && <div className="text-center font-bold">*** REPRINT ***</div>}
@@ -270,8 +364,7 @@ function OrderSummary({ d, reprint }: { d: any; reprint: () => void }) {
           ))}
           {(d.payments ?? []).filter((p: any) => p.change > 0).map((p: any) => <div key={'c' + p.id} className="flex justify-between"><span>Change</span><span>{money(p.change)}</span></div>)}
           <Dash />
-          <div className="text-center">Please ask for your official receipt.</div>
-          <div className="text-center">Thank you! 감사합니다</div>
+          <div className="text-center">{RECEIPT_FOOTER}</div>
           <div className="text-center font-bold mt-1">*** NOT AN OFFICIAL RECEIPT ***</div>
         </div>
       </div>
@@ -280,56 +373,217 @@ function OrderSummary({ d, reprint }: { d: any; reprint: () => void }) {
 }
 
 // ───── Cashier shift and day close (§6.8) ─────
+// CASH-0: the cashier counts before seeing the expected amount (blind close); every cash in / out / expense has a purpose,
+// and money leaving the drawer or petty cash needs a manager PIN. CASH-1: the close fills the Handover slip; the whole-day Cash Endorsement Form is CASH-2.
 export function ShiftPage() {
   const auth = useAuth()
   const toast = useToast()
+  const askPin = useManagerPin()
   const terminal = useTerminal()
-  const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true })
-  const terminalId = terminal?.id ?? boot.data?.terminals?.[0]?.id
+  // Always re-read on open so a cashier station registered a moment ago shows up (B1).
+  const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, refetchOnMount: 'always' })
+  // On a shared device, shifts run only on that device's own cashier station. A manager on a personal login may use the branch's station.
+  const onDevice = auth.who.mode === 'device'
+  const terminalId: string | undefined = onDevice ? terminal?.id : boot.data?.terminals?.[0]?.id
   const shift = useRpc<any>('get_open_shift', { p_terminal_id: terminalId }, { enabled: !!terminalId })
-  const [float, setFloat] = useState('2000')
-  const [counted, setCounted] = useState('')
-  const [xr, setXr] = useState<any>(null)
+  const recent = useRpc<any[]>('list_recent_shifts', { p_terminal_id: terminalId }, { enabled: !!terminalId })
+  const people = useRpc<any[]>('list_endorse_candidates', { p_branch: auth.branchId }, { enabled: !!auth.branchId })
+  const team = useRpc<any[]>('list_shift_people', { p_branch: auth.branchId }, { enabled: !!auth.branchId })
+  const [assisted, setAssisted] = useState('')
+  const [dayDate, setDayDate] = useState(boot.data?.business_date ?? manilaDate())
+  const birMode = (boot.data?.settings?.receipt_mode ?? 'internal') === 'bir'
+  const [float, setFloat] = useState('0')
+  const [changeFund, setChangeFund] = useState('')
+  const [pettyFund, setPettyFund] = useState('')
+  const [move, setMove] = useState<{ kind: string; amount: string; purpose: string } | null>(null)
+  const [closing, setClosing] = useState(false)
+  const [count, setCount] = useState<Record<string, string>>({})
+  const [endorse, setEndorse] = useState({ to: '', change: '', petty: '', notes: '' })
   const [reportId, setReportId] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [drawerReason, setDrawerReason] = useState('')
   const [zr, setZr] = useState<any>(null)
   const [zDate, setZDate] = useState(boot.data?.business_date ?? manilaDate())
+  const counted = DENOMS.reduce((a, k) => a + k * Number(count[String(k)] || 0), 0)
+  const bridge = useBridge()
+  // BRIDGE-1: opening the drawer without a sale needs a reason and a manager PIN; it is logged on the shift report
+  const openDrawer = async (override?: string | null): Promise<void> => {
+    const reason = override ? drawerReason : prompt('Why open the drawer? (e.g. change for ₱1,000)')?.trim()
+    if (!reason) return
+    setDrawerReason(reason)
+    try {
+      await mutate('open_drawer', { p_token: auth.token, p_branch: auth.branchId, p_reason: reason, p_override: override ?? null })
+      toast('Drawer opening — logged on the shift report', 'ok')
+    } catch (e: any) {
+      if (e.code === 'NEEDS_MANAGER' && !override) { const tok = await askPin(`Open the drawer: ${reason}`); if (tok) return openDrawer(tok) }
+      else toast(e.message, 'error')
+    }
+  }
+  const num = (v: string) => (v.trim() === '' ? null : Number(v))
+
+  const saveMove = async (override?: string | null): Promise<void> => {
+    if (!move || !shift.data) return
+    try {
+      await mutate('cash_move', { p_token: auth.token, p_shift_id: shift.data.id, p_kind: move.kind, p_amount: Number(move.amount),
+        p_purpose: move.purpose, p_override: override ?? null })
+      toast(`${MOVE[move.kind]} saved`, 'ok'); setMove(null); shift.refetch()
+    } catch (e: any) {
+      if (e.code === 'NEEDS_MANAGER' && !override) { const tok = await askPin(e.message); if (tok) return saveMove(tok) }
+      else toast(e.message, 'error')
+    }
+  }
+
+  const close = async () => {
+    if (!shift.data) return
+    if (counted === 0 && !confirm('No cash counted. Close the shift with ₱0 in the drawer?')) return
+    setBusy(true)
+    try {
+      const den = Object.fromEntries(Object.entries(count).filter(([, q]) => Number(q) > 0))
+      const r = await mutate('close_cash_shift', { p_token: auth.token, p_shift_id: shift.data.id, p_denominations: den,
+        p_endorsed_to: endorse.to || null, p_endorsed_change_fund: num(endorse.change), p_endorsed_petty_cash: num(endorse.petty),
+        p_notes: endorse.notes || null })
+      setReportId(r.result.shift_id ?? shift.data.id)
+      setClosing(false); setCount({}); setEndorse({ to: '', change: '', petty: '', notes: '' })
+      shift.refetch(); recent.refetch()
+    } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+
   return (
     <div>
       <PageHeader title="Cashier shift & day close" />
-      {!terminalId && <p className="text-silver">No POS terminal set up for this branch.</p>}
+      <BridgeBanner />
+      {boot.data && !terminalId && (
+        <div className="rounded-2xl border border-warn/50 bg-warn-bg/40 p-4 mb-4 text-sm">
+          <div className="font-semibold mb-1">{onDevice ? 'This device is not a cashier station' : 'No cashier station yet for this branch'}</div>
+          <p className="text-silver">Cash shifts and X/Z readings run on the cashier station (the tablet at the counter).
+            To set one up, a manager or admin signs in on that tablet with their email and goes to <strong>Setup → Devices → Register this device</strong>, type <strong>Cashier</strong>.
+            {onDevice ? ' Then open shifts from that tablet.' : ''}</p>
+        </div>
+      )}
       <div className="grid lg:grid-cols-2 gap-4">
         <Card>
           <h3 className="font-bold mb-3">Shift {terminal ? `· terminal ${terminal.terminal_code}` : ''}</h3>
           {!shift.data ? (
             <>
-              <Field label="Opening cash float"><input className={inputCls} inputMode="decimal" value={float} onChange={(e) => setFloat(e.target.value)} /></Field>
-              <Button variant="gold" onClick={() => mutate('open_cash_shift', { p_token: auth.token, p_terminal_id: terminalId, p_opening_float: Number(float) })
-                .then(() => shift.refetch()).catch((e) => toast(e.message, 'error'))}>Open shift</Button>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Change fund"><input className={inputCls} inputMode="decimal" value={changeFund} onChange={(e) => setChangeFund(e.target.value)} placeholder="e.g. 2100" /></Field>
+                <Field label="Petty cash fund"><input className={inputCls} inputMode="decimal" value={pettyFund} onChange={(e) => setPettyFund(e.target.value)} placeholder="e.g. 1000" /></Field>
+              </div>
+              <Field label="Assisted by (optional)">
+                <select className={inputCls} value={assisted} onChange={(e) => setAssisted(e.target.value)}>
+                  <option value="">—</option>{(team.data ?? []).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
+              <Field label="Starting cash in the drawer" hint="Taft keeps the change fund apart from sales, so this is usually ₱0.">
+                <input className={inputCls} inputMode="decimal" value={float} onChange={(e) => setFloat(e.target.value)} /></Field>
+              <Button variant="gold" disabled={!terminalId || busy} onClick={() => terminalId && mutate('open_cash_shift', { p_token: auth.token, p_terminal_id: terminalId,
+                p_opening_float: Number(float || 0), p_change_fund: num(changeFund), p_petty_cash_fund: num(pettyFund), p_assisted_by: assisted || null })
+                .then(() => { setReportId(null); shift.refetch() }).catch((e) => toast(e.message, 'error'))}>Open shift</Button>
             </>
           ) : (
             <>
-              <p className="mb-2">Open since {dateTime(shift.data.opened_at)} · {shift.data.cashier_name}</p>
-              <p className="mb-2 text-silver">Float {peso(shift.data.opening_float)} · Cash sales {peso(shift.data.cash_sales)} · In {peso(shift.data.cash_in)} · Out {peso(shift.data.cash_out)}</p>
-              <div className="flex gap-2 mb-4">
-                <Button onClick={() => { const a = prompt('Cash in amount?'); if (a) mutate('cash_move', { p_token: auth.token, p_shift_id: shift.data.id, p_amount: Number(a) }).then(() => shift.refetch()) }}>Cash in</Button>
-                <Button onClick={() => { const a = prompt('Cash out amount?'); if (a) mutate('cash_move', { p_token: auth.token, p_shift_id: shift.data.id, p_amount: -Number(a) }).then(() => shift.refetch()) }}>Cash out</Button>
-              </div>
-              <Field label="Counted cash in drawer"><input className={inputCls} inputMode="decimal" value={counted} onChange={(e) => setCounted(e.target.value)} /></Field>
-              <Button variant="gold" disabled={!counted} onClick={() => mutate('close_cash_shift', { p_token: auth.token, p_shift_id: shift.data.id, p_counted_cash: Number(counted) })
-                .then((r) => { setXr(r.result.totals); setReportId(r.result.shift_id ?? shift.data.id); shift.refetch() }).catch((e) => toast(e.message, 'error'))}>Close shift · print report</Button>
+              <p className="mb-1">Open since {dateTime(shift.data.opened_at)} · {shift.data.cashier_name}</p>
+              <p className="mb-3 text-silver text-sm">Change fund {peso(shift.data.change_fund ?? 0)} · Petty cash {peso(shift.data.petty_cash_fund ?? 0)} · Starting cash {peso(shift.data.opening_float)}</p>
+              {(shift.data.moves ?? []).length > 0 && (
+                <div className="mb-3 text-sm rounded-xl bg-charcoal-800 p-2">
+                  {(shift.data.moves ?? []).map((m: any, i: number) => (
+                    <div key={i} className="flex justify-between gap-2 py-0.5"><span>{MOVE[m.kind]} · {m.purpose}{m.approved_by ? <span className="text-silver"> · ok {m.approved_by}</span> : ''}</span><span>{peso(m.amount)}</span></div>))}
+                </div>)}
+              {move ? (
+                <div className="rounded-xl border border-charcoal-600 p-3 mb-3">
+                  <div className="font-semibold mb-2">{MOVE[move.kind]}</div>
+                  <div className="grid grid-cols-[110px_1fr] gap-2">
+                    <input className={inputCls} inputMode="decimal" placeholder="₱ amount" value={move.amount} onChange={(e) => setMove({ ...move, amount: e.target.value })} />
+                    <input className={inputCls} placeholder={move.kind === 'expense' ? 'Purpose (e.g. staff meal)' : 'Reason'} value={move.purpose} onChange={(e) => setMove({ ...move, purpose: e.target.value })} />
+                  </div>
+                  {move.kind !== 'cash_in' && <p className="text-xs text-silver mt-1">Needs a manager PIN.</p>}
+                  <div className="flex gap-2 mt-2">
+                    <Button variant="gold" disabled={!(Number(move.amount) > 0) || move.purpose.trim().length < 3} onClick={() => saveMove()}>Save</Button>
+                    <Button variant="ghost" onClick={() => setMove(null)}>Cancel</Button>
+                  </div>
+                </div>
+              ) : !closing && (
+                <div className="flex flex-wrap gap-2 mb-4">
+                  <Button onClick={() => setMove({ kind: 'cash_in', amount: '', purpose: '' })}>Cash in</Button>
+                  <Button onClick={() => setMove({ kind: 'cash_out', amount: '', purpose: '' })}>Cash out</Button>
+                  <Button onClick={() => setMove({ kind: 'expense', amount: '', purpose: '' })}>Expense (petty cash)</Button>
+                  {bridge.installed && <Button onClick={() => openDrawer()}>Open drawer</Button>}
+                </div>
+              )}
+              {!closing ? <Button variant="gold" onClick={() => setClosing(true)}>Close shift…</Button> : (
+                <div className="rounded-xl border border-gold-400/50 p-3">
+                  <div className="font-semibold">Count the cash in the drawer</div>
+                  <p className="text-xs text-silver mb-2">Count first. The expected amount and any over/short show after you close.</p>
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+                    {DENOMS.map((k) => (
+                      <label key={k} className="flex items-center gap-2 text-sm">
+                        <span className="w-14 text-right">{denomLabel(k)}</span>
+                        <span className="text-silver">×</span>
+                        <input className={`${inputCls} !min-h-9 !w-20`} inputMode="numeric" value={count[String(k)] ?? ''}
+                          onChange={(e) => setCount({ ...count, [String(k)]: e.target.value.replace(/[^0-9]/g, '') })} />
+                      </label>))}
+                  </div>
+                  <div className="text-lg font-bold mt-2">Counted: {peso(counted)}</div>
+                  <div className="grid gap-x-2 mt-3 xl:grid-cols-2">
+                    <Field label="Endorse to (next cashier)">
+                      <select className={inputCls} value={endorse.to} onChange={(e) => setEndorse({ ...endorse, to: e.target.value })}>
+                        <option value="">— end of day —</option>
+                        {(people.data ?? []).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </select></Field>
+                    <Field label="Note"><input className={inputCls} value={endorse.notes} onChange={(e) => setEndorse({ ...endorse, notes: e.target.value })} /></Field>
+                    <Field label="Change fund endorsed"><input className={inputCls} inputMode="decimal" value={endorse.change} onChange={(e) => setEndorse({ ...endorse, change: e.target.value })} /></Field>
+                    <Field label="Petty cash endorsed"><input className={inputCls} inputMode="decimal" value={endorse.petty} onChange={(e) => setEndorse({ ...endorse, petty: e.target.value })} /></Field>
+                  </div>
+                  <div className="flex gap-2 mt-2">
+                    <Button variant="gold" disabled={busy} onClick={close}>Close shift · handover slip</Button>
+                    <Button variant="ghost" onClick={() => setClosing(false)}>Back</Button>
+                  </div>
+                </div>
+              )}
             </>
           )}
-          {reportId && <ShiftReport shiftId={reportId} />}
-          {xr && !reportId && <Reading title="X-reading" data={xr} />}
+          {reportId && <><div className="mt-4"><BackLink label="Recent shifts" onClick={() => { setReportId(null); recent.refetch() }} /></div>{bridge.installed && <ShiftPrint shiftId={reportId} />}<CashEndorsement shiftId={reportId} /><ShiftReport shiftId={reportId} /></>}
+          {!reportId && (recent.data ?? []).length > 0 && (
+            <div className="mt-5">
+              <h4 className="font-semibold mb-1 text-sm">Recent shifts</h4>
+              {(recent.data ?? []).map((x: any) => (
+                <button key={x.id} className="w-full flex justify-between gap-2 text-sm py-1.5 border-b border-charcoal-800 text-left hover:text-gold-300" onClick={() => setReportId(x.id)}>
+                  <span>{dateTime(x.closed_at)} · {x.cashier}</span>
+                  <span>{Number(x.over_short) === 0 ? 'balanced' : `${Number(x.over_short) > 0 ? 'over' : 'short'} ${peso(Math.abs(Number(x.over_short)))}`} · {x.signed ? 'signed' : <span className="text-warn">not signed</span>}</span>
+                </button>))}
+            </div>)}
         </Card>
         <Card>
+          {/* ZREAD-1: the BIR Z-reading only counts official invoices, so it shows only when receipts are in BIR mode */}
+          {birMode && <div className="mb-6 border-b border-charcoal-700 pb-4">
           <h3 className="font-bold mb-3">Day close · Z-reading</h3>
           <Field label="Business date"><input type="date" className={inputCls} value={zDate} onChange={(e) => setZDate(e.target.value)} /></Field>
           <Button variant="gold" disabled={!terminalId} onClick={() => mutate('z_reading', { p_token: auth.token, p_terminal_id: terminalId, p_business_date: zDate })
             .then((r) => setZr(r.result)).catch((e) => toast(e.message, 'error'))}>Generate Z-reading</Button>
           {zr && <Reading title="Z-reading" data={zr} />}
+          </div>}
+          <div>
+            <h3 className="font-bold mb-1">Day close · Cash Endorsement Form (whole day)</h3>
+            <p className="text-sm text-silver mb-2">Both cashier shifts (opening and closing) on one form, with sales by item for cash and online — Taft's paper form, filled in by the system.</p>
+            <input type="date" className={inputCls} value={dayDate} onChange={(e) => setDayDate(e.target.value)} />
+            <DayEndorsement date={dayDate} />
+          </div>
         </Card>
       </div>
+    </div>
+  )
+}
+
+// BRIDGE-1: print the shift report and the handover slip on the receipt printer
+function ShiftPrint({ shiftId }: { shiftId: string }) {
+  const auth = useAuth()
+  const toast = useToast()
+  const rep = useRpc<any>('get_shift_report', { p_shift_id: shiftId })
+  const form = useRpc<any>('get_cash_endorsement', { p_shift_id: shiftId })
+  const send = (kind: string, payload: unknown) => mutate('enqueue_print', { p_token: auth.token, p_branch: auth.branchId, p_kind: kind, p_ref_id: shiftId, p_payload: payload })
+    .then(() => toast('Sent to the receipt printer', 'ok')).catch((e) => toast(e.message, 'error'))
+  return (
+    <div className="no-print flex flex-wrap gap-2 mt-4">
+      <Button disabled={!form.data} onClick={() => send('endorsement', endorsementPayload(form.data, DENOMS))}>Print handover slip on receipt printer</Button>
+      <Button disabled={!rep.data} onClick={() => send('shift_report', shiftReportPayload(rep.data))}>Print shift report on receipt printer</Button>
     </div>
   )
 }
@@ -340,7 +594,6 @@ function ShiftReport({ shiftId }: { shiftId: string }) {
   const d = r.data
   if (!d) return <ErrorBox error={r.error} />
   const L = ({ k, v, b }: { k: string; v: any; b?: boolean }) => <div className={`flex justify-between ${b ? 'font-bold' : ''}`}><span>{k}</span><span>₱{money(v)}</span></div>
-  const METHOD: Record<string, string> = { cash: 'Cash', gcash: 'GCash', maya: 'Maya', card: 'Card', bank: 'Bank transfer' }
   return (
     <div className="mt-4">
       <div className="no-print flex justify-end mb-2"><Button variant="gold" onClick={() => window.print()}>Print shift report</Button></div>
@@ -363,9 +616,15 @@ function ShiftReport({ shiftId }: { shiftId: string }) {
           <div className="text-center font-bold">Sales summary</div>
           <L k="Gross sales" v={d.sales_summary.gross_sales} b /><L k="Refunds" v={d.sales_summary.refunds} />
           <L k="Discounts" v={d.sales_summary.discounts} /><L k="Net sales" v={d.sales_summary.net_sales} b />
-          {Object.entries(d.by_method ?? {}).map(([m, v]) => <L key={m} k={METHOD[m] ?? m} v={v} />)}
-          <L k="VAT included" v={d.sales_summary.vat_included} />
+          {/* as on Taft's Loyverse shift report: Cash, GCash, Paymaya and Taxes always listed after Net sales */}
+          <L k="Cash" v={d.by_method?.cash ?? 0} /><L k="GCash" v={d.by_method?.gcash ?? 0} /><L k="Paymaya" v={d.by_method?.maya ?? 0} />
+          {Number(d.by_method?.card) > 0 && <L k="Card" v={d.by_method.card} />}
+          {Number(d.by_method?.bank) > 0 && <L k="Bank transfer" v={d.by_method.bank} />}
+          <L k="Taxes" v={d.sales_summary.vat_included} />
           <div className="flex justify-between"><span>Bills</span><span>{d.bills}{d.voided_bills ? ` (+${d.voided_bills} void)` : ''}</span></div>
+          <div className="flex justify-between"><span>Reprints</span><span>{d.reprints ?? 0}</span></div>
+          {(d.drawer_opens ?? []).length > 0 && <><Dash /><div className="text-center font-bold">Open drawer (no sale)</div>
+            {d.drawer_opens.map((x: any, i: number) => <div key={i} className="flex justify-between gap-2"><span>{time(x.at)} {x.reason}</span><span>{x.approved_by}</span></div>)}</>}
           <Dash />
           <div className="text-right">{dateTime(d.printed_at)}</div>
           <div className="text-center text-[9px]">Internal report — not a BIR reading</div>
@@ -383,6 +642,48 @@ function Reading({ title, data }: { title: string; data: any }) {
         <div key={k} className="flex justify-between gap-4 py-0.5"><span className="text-silver">{k.replace(/_/g, ' ')}</span>
           <span className="text-right">{typeof v === 'object' ? JSON.stringify(v) : String(v ?? '—')}</span></div>
       ))}
+    </div>
+  )
+}
+
+// BRIDGE-1: the receipt goes to the LAN printer through the GKB Bridge. After payment it prints by itself (and the
+// drawer opens if the bill had cash); Reprint sends it again marked REPRINT and never opens the drawer.
+function ReceiptPrint({ d, invoiceId }: { d: any; invoiceId: string }) {
+  const auth = useAuth()
+  const toast = useToast()
+  const nav = useNavigate()
+  const loc = useLocation()
+  const st = useRpc<any[]>('get_print_status', { p_ref_id: invoiceId }, { refetchInterval: 2500 })
+  const [busy, setBusy] = useState(false)
+  const [auto, setAuto] = useState(!!(loc.state as any)?.autoprint)
+  const jobs = st.data ?? []
+  const send = async () => {
+    setBusy(true)
+    try {
+      await mutate('enqueue_print', { p_token: auth.token, p_branch: auth.branchId, p_kind: 'receipt', p_ref_id: invoiceId,
+        p_payload: receiptPayload(d, jobs.length > 0) })
+      st.refetch()
+    } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+  // after payment: send the receipt once, unless it was already sent (e.g. the page was reloaded)
+  useEffect(() => {
+    if (auto && st.isSuccess) { setAuto(false); if ((st.data ?? []).length === 0) void send() }
+  }, [auto, st.isSuccess]) // eslint-disable-line react-hooks/exhaustive-deps
+  const last = jobs[0]
+  const msg = !last ? { cls: 'text-silver', t: 'Not sent to the printer yet.' }
+    : last.status === 'printed' ? { cls: 'text-ok', t: `Printed ${dateTime(last.printed_at)}${last.drawer_opened ? ' · drawer opened' : ''}${last.is_reprint ? ' · reprint' : ''}` }
+    : last.status === 'failed' ? { cls: 'text-bad', t: `Not printed: ${last.error ?? 'printer did not respond'}. Use Reprint, or write the booklet receipt.` }
+    : last.error ? { cls: 'text-warn', t: `Not printed yet (${last.error}) — trying again…` }
+    : { cls: 'text-silver', t: last.status === 'printing' ? 'Printing…' : 'Waiting for the printer…' }
+  return (
+    <div className="no-print mb-4">
+      <BridgeBanner />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button onClick={() => nav('/floor')}>← Floor</Button>
+        <Button variant="gold" disabled={busy} onClick={send}>{jobs.length ? 'Reprint' : 'Print receipt'}</Button>
+        <Button variant="ghost" onClick={() => window.print()}>Print from this device</Button>
+        <span className={`text-sm ${msg.cls}`}>{msg.t}</span>
+      </div>
     </div>
   )
 }

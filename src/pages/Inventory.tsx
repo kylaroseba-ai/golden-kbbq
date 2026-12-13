@@ -3,8 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { isManager, useAuth } from '../lib/auth'
 import { deviceNow, useRpc, useWakeLock } from '../lib/hooks'
 import { cacheGet, cacheSet, mutate, uuid } from '../lib/outbox'
-import { dateTime, peso, qty } from '../lib/format'
-import { Button, Card, CardTitle, Empty, ErrorBox, Field, LevelBar, Modal, PageHeader, StatusChip, inputCls, useToast } from '../components/ui'
+import { amount, dateTime, manilaDate, peso, qty } from '../lib/format'
+import { BackLink, Button, Card, CardTitle, Empty, ErrorBox, Field, LevelBar, Modal, PageHeader, StatusChip, inputCls, useToast } from '../components/ui'
 import { displayStatus } from './Manage'
 
 const useBoot = () => {
@@ -12,18 +12,28 @@ const useBoot = () => {
   return useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, staleTime: 60_000 })
 }
 
-// ───── 5.4 Live stock + 5.6 expiry / FIFO ─────
+// ───── 5.4 Live stock + 5.6 expiry / FIFO (F6 grams first, F7 summary cards, F9 per-item log) ─────
+const Amount = ({ base, item, className = '' }: { base: number | string; item: any; className?: string }) => {
+  const a = amount(base, item)
+  return <span className={className}>{a.main}{a.sub ? <span className="block text-xs text-silver font-normal">{a.sub}</span> : null}</span>
+}
+
 export function StockPage() {
   const auth = useAuth()
   const toast = useToast()
+  const nav = useNavigate()
   const boot = useBoot()
   const stock = useRpc<any[]>('get_live_stock', { p_branch: auth.branchId }, { cache: true, refetchInterval: 15_000 })
   const expiry = useRpc<any[]>('get_near_expiry', { p_branch: auth.branchId }, { cache: true })
   const [cat, setCat] = useState('')
   const [search, setSearch] = useState('')
-  const [fifo, setFifo] = useState<any>(null)
-  const refillOnly = auth.role === 'server'
-  const rows = (stock.data ?? []).filter((r) => (!cat || r.category_id === cat) && r.name.toLowerCase().includes(search.toLowerCase()) && (!refillOnly || r.is_refillable))
+  const [filter, setFilter] = useState<'' | 'low' | 'out' | 'near' | 'expiring'>('')
+  const [detail, setDetail] = useState<any>(null)
+  const all = (stock.data ?? []).map((r) => ({ ...r, st: displayStatus(r), exp: r.expired || r.near_expiry }))
+  const count = (f: string) => all.filter((r) => f === 'expiring' ? r.exp : r.st === f).length
+  const rows = all.filter((r) => (!cat || r.category_id === cat) && r.name.toLowerCase().includes(search.toLowerCase())
+    && (!filter || (filter === 'expiring' ? r.exp : r.st === filter)))
+  const cards: [typeof filter, string, string][] = [['low', 'Low stock', 'bad'], ['out', 'Out of stock', 'bad'], ['near', 'Getting low', 'warn'], ['expiring', 'Expiring soon', 'warn']]
   return (
     <div>
       <PageHeader eyebrow="Inventory" title="Live stock">
@@ -32,15 +42,27 @@ export function StockPage() {
           <option value="">All categories</option>
           {(boot.data?.categories ?? []).map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
+        <Link to="/stock-log" className="min-h-12 inline-flex items-center px-4 rounded-xl bg-charcoal-800 border border-charcoal-700 text-sm">Stock log</Link>
+        {(auth.role === 'owner' || auth.role === 'admin' || auth.roles.includes('admin')) &&
+          <Button variant="gold" onClick={() => nav('/admin?tab=items&new=1')}>+ New item</Button>}
       </PageHeader>
-      {(expiry.data ?? []).length > 0 && (
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        {cards.map(([f, label, tone]) => (
+          <button key={f} onClick={() => setFilter(filter === f ? '' : f)}
+            className={`rounded-2xl border p-4 text-left transition ${filter === f ? 'border-gold-400 bg-gold-400/10' : 'border-charcoal-700 bg-charcoal-900 hover:border-charcoal-600'}`}>
+            <div className="label mb-1">{label}</div>
+            <div className={`font-display text-3xl font-bold ${count(f) ? (tone === 'bad' ? 'text-bad' : 'text-warn') : ''}`}>{count(f)}</div>
+            <div className="text-xs text-silver">{filter === f ? 'Showing these · tap to show all' : 'Tap to show'}</div>
+          </button>))}
+      </div>
+      {filter === 'expiring' && (expiry.data ?? []).length > 0 && (
         <Card className="mb-4">
-          <CardTitle right={<span className="text-xs text-silver">Tracked by batch</span>}>Near expiry · use first (FIFO)</CardTitle>
+          <CardTitle right={<span className="text-xs text-silver">Tracked by batch · use oldest first</span>}>Expiring soon</CardTitle>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {expiry.data!.map((b) => (
               <div key={b.batch_id} className="flex items-center justify-between gap-2 rounded-xl bg-charcoal-800 border border-charcoal-700 px-3.5 py-2.5">
                 <div><div className="font-semibold">{b.name}</div>
-                  <div className="text-xs text-silver">{qty(b.qty_remaining, b)} · {b.expired ? 'expired' : b.days_left === 0 ? 'expires today' : `${b.days_left} day(s) left`} ({b.expiry_date})</div></div>
+                  <div className="text-xs text-silver">{amount(b.qty_remaining, b).main} · {b.expired ? 'expired' : b.days_left === 0 ? 'expires today' : `${b.days_left} day(s) left`} ({b.expiry_date})</div></div>
                 {b.expired ? <Button variant="danger" onClick={() => mutate('waste_expired_batch', { p_client_uuid: uuid(), p_token: auth.token, p_batch_id: b.batch_id })
                   .then(() => { toast('Logged as expired waste', 'ok'); expiry.refetch() }).catch((e) => toast(e.message, 'error'))}>Log waste</Button>
                   : <StatusChip status="expiring" />}
@@ -58,97 +80,222 @@ export function StockPage() {
               <th className="label font-semibold py-3 px-3 text-right">On hand</th><th className="label font-semibold py-3 px-3">Status</th>
               <th className="label font-semibold py-3 px-3 hidden md:table-cell">Alert / Par</th><th className="label font-semibold py-3 pr-5 hidden lg:table-cell">Last movement</th></tr></thead>
             <tbody>
-              {rows.map((r) => { const st = displayStatus(r); return (
-                <tr key={r.item_id} className="border-t border-charcoal-800 hover:bg-charcoal-800/60 cursor-pointer" onClick={() => setFifo(r)}>
+              {rows.length === 0 && <tr><td colSpan={6} className="px-5 py-6 text-silver">No items match.</td></tr>}
+              {rows.map((r) => (
+                <tr key={r.item_id} className="border-t border-charcoal-800 hover:bg-charcoal-800/60 cursor-pointer" onClick={() => setDetail(r)}>
                   <td className="px-5 py-3 font-medium">{r.name}{r.grams_per_plate ? <span className="block text-xs text-silver font-normal">≈{Math.max(0, Math.floor(Number(r.qty) / Number(r.grams_per_plate)))} plates</span> : ''}</td>
-                  <td className="py-3 pr-4 hidden sm:table-cell"><LevelBar value={Number(r.qty)} max={Number(r.par_level)} status={st} /></td>
-                  <td className={`py-3 px-3 text-right whitespace-nowrap font-semibold ${Number(r.qty) < 0 ? 'text-bad' : ''}`}>{qty(r.qty, r)}</td>
-                  <td className="py-3 px-3"><div className="flex flex-wrap gap-1"><StatusChip status={st} />{r.expired ? <StatusChip status="expired" /> : r.near_expiry ? <StatusChip status="expiring" /> : null}</div></td>
-                  <td className="py-3 px-3 hidden md:table-cell text-silver whitespace-nowrap">{qty(r.reorder_level, r)} / {qty(r.par_level, r)}</td>
+                  <td className="py-3 pr-4 hidden sm:table-cell"><LevelBar value={Number(r.qty)} max={Number(r.par_level)} status={r.st} /></td>
+                  <td className={`py-3 px-3 text-right whitespace-nowrap font-semibold ${Number(r.qty) < 0 ? 'text-bad' : ''}`}><Amount base={r.qty} item={r} /></td>
+                  <td className="py-3 px-3"><div className="flex flex-wrap gap-1"><StatusChip status={r.st} />{r.expired ? <StatusChip status="expired" /> : r.near_expiry ? <StatusChip status="expiring" /> : null}</div></td>
+                  <td className="py-3 px-3 hidden md:table-cell text-silver whitespace-nowrap">{Number(r.reorder_level) > 0 ? amount(r.reorder_level, r).main : 'No alert'} / {Number(r.par_level) > 0 ? amount(r.par_level, r).main : '—'}</td>
                   <td className="py-3 pr-5 hidden lg:table-cell text-silver whitespace-nowrap">{dateTime(r.last_movement_at)}</td>
-                </tr>) })}
+                </tr>))}
             </tbody>
           </table>
         </div>
       </Card>
-      {fifo && <FifoDialog item={fifo} onClose={() => setFifo(null)} />}
+      <p className="text-xs text-silver mt-3">Getting low = within 25% above the alert level. Stock is kept in grams; kilograms are shown under each amount.</p>
+      {detail && <ItemDialog item={detail} onClose={() => setDetail(null)} />}
     </div>
   )
 }
 
-function FifoDialog({ item, onClose }: { item: any; onClose: () => void }) {
+function ItemDialog({ item, onClose }: { item: any; onClose: () => void }) {
   const auth = useAuth()
-  const b = useRpc<any[]>('get_batches', { p_branch: auth.branchId, p_item_id: item.item_id })
+  const [tab, setTab] = useState<'log' | 'batches'>('log')
+  const b = useRpc<any[]>('get_batches', { p_branch: auth.branchId, p_item_id: item.item_id }, { enabled: tab === 'batches' })
+  const to = manilaDate(), from = manilaDate(new Date(Date.now() - 13 * 86400_000))
+  const log = useRpc<any[]>('list_stock_movements', { p_branch: auth.branchId, p_from: from, p_to: to, p_item_id: item.item_id, p_type: null, p_limit: 200 }, { enabled: tab === 'log' })
   return (
-    <Modal open onClose={onClose} title={`${item.name} — batches (oldest first)`}>
-      <p className="text-silver text-sm mb-3">Average cost {peso(Number(item.avg_unit_cost) * Number(item.count_unit_factor))}/{item.count_unit}</p>
-      {(b.data ?? []).length === 0 && <Empty>No batches with stock.</Empty>}
-      {(b.data ?? []).map((x) => (
-        <div key={x.id} className="flex justify-between border-b border-charcoal-700 py-2 text-sm">
-          <span>{dateTime(x.received_at)} · {x.source_type}</span>
-          <span>{qty(x.qty_remaining, item)} left{x.expiry_date ? ` · exp ${x.expiry_date}` : ''}</span>
-        </div>
-      ))}
+    <Modal open onClose={onClose} title={item.name}>
+      <div className="flex items-baseline justify-between mb-3">
+        <div className="font-display text-2xl font-bold"><Amount base={item.qty} item={item} /></div>
+        {item.avg_unit_cost != null && <span className="text-silver text-sm">Avg cost {peso(Number(item.avg_unit_cost) * Number(item.count_unit_factor))}/{item.count_unit}</span>}
+      </div>
+      <div className="flex gap-2 mb-3">
+        {([['log', 'Stock log · 14 days'], ['batches', 'Batches (oldest first)']] as const).map(([k, l]) => (
+          <button key={k} onClick={() => setTab(k)} className={`min-h-10 px-3 rounded-lg text-sm ${tab === k ? 'bg-gold-400 text-charcoal-950 font-semibold' : 'bg-charcoal-800'}`}>{l}</button>))}
+      </div>
+      {tab === 'batches' ? (
+        <>
+          {(b.data ?? []).length === 0 && <Empty>No batches with stock.</Empty>}
+          {(b.data ?? []).map((x) => (
+            <div key={x.id} className="flex justify-between border-b border-charcoal-700 py-2 text-sm">
+              <span>{dateTime(x.received_at)} · {x.source_type}</span>
+              <span>{amount(x.qty_remaining, item).main} left{x.expiry_date ? ` · exp ${x.expiry_date}` : ''}</span>
+            </div>
+          ))}
+        </>
+      ) : <MovementRows rows={log.data ?? []} loading={log.isLoading} showItem={false} />}
+      <Link to={`/stock-log?item=${item.item_id}`} className="block text-sm text-gold-300 underline mt-3">Open the full stock log</Link>
     </Modal>
   )
 }
 
+function MovementRows({ rows, loading, showItem }: { rows: any[]; loading?: boolean; showItem: boolean }) {
+  if (loading) return <p className="text-sm text-silver">Loading…</p>
+  if (!rows.length) return <Empty>No stock changes in this period.</Empty>
+  return (
+    <div className="overflow-x-auto"><table className="w-full text-sm">
+      <thead><tr className="text-left text-silver border-b border-charcoal-700">
+        <th className="py-2 pr-3">When</th>{showItem && <th className="py-2 pr-3">Item</th>}<th className="py-2 pr-3 text-right">Change</th>
+        <th className="py-2 pr-3">Type</th><th className="py-2 pr-3">Reference</th><th className="py-2 pr-3">By</th>{rows.some((r) => r.value != null) && <th className="py-2 text-right">Value</th>}</tr></thead>
+      <tbody>{rows.map((r) => { const a = amount(Math.abs(Number(r.qty_delta)), r), plus = Number(r.qty_delta) > 0; return (
+        <tr key={r.id} className="border-b border-charcoal-800 align-top">
+          <td className="py-2 pr-3 whitespace-nowrap text-silver">{dateTime(r.occurred_at)}</td>
+          {showItem && <td className="py-2 pr-3">{r.name}</td>}
+          <td className={`py-2 pr-3 text-right whitespace-nowrap font-semibold ${plus ? 'text-ok' : 'text-bad'}`}>{plus ? '+' : '−'}{a.main}{a.sub ? <span className="block text-xs text-silver font-normal">{a.sub}</span> : null}</td>
+          <td className="py-2 pr-3 whitespace-nowrap">{r.type_label}</td>
+          <td className="py-2 pr-3">{r.reference ?? '—'}</td>
+          <td className="py-2 pr-3 whitespace-nowrap text-silver">{r.by ?? '—'}</td>
+          {rows.some((x) => x.value != null) && <td className="py-2 text-right whitespace-nowrap">{r.value != null ? peso(r.value) : ''}</td>}
+        </tr>) })}</tbody>
+    </table></div>
+  )
+}
+
+// F9: every stock change, with filters (kitchen, managers, owner, admin).
+export function StockLogPage() {
+  const auth = useAuth()
+  const boot = useBoot()
+  const params = new URLSearchParams(location.search)
+  const [item, setItem] = useState(params.get('item') ?? '')
+  const [type, setType] = useState('')
+  const [from, setFrom] = useState(manilaDate(new Date(Date.now() - 6 * 86400_000)))
+  const [to, setTo] = useState(manilaDate())
+  const log = useRpc<any[]>('list_stock_movements', { p_branch: auth.branchId, p_from: from, p_to: to, p_item_id: item || null, p_type: type || null, p_limit: 1000 })
+  const TYPES = [['first_serving', 'First serving'], ['refill', 'Refill'], ['sale', 'Sale'], ['delivery_in', 'Delivery'], ['production_in', 'Prep (made)'],
+    ['production_out', 'Prep (used)'], ['waste', 'Waste'], ['count_adjustment', 'Count adjustment'], ['manual_adjustment', 'Manual adjustment'],
+    ['void_reversal', 'Void (returned)'], ['opening_balance', 'Opening stock']]
+  return (
+    <div>
+      <PageHeader eyebrow="Inventory" title="Stock log">
+        <Link to="/stock" className="min-h-12 inline-flex items-center px-4 rounded-xl bg-charcoal-800 border border-charcoal-700 text-sm">← Live stock</Link>
+      </PageHeader>
+      <Card className="mb-4">
+        <div className="grid sm:grid-cols-4 gap-3">
+          <Field label="Item"><select className={inputCls} value={item} onChange={(e) => setItem(e.target.value)}>
+            <option value="">All items</option>{(boot.data?.items ?? []).filter((i: any) => i.is_active).map((i: any) => <option key={i.id} value={i.id}>{i.name}</option>)}</select></Field>
+          <Field label="Type"><select className={inputCls} value={type} onChange={(e) => setType(e.target.value)}>
+            <option value="">All types</option>{TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+          <Field label="From"><input type="date" className={inputCls} value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+          <Field label="To"><input type="date" className={inputCls} value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+        </div>
+      </Card>
+      <ErrorBox error={log.error} />
+      <Card><MovementRows rows={log.data ?? []} loading={log.isLoading} showItem /></Card>
+    </div>
+  )
+}
+
 // ───── 5.2 Deliveries ─────
+type DLine = { item_id: string; qty: string; unit_price: string; expiry_date: string }
+type DTab = { supplier_id: string; reference_no: string; payment_method: string; lines: DLine[] }
+const blankLine = (): DLine => ({ item_id: '', qty: '', unit_price: '', expiry_date: '' })
+const blankTab = (): DTab => ({ supplier_id: '', reference_no: '', payment_method: 'cash', lines: [blankLine()] })
+// local "now" for a datetime-local field
+const localNow = () => { const d = deviceNow(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16) }
+
+// F8: one delivery session, one tab per supplier; everything is checked, then saved together.
 export function DeliveryPage() {
   const auth = useAuth()
   const toast = useToast()
   const boot = useBoot()
   const items: any[] = (boot.data?.items ?? []).filter((i: any) => i.is_active)
   const suppliers: any[] = boot.data?.suppliers ?? []
-  const [supplier, setSupplier] = useState('')
-  const [ref, setRef] = useState('')
-  const [payment, setPayment] = useState('cash')
-  const [lines, setLines] = useState<{ item_id: string; qty: string; unit_price: string; expiry_date: string }[]>([{ item_id: '', qty: '', unit_price: '', expiry_date: '' }])
+  const [tabs, setTabs] = useState<DTab[]>([blankTab()])
+  const [cur, setCur] = useState(0)
+  const [received, setReceived] = useState(localNow())
+  const [confirming, setConfirming] = useState(false)
   const [err, setErr] = useState<unknown>(null)
-  const total = lines.reduce((a, l) => a + Number(l.qty || 0) * Number(l.unit_price || 0), 0)
+  const tab = tabs[cur] ?? tabs[0]
+  const setTab = (patch: Partial<DTab>) => setTabs(tabs.map((t, j) => j === cur ? { ...t, ...patch } : t))
+  const setLine = (i: number, patch: Partial<DLine>) => setTab({ lines: tab.lines.map((x, j) => j === i ? { ...x, ...patch } : x) })
+  const used = (t: DTab) => t.lines.filter((l) => l.item_id && Number(l.qty) > 0)
+  const tabTotal = (t: DTab) => used(t).reduce((a, l) => a + Number(l.qty) * Number(l.unit_price || 0), 0)
+  const filled = tabs.filter((t) => used(t).length > 0)
+  const grand = filled.reduce((a, t) => a + tabTotal(t), 0)
+  const nLines = filled.reduce((a, t) => a + used(t).length, 0)
+  const supName = (id: string) => suppliers.find((x) => x.id === id)?.name ?? 'No supplier'
+  // anything a save would refuse, listed before the summary (F8)
+  const problems = filled.flatMap((t, k) => used(t).filter((l) => items.find((x) => x.id === l.item_id)?.tracks_expiry && !l.expiry_date)
+    .map((l) => `${supName(t.supplier_id)} (tab ${k + 1}): ${items.find((x) => x.id === l.item_id)?.name} needs an expiry date`))
   const submit = async () => {
     setErr(null)
     try {
-      const r = await mutate('receive_delivery', { p_client_uuid: uuid(), p_token: auth.token, p_branch: auth.branchId, p_delivery: {
-        supplier_id: supplier || null, reference_no: ref, payment_method: payment, occurred_at: deviceNow().toISOString(),
-        lines: lines.filter((l) => l.item_id && Number(l.qty) > 0).map((l) => ({ item_id: l.item_id, qty: Number(l.qty), unit_price: Number(l.unit_price), expiry_date: l.expiry_date || null })) } },
+      const r = await mutate('receive_deliveries', { p_client_uuid: uuid(), p_token: auth.token, p_branch: auth.branchId, p_deliveries: filled.map((t) => ({
+        supplier_id: t.supplier_id || null, reference_no: t.reference_no, payment_method: t.payment_method,
+        received_at: new Date(received).toISOString(), occurred_at: deviceNow().toISOString(),
+        lines: used(t).map((l) => ({ item_id: l.item_id, qty: Number(l.qty), unit_price: Number(l.unit_price || 0), expiry_date: l.expiry_date || null })) })) },
         { queueable: true, label: 'Delivery', branch_id: auth.branchId! })
-      toast(r.queued ? 'Delivery saved offline — pending sync' : `Delivery saved · ${peso(r.result.total)}`, 'ok')
-      setLines([{ item_id: '', qty: '', unit_price: '', expiry_date: '' }]); setRef('')
-    } catch (e) { setErr(e) }
+      toast(r.queued ? 'Delivery saved offline — pending sync' : `Saved ${r.result.count} deliver${r.result.count === 1 ? 'y' : 'ies'} · ${peso(r.result.total)}`, 'ok')
+      setTabs([blankTab()]); setCur(0); setReceived(localNow()); setConfirming(false)
+    } catch (e) { setErr(e); setConfirming(false) }
   }
   return (
     <div>
       <PageHeader eyebrow="Inventory" title="Receive delivery" />
       <Card>
-        <div className="grid sm:grid-cols-3 gap-3">
-          <Field label="Supplier"><select className={inputCls} value={supplier} onChange={(e) => setSupplier(e.target.value)}>
-            <option value="">—</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
-          <Field label="Reference / invoice no."><input className={inputCls} value={ref} onChange={(e) => setRef(e.target.value)} /></Field>
-          <Field label="Payment"><select className={inputCls} value={payment} onChange={(e) => setPayment(e.target.value)}>
-            {['cash', 'gcash', 'bank', 'terms'].map((m) => <option key={m}>{m}</option>)}</select></Field>
+        <div className="grid sm:grid-cols-3 gap-3 mb-2">
+          <Field label="Received (date and time)"><input type="datetime-local" className={inputCls} value={received} max={localNow()} onChange={(e) => setReceived(e.target.value)} /></Field>
         </div>
-        {lines.map((l, i) => {
+        <div className="flex flex-wrap gap-2 mb-4 border-b border-charcoal-700 pb-3">
+          {tabs.map((t, j) => (
+            <button key={j} onClick={() => setCur(j)} className={`min-h-11 px-4 rounded-xl text-sm ${j === cur ? 'bg-gold-400 text-charcoal-950 font-semibold' : 'bg-charcoal-800'}`}>
+              {t.supplier_id ? supName(t.supplier_id) : `Supplier ${j + 1}`}{used(t).length ? ` · ${used(t).length}` : ''}</button>))}
+          <Button variant="ghost" onClick={() => { setTabs([...tabs, blankTab()]); setCur(tabs.length) }}>+ Supplier</Button>
+          {tabs.length > 1 && <Button variant="ghost" onClick={() => { if (confirm('Remove this supplier tab?')) { setTabs(tabs.filter((_, j) => j !== cur)); setCur(0) } }}>Remove this tab</Button>}
+        </div>
+        <div className="grid sm:grid-cols-3 gap-3">
+          <Field label="Supplier"><select className={inputCls} value={tab.supplier_id} onChange={(e) => setTab({ supplier_id: e.target.value })}>
+            <option value="">—</option>{suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
+          <Field label="Reference / invoice no."><input className={inputCls} value={tab.reference_no} onChange={(e) => setTab({ reference_no: e.target.value })} /></Field>
+          <Field label="Payment"><select className={inputCls} value={tab.payment_method} onChange={(e) => setTab({ payment_method: e.target.value })}>
+            {[['cash', 'Cash'], ['gcash', 'GCash'], ['bank', 'Bank transfer'], ['terms', 'Terms (pay later)']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+        </div>
+        <div className="hidden sm:grid sm:grid-cols-[2fr_1fr_1fr_1fr_auto] gap-2 text-xs text-silver mb-1 px-1">
+          <span>Item</span><span>Quantity</span><span>Price per unit</span><span>Expiry date</span><span className="w-10" /></div>
+        {tab.lines.map((l, i) => {
           const it = items.find((x) => x.id === l.item_id)
+          const base = it && Number(l.qty) > 0 ? amount(Number(l.qty) * Number(it.count_unit_factor), it).main : ''
           return (
-            <div key={i} className="grid grid-cols-2 sm:grid-cols-[2fr_1fr_1fr_1fr_auto] gap-2 mb-2 items-end">
-              <select className={`${inputCls} col-span-2 sm:col-span-1`} value={l.item_id} onChange={(e) => setLines(lines.map((x, j) => j === i ? { ...x, item_id: e.target.value } : x))}>
-                <option value="">Item…</option>{items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-              <input className={inputCls} inputMode="decimal" placeholder={`Qty (${it?.count_unit ?? 'unit'})`} value={l.qty} onChange={(e) => setLines(lines.map((x, j) => j === i ? { ...x, qty: e.target.value } : x))} />
-              <input className={inputCls} inputMode="decimal" placeholder={`₱ per ${it?.count_unit ?? 'unit'}`} value={l.unit_price} onChange={(e) => setLines(lines.map((x, j) => j === i ? { ...x, unit_price: e.target.value } : x))} />
-              <input className={inputCls} type="date" title={it?.tracks_expiry ? 'Expiry date (required)' : 'Expiry date'} required={it?.tracks_expiry}
-                value={l.expiry_date} onChange={(e) => setLines(lines.map((x, j) => j === i ? { ...x, expiry_date: e.target.value } : x))} />
-              <button className="min-h-12 px-3 text-red-300" onClick={() => setLines(lines.filter((_, j) => j !== i))}>✕</button>
+            <div key={i} className="grid grid-cols-2 sm:grid-cols-[2fr_1fr_1fr_1fr_auto] gap-2 mb-3 items-start">
+              <label className="col-span-2 sm:col-span-1"><span className="sm:hidden text-xs text-silver">Item</span>
+                <select className={inputCls} value={l.item_id} onChange={(e) => setLine(i, { item_id: e.target.value })}>
+                  <option value="">Item…</option>{items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+              <label><span className="sm:hidden text-xs text-silver">Quantity ({it?.count_unit ?? 'unit'})</span>
+                <input className={inputCls} inputMode="decimal" placeholder={`Qty (${it?.count_unit ?? 'unit'})`} value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} />
+                {base && it?.count_unit_factor != 1 && <span className="block text-xs text-gold-300 mt-1">= {base}</span>}</label>
+              <label><span className="sm:hidden text-xs text-silver">₱ per {it?.count_unit ?? 'unit'}</span>
+                <input className={inputCls} inputMode="decimal" placeholder={`₱ per ${it?.count_unit ?? 'unit'}`} value={l.unit_price} onChange={(e) => setLine(i, { unit_price: e.target.value })} /></label>
+              <label><span className="sm:hidden text-xs text-silver">Expiry date{it?.tracks_expiry ? ' (required)' : ''}</span>
+                <input className={`${inputCls} ${it?.tracks_expiry && !l.expiry_date && l.item_id ? '!border-warn' : ''}`} type="date" required={it?.tracks_expiry}
+                  value={l.expiry_date} onChange={(e) => setLine(i, { expiry_date: e.target.value })} />
+                <span className="block text-xs text-silver mt-1">{it ? (it.tracks_expiry ? 'Expiry required' : 'Expiry optional') : ''}</span></label>
+              <button className="min-h-12 px-3 text-red-300" aria-label="Remove line" onClick={() => setTab({ lines: tab.lines.filter((_, j) => j !== i) })}>✕</button>
             </div>
           )
         })}
         <div className="flex flex-wrap items-center gap-3 mt-3">
-          <Button variant="ghost" onClick={() => setLines([...lines, { item_id: '', qty: '', unit_price: '', expiry_date: '' }])}>+ Line</Button>
-          <span className="ml-auto text-lg">Total <strong>{peso(total)}</strong></span>
-          <Button variant="gold" onClick={submit}>Save delivery</Button>
+          <Button variant="ghost" onClick={() => setTab({ lines: [...tab.lines, blankLine()] })}>+ Line</Button>
+          <span className="ml-auto text-sm text-silver">This supplier <strong className="text-[#ece6da]">{peso(tabTotal(tab))}</strong></span>
+          <span className="text-lg">All suppliers <strong>{peso(grand)}</strong></span>
+          <Button variant="gold" disabled={!nLines} onClick={() => setConfirming(true)}>Save delivery</Button>
         </div>
         <ErrorBox error={err} />
       </Card>
+      {confirming && (
+        <Modal open onClose={() => setConfirming(false)} title="Save this delivery?">
+          <p className="mb-3">{filled.length} supplier{filled.length === 1 ? '' : 's'}, {nLines} line{nLines === 1 ? '' : 's'}, {peso(grand)} · received {dateTime(new Date(received).toISOString())}</p>
+          {filled.map((t, k) => (
+            <div key={k} className="flex justify-between border-b border-charcoal-700 py-2 text-sm"><span>{supName(t.supplier_id)}{t.reference_no ? ` · ${t.reference_no}` : ''} · {t.payment_method}</span><span>{used(t).length} lines · {peso(tabTotal(t))}</span></div>))}
+          {problems.length > 0 && <div className="rounded-xl bg-bad-bg text-bad p-3 my-3 text-sm">{problems.map((x) => <div key={x}>{x}</div>)}</div>}
+          <div className="flex gap-2 mt-4">
+            <Button className="flex-1" onClick={() => setConfirming(false)}>Back</Button>
+            <Button variant="gold" className="flex-1" disabled={problems.length > 0} onClick={submit}>Save all</Button>
+          </div>
+        </Modal>
+      )}
     </div>
   )
 }
@@ -211,6 +358,10 @@ export function WastePage() {
   const [reason, setReason] = useState('spoilage')
   const [note, setNote] = useState('')
   const it = items.find((x) => x.id === item)
+  const today = new Date(deviceNow().getTime() + 8 * 3600_000).toISOString().slice(0, 10)
+  const [from, setFrom] = useState(new Date(deviceNow().getTime() + 8 * 3600_000 - 6 * 86400_000).toISOString().slice(0, 10))
+  const [to, setTo] = useState(today)
+  const log = useRpc<any[]>('list_waste', { p_branch: auth.branchId, p_from: from, p_to: to })
   return (
     <div>
       <PageHeader eyebrow="Inventory" title="Waste log" />
@@ -223,10 +374,50 @@ export function WastePage() {
         <Button variant="gold" className="w-full" disabled={!item || !Number(amount)} onClick={() =>
           mutate('log_waste', { p_client_uuid: uuid(), p_token: auth.token, p_branch: auth.branchId, p_item_id: item, p_qty: Number(amount) * Number(it.count_unit_factor),
             p_reason: reason, p_note: note || null, p_occurred_at: deviceNow().toISOString() }, { queueable: true, label: 'Waste', branch_id: auth.branchId! })
-            .then((r) => { toast(r.queued ? 'Saved offline' : `Waste logged · ${peso(r.result.value)}`, 'ok'); setAmount(''); setNote('') })
+            .then((r) => { toast(r.queued ? 'Saved offline' : `Waste logged · ${peso(r.result.value)}`, 'ok'); setAmount(''); setNote(''); log.refetch() })
             .catch((e) => toast(e.message, 'error'))}>Log waste</Button>
       </Card>
+      <WasteList log={log} from={from} to={to} setFrom={setFrom} setTo={setTo} />
     </div>
+  )
+}
+
+// Every waste entry — from this form, Live Stock (expired batches) or a table — in one list (B5).
+function WasteList({ log, from, to, setFrom, setTo }: { log: any; from: string; to: string; setFrom: (v: string) => void; setTo: (v: string) => void }) {
+  const [reasonF, setReasonF] = useState('')
+  const [search, setSearch] = useState('')
+  const rows: any[] = (log.data ?? []).filter((w: any) => (!reasonF || w.reason === reasonF) && (!search || w.name.toLowerCase().includes(search.toLowerCase())))
+  const label = Object.fromEntries(REASONS) as Record<string, string>
+  const showValue = rows.some((w) => w.value != null)
+  return (
+    <Card className="mt-4">
+      <CardTitle right={<span className="text-xs text-silver">{rows.length} entr{rows.length === 1 ? 'y' : 'ies'}</span>}>Waste entries</CardTitle>
+      <div className="flex flex-wrap gap-2 mb-3">
+        <input type="date" className={`${inputCls} !w-40`} value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From" />
+        <input type="date" className={`${inputCls} !w-40`} value={to} onChange={(e) => setTo(e.target.value)} aria-label="To" />
+        <select className={`${inputCls} !w-48`} value={reasonF} onChange={(e) => setReasonF(e.target.value)}>
+          <option value="">All reasons</option>{REASONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+        <input className={`${inputCls} !w-48`} placeholder="Search item" value={search} onChange={(e) => setSearch(e.target.value)} />
+      </div>
+      <ErrorBox error={log.error} />
+      {rows.length === 0 ? <Empty>No waste logged in this period.</Empty> : (
+        <div className="overflow-x-auto"><table className="w-full text-sm">
+          <thead><tr className="text-left text-silver"><th className="p-2">When</th><th className="p-2">Item</th><th className="p-2 text-right">Qty</th><th className="p-2">Reason</th>
+            <th className="p-2">Batch</th><th className="p-2">Logged by</th>{showValue && <th className="p-2 text-right">Value</th>}</tr></thead>
+          <tbody>{rows.map((w) => (
+            <tr key={w.id} className="border-t border-charcoal-800 align-top">
+              <td className="p-2 whitespace-nowrap">{dateTime(w.logged_at)}</td>
+              <td className="p-2 font-medium">{w.name}{w.table_label ? <span className="text-silver"> · T{w.table_label}</span> : ''}</td>
+              <td className="p-2 text-right whitespace-nowrap">{qty(w.qty, w)}</td>
+              <td className="p-2">{label[w.reason] ?? w.reason}{w.note ? <div className="text-xs text-silver">{w.note}</div> : null}</td>
+              <td className="p-2 text-xs text-silver">{w.batch_expiry ? `exp. ${w.batch_expiry}` : w.batch_received ? `recv. ${w.batch_received.slice(0, 10)}` : '—'}</td>
+              <td className="p-2">{w.logged_by ?? '—'}</td>
+              {showValue && <td className="p-2 text-right">{w.value != null ? peso(w.value) : ''}</td>}
+            </tr>))}</tbody>
+        </table></div>
+      )}
+    </Card>
   )
 }
 
@@ -292,6 +483,7 @@ export function CountSheet() {
 
   return (
     <div>
+      <BackLink to="/counts" label="Counts" />
       <PageHeader title={`${type?.[0].toUpperCase()}${type?.slice(1)} count`}>
         <span className="text-sm text-silver self-center">Enter in count units. Weigh marinated meats with sauce. Draft saves on this device.</span>
       </PageHeader>
@@ -341,6 +533,7 @@ export function CountDetail() {
   if (!d) return <ErrorBox error={c.error ?? new Error('Loading…')} />
   return (
     <div>
+      <BackLink to="/counts" label="Counts" />
       <PageHeader title={`${d.count_type} count · ${d.business_date}`}>
         <span className="self-center capitalize">{d.status}</span>
         {d.status === 'submitted' && isManager(auth.role) && <Button variant="gold" onClick={() =>
@@ -422,66 +615,96 @@ export function ReorderPage() {
   const auth = useAuth()
   const toast = useToast()
   const lists = useRpc<any[]>('list_reorder_lists', { p_branch: auth.branchId })
-  const [openId, setOpenId] = useState<string | null>(null)
+  const [openId, setOpenId] = useState<string | null>(new URLSearchParams(location.search).get('list'))
+  const STATUS: Record<string, string> = { draft: 'Draft', submitted: 'Submitted · waiting for manager', manager_approved: 'Manager approved · waiting for JD',
+    owner_approved: 'Approved', ordered: 'Ordered', received: 'Received', rejected: 'Rejected' }
   return (
     <div>
-      <PageHeader eyebrow="Inventory" title="Reorder lists">
-        {isManager(auth.role) && auth.role !== 'owner' && <Button variant="gold" onClick={() => mutate('generate_reorder_list', { p_token: auth.token, p_branch: auth.branchId })
-          .then((r) => { setOpenId(r.result.id); lists.refetch() }).catch((e) => toast(e.message, 'error'))}>Generate from low stock</Button>}
+      <PageHeader eyebrow="Inventory" title="Reorder requests">
+        {auth.can('kitchen', 'manager') && auth.role !== 'owner' && <Button variant="gold" onClick={() => mutate('generate_reorder_list', { p_token: auth.token, p_branch: auth.branchId })
+          .then((r) => { setOpenId(r.result.id); lists.refetch(); toast(`${r.result.lines.length} item(s) on the request`, 'ok') }).catch((e) => toast(e.message, 'error'))}>List all low and out items</Button>}
       </PageHeader>
-      <p className="text-sm text-silver mb-3">draft → manager approves → JD approves → ordered → received. A manager's approval alone never releases an order.</p>
+      <p className="text-sm text-silver mb-3">Kitchen adds items and submits → staff physically check each line → manager approves → JD gives final approval (or a manager approves for JD when he is away, with a note) → ordered → received.</p>
       <Card>
-        {(lists.data ?? []).length === 0 && <Empty>No reorder lists.</Empty>}
+        {(lists.data ?? []).length === 0 && <Empty>No reorder requests yet. Tap "List all low and out items", or use "Add to reorder list" on a Low / Out alert.</Empty>}
         {(lists.data ?? []).map((l) => (
-          <button key={l.id} className="w-full flex justify-between border-b border-charcoal-700 py-3 px-2 hover:bg-charcoal-800 rounded" onClick={() => setOpenId(l.id)}>
-            <span>{dateTime(l.created_at)} · {l.lines} items</span><span>{peso(l.est_total)} · <strong className="capitalize">{l.status.replace('_', ' ')}</strong></span>
+          <button key={l.id} className="w-full flex flex-wrap justify-between gap-2 border-b border-charcoal-700 py-3 px-2 hover:bg-charcoal-800 rounded text-left" onClick={() => setOpenId(l.id)}>
+            <span>{dateTime(l.created_at)} · {l.lines} items</span><span>{l.est_total != null && Number(l.est_total) > 0 ? `≈ ${peso(l.est_total)} · ` : ''}<strong>{STATUS[l.status] ?? l.status}</strong></span>
           </button>
         ))}
       </Card>
-      {openId && <ReorderDetail id={openId} onClose={() => { setOpenId(null); lists.refetch() }} />}
+      {openId && <ReorderDetail id={openId} status={STATUS} onClose={() => { setOpenId(null); lists.refetch() }} />}
     </div>
   )
 }
 
-function ReorderDetail({ id, onClose }: { id: string; onClose: () => void }) {
+function ReorderDetail({ id, status, onClose }: { id: string; status: Record<string, string>; onClose: () => void }) {
   const auth = useAuth()
   const toast = useToast()
   const l = useRpc<any>('get_reorder_list', { p_list_id: id })
   const d = l.data
-  const act = (name: string, args: Record<string, unknown>) => mutate(name, { p_token: auth.token, p_list_id: id, ...args }).then(() => l.refetch()).catch((e) => toast(e.message, 'error'))
-  const editable = d && (d.status === 'draft' || (d.status === 'manager_approved' && auth.role === 'owner'))
+  const act = (name: string, args: Record<string, unknown>, ok?: string) => mutate(name, { p_token: auth.token, p_list_id: id, ...args })
+    .then(() => { l.refetch(); if (ok) toast(ok, 'ok') }).catch((e) => toast(e.message, 'error'))
+  const isMgr = auth.can('manager'), isOwner = auth.role === 'owner' || auth.role === 'admin'
+  const open = d && (d.status === 'draft' || d.status === 'submitted')
+  const editable = d && (d.status === 'draft' || (d.status === 'submitted' && isMgr) || (d.status === 'manager_approved' && isOwner))
+  const unchecked = (d?.lines ?? []).filter((x: any) => !x.checked_at).length
+  const [counts, setCounts] = useState<Record<string, string>>({})
   const bySupplier = useMemo(() => {
     const m = new Map<string, any[]>()
     for (const x of d?.lines ?? []) m.set(x.supplier_name ?? 'No supplier', [...(m.get(x.supplier_name ?? 'No supplier') ?? []), x])
     return [...m.entries()]
   }, [d])
   if (!d) return null
+  const cu = (x: any, v: number | string | null | undefined) => v == null ? '—' : `${(Number(v) / Number(x.count_unit_factor)).toLocaleString('en-PH', { maximumFractionDigits: 2 })} ${x.count_unit}`
   return (
-    <Modal open onClose={onClose} title={`Reorder · ${d.status.replace('_', ' ')}`} wide>
+    <Modal open onClose={onClose} title={`Reorder · ${status[d.status] ?? d.status}`} wide>
+      {open && unchecked > 0 && <p className="rounded-xl bg-warn-bg text-warn p-3 mb-3 text-sm font-semibold">Have staff double-check before approving: {unchecked} line(s) not physically checked yet.</p>}
+      {(d.lines ?? []).length === 0 && <Empty>No items yet.</Empty>}
       {bySupplier.map(([sup, lines]) => (
         <div key={sup} className="mb-4">
           <div className="flex justify-between items-center mb-1"><h3 className="font-bold">{sup}</h3>
             {['owner_approved', 'ordered'].includes(d.status) && <Button variant="ghost" onClick={() => {
-              const text = `Hi! Order from Golden Korean BBQ Candon:\n${lines.map((x) => `• ${x.name}: ${(x.final_qty / x.count_unit_factor).toFixed(2)} ${x.count_unit}`).join('\n')}\nThank you!`
+              const text = `Hi! Order from Golden Korean BBQ:\n${lines.map((x) => `• ${x.name}: ${(x.final_qty / x.count_unit_factor).toFixed(2)} ${x.count_unit}`).join('\n')}\nThank you!`
               if (navigator.share) navigator.share({ text }).catch(() => {}); else navigator.clipboard.writeText(text).then(() => toast('Message copied', 'ok'))
             }}>Copy / share message</Button>}</div>
           {lines.map((x) => (
-            <div key={x.item_id} className="grid grid-cols-[1fr_110px_100px] gap-2 items-center py-1 border-b border-charcoal-800 text-sm">
-              <span>{x.name} <span className="text-silver">(suggested {(x.suggested_qty / x.count_unit_factor).toFixed(2)})</span></span>
-              {editable ? <input className={`${inputCls} !min-h-10`} inputMode="decimal" defaultValue={(x.final_qty / x.count_unit_factor).toFixed(2)}
-                onBlur={(e) => act('update_reorder_line', { p_item_id: x.item_id, p_final_qty_count: Number(e.target.value) })} />
-                : <span>{(x.final_qty / x.count_unit_factor).toFixed(2)} {x.count_unit}</span>}
-              <span className="text-right">{peso(x.est_cost)}</span>
+            <div key={x.item_id} className="grid sm:grid-cols-[1fr_110px_1.3fr_90px] gap-2 items-center py-2 border-b border-charcoal-800 text-sm">
+              <span>{x.name}<span className="block text-xs text-silver">System says {cu(x, x.on_hand)} · suggested {cu(x, x.suggested_qty)}</span></span>
+              {editable ? <label className="text-xs text-silver">Order ({x.count_unit})<input className={`${inputCls} !min-h-10`} inputMode="decimal" defaultValue={(x.final_qty / x.count_unit_factor).toFixed(2)}
+                onBlur={(e) => Number(e.target.value) !== Number((x.final_qty / x.count_unit_factor).toFixed(2)) && act('update_reorder_line', { p_item_id: x.item_id, p_final_qty_count: Number(e.target.value) })} /></label>
+                : <span>Order {cu(x, x.final_qty)}</span>}
+              <div>
+                {x.checked_at
+                  ? <span className="text-ok text-xs">✓ Physically checked: {cu(x, x.checked_qty)} on hand · {x.checked_by_name} · {dateTime(x.checked_at)}</span>
+                  : open ? <div className="flex gap-1">
+                      <input className={`${inputCls} !min-h-10`} inputMode="decimal" placeholder={`Counted (${x.count_unit})`} value={counts[x.item_id] ?? ''} onChange={(e) => setCounts({ ...counts, [x.item_id]: e.target.value })} />
+                      <Button className="!min-h-10" disabled={counts[x.item_id] == null || counts[x.item_id] === ''} onClick={() => act('check_reorder_line', { p_item_id: x.item_id, p_counted_count: Number(counts[x.item_id]) })}>✓ Checked</Button>
+                    </div> : <span className="text-xs text-silver">Not checked</span>}
+                {x.checked_at && open && <button className="text-xs underline text-silver ml-2" onClick={() => { const v = prompt(`Counted quantity (${x.count_unit})`, String(Number(x.checked_qty) / Number(x.count_unit_factor))); if (v != null && v !== '') act('check_reorder_line', { p_item_id: x.item_id, p_counted_count: Number(v) }) }}>recount</button>}
+              </div>
+              <span className="text-right">{x.est_cost == null ? '' : !(Number(x.est_unit_price) > 0) ? <span className="text-xs text-silver">No price yet</span> : peso(x.est_cost)}{open && <button className="block ml-auto text-xs text-red-300 underline" onClick={() => { if (confirm(`Remove ${x.name}?`)) act('remove_reorder_line', { p_item_id: x.item_id }) }}>remove</button>}</span>
             </div>
           ))}
         </div>
       ))}
-      <p className="text-sm text-silver mb-3">{d.manager_name && `Manager: ${d.manager_name} ✓ `}{d.owner_name && `· Owner: ${d.owner_name} ✓`}{d.reject_reason && `Rejected: ${d.reject_reason}`}</p>
+      {(d.lines ?? []).some((x: any) => x.est_cost != null) && (() => {
+        // RO-1: the estimate only counts items with a known price; say how many have none yet
+        const priced = (d.lines ?? []).filter((x: any) => Number(x.est_unit_price) > 0)
+        const missing = (d.lines ?? []).length - priced.length
+        return <p className="text-right font-semibold mb-2">≈ {peso(priced.reduce((a: number, x: any) => a + Number(x.est_cost), 0))}
+          {missing > 0 && <span className="text-silver font-normal text-sm"> · {missing} item{missing === 1 ? '' : 's'} without a price</span>}</p>
+      })()}
+      <p className="text-sm text-silver mb-3">
+        {d.submitted_name && `Submitted by ${d.submitted_name} · `}{d.manager_name && `Manager: ${d.manager_name} ✓ `}
+        {d.owner_name && (d.owner_is_owner ? `· JD: ${d.owner_name} ✓` : `· Approved for JD by ${d.owner_name}: “${d.owner_away_note}”`)}{d.reject_reason && `Rejected: ${d.reject_reason}`}</p>
       <div className="flex flex-wrap gap-2">
-        {d.status === 'draft' && isManager(auth.role) && <Button variant="gold" onClick={() => act('approve_reorder', { p_level: 'manager' })}>Approve (manager)</Button>}
+        {d.status === 'draft' && auth.can('kitchen', 'manager') && <Button variant="gold" disabled={!(d.lines ?? []).length} onClick={() => act('submit_reorder', {}, 'Sent to the manager and JD')}>Submit to manager</Button>}
+        {open && isMgr && <Button variant="gold" disabled={unchecked > 0} title={unchecked ? 'Every line must be physically checked first' : ''} onClick={() => act('approve_reorder', { p_level: 'manager' })}>Approve (manager){unchecked ? ` · ${unchecked} unchecked` : ''}</Button>}
         {d.status === 'manager_approved' && auth.role === 'owner' && <Button variant="gold" onClick={() => act('approve_reorder', { p_level: 'owner' })}>Final approval (JD)</Button>}
-        {d.status === 'owner_approved' && isManager(auth.role) && <Button variant="gold" onClick={() => act('mark_reorder_ordered', {})}>Mark ordered</Button>}
-        {['draft', 'manager_approved'].includes(d.status) && isManager(auth.role) && <Button variant="danger" onClick={() => { const r = prompt('Reason for rejecting?'); if (r) act('reject_reorder', { p_reason: r }) }}>Reject</Button>}
+        {d.status === 'manager_approved' && isMgr && auth.role !== 'owner' && <Button onClick={() => { const n = prompt('Approve for JD (owner away). Why can’t JD approve? e.g. “JD away until Dec 9”'); if (n?.trim()) act('approve_reorder_for_owner', { p_note: n }) }}>Approve for JD (owner away)</Button>}
+        {d.status === 'owner_approved' && isMgr && <Button variant="gold" onClick={() => act('mark_reorder_ordered', {})}>Mark ordered</Button>}
+        {['draft', 'submitted', 'manager_approved'].includes(d.status) && isMgr && <Button variant="danger" onClick={() => { const r = prompt('Reason for rejecting?'); if (r) act('reject_reorder', { p_reason: r }) }}>Reject</Button>}
       </div>
     </Modal>
   )

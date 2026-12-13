@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -6,7 +6,7 @@ import { hasRole, isManager, useAuth, type Role } from '../lib/auth'
 import { getBackend } from '../lib/backend'
 import { flushOutbox, localDb } from '../lib/outbox'
 import { setServerTime, useLiveRefresh, useNow, useOnline, useRpc } from '../lib/hooks'
-import { Avatar, Logo } from './ui'
+import { AppVersion, Avatar, Logo } from './ui'
 
 type NavItem = { to: string; key: string; label: string; icon: string; roles: Role[] | 'all'; badge?: string; group: string }
 const NAV: NavItem[] = [
@@ -16,12 +16,13 @@ const NAV: NavItem[] = [
   { to: '/kitchen', key: 'kitchen', label: 'Kitchen / Dispatch', icon: '♨', roles: ['kitchen', 'manager'], badge: 'kitchen', group: 'Service' },
   { to: '/reservations', key: 'reservations', label: 'Reservations', icon: '☷', roles: ['cashier', 'manager', 'owner'], badge: 'reservations', group: 'Service' },
   { to: '/shift', key: 'shift', label: 'Cashier shift', icon: '₱', roles: ['cashier', 'manager'], group: 'Service' },
-  { to: '/stock', key: 'stock', label: 'Live stock', icon: '▤', roles: 'all', badge: 'stock', group: 'Inventory' },
+  { to: '/stock', key: 'stock', label: 'Live stock', icon: '▤', roles: ['kitchen', 'manager', 'owner'], badge: 'stock', group: 'Inventory' },
+  { to: '/stock-log', key: 'stock_log', label: 'Stock log', icon: '≡', roles: ['kitchen', 'manager', 'owner'], group: 'Inventory' },
   { to: '/deliveries', key: 'deliveries', label: 'Deliveries', icon: '⇣', roles: ['kitchen', 'manager'], group: 'Inventory' },
   { to: '/prep', key: 'prep', label: 'Prep', icon: '✂', roles: ['kitchen', 'manager'], group: 'Inventory' },
-  { to: '/waste', key: 'waste', label: 'Waste log', icon: '⌫', roles: 'all', group: 'Inventory' },
+  { to: '/waste', key: 'waste', label: 'Waste log', icon: '⌫', roles: ['kitchen', 'manager', 'owner'], group: 'Inventory' },
   { to: '/counts', key: 'counts', label: 'Counts', icon: '#', roles: ['kitchen', 'manager'], badge: 'counts', group: 'Inventory' },
-  { to: '/reorder', key: 'reorder', label: 'Reorder', icon: '↻', roles: ['manager', 'owner'], badge: 'reorder', group: 'Inventory' },
+  { to: '/reorder', key: 'reorder', label: 'Reorder', icon: '↻', roles: ['kitchen', 'manager', 'owner'], badge: 'reorder', group: 'Inventory' },
   { to: '/suppliers', key: 'suppliers', label: 'Suppliers', icon: '☎', roles: ['manager', 'owner', 'kitchen'], group: 'Inventory' },
   { to: '/shifts', key: 'shifts', label: 'Staff & shifts', icon: '☰', roles: ['manager', 'owner'], badge: 'staff', group: 'Back office' },
   { to: '/reports', key: 'reports', label: 'Reports', icon: '◫', roles: ['manager', 'owner'], group: 'Back office' },
@@ -85,6 +86,16 @@ export function Layout() {
     </NavLink>
   )
 
+  // UI-1: the branch switcher also lives in the phone/tablet header and the More sheet (the sidebar is desktop-only)
+  const canSwitch = auth.who.mode === 'personal' && auth.branches.length > 1
+  const shortName = (n?: string) => (n ?? '').replace('Golden Korean BBQ — ', '')
+  const branchName = shortName(auth.branches.find((b) => b.id === auth.branchId)?.name)
+  const branchSelect = (cls: string) => (
+    <select aria-label="Branch" className={cls} value={auth.branchId ?? ''} onChange={(e) => { auth.setBranch(e.target.value); setMore(false) }}>
+      {auth.branches.map((b) => <option key={b.id} value={b.id}>{shortName(b.name)}</option>)}
+    </select>
+  )
+
   return (
     <div className="min-h-full flex flex-col">
       <div className="flex flex-1 min-h-0">
@@ -109,12 +120,19 @@ export function Layout() {
               <div className="text-xs text-silver capitalize truncate">{auth.roles.join(" + ")}{auth.who.mode === 'device' ? ` · ${auth.who.device.label}` : ''}</div>
             </div>
           </div>
+          <AppVersion className="mt-3 px-1" />
         </aside>
 
         <div className="flex-1 min-w-0 flex flex-col">
           <header className="no-print sticky top-0 z-30 bg-charcoal-950/90 backdrop-blur border-b border-charcoal-800">
-            <div className="flex items-center gap-3 px-4 sm:px-6 h-16">
-              <Logo className="h-9 lg:hidden" />
+            <div className="flex items-center gap-2 sm:gap-3 px-3 sm:px-6 h-16">
+              <Logo className={`h-8 sm:h-9 lg:hidden shrink-0 ${canSwitch ? "hidden sm:block" : ""}`} />
+              <div className="lg:hidden shrink-0 relative">
+                {canSwitch ? <>
+                  {branchSelect('appearance-none h-10 w-[6.25rem] sm:w-36 rounded-xl bg-charcoal-900 border border-gold-600/60 pl-3 pr-6 text-sm font-semibold text-gold-200 truncate')}
+                  <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-gold-300">▼</span>
+                </> : branchName && <span className="block max-w-[7rem] truncate rounded-xl bg-charcoal-900 border border-charcoal-700 px-3 h-10 leading-10 text-sm font-medium">{branchName}</span>}
+              </div>
               <div className="hidden lg:block label">
                 {now.toLocaleDateString('en-PH', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Manila' })} · {now.toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' })}
                 {online && <span className="ml-2 text-ok"><span className="live-dot">●</span> Live</span>}
@@ -132,7 +150,7 @@ export function Layout() {
                 <div className="hidden sm:flex lg:hidden items-center gap-2 pl-1"><Avatar name={auth.userName ?? '?'} /><span className="text-sm font-semibold">{auth.userName?.split(' ')[0]} · <span className="capitalize text-silver font-normal">{auth.roles.join(" + ")}</span></span></div>
                 {auth.who.mode === 'device'
                   ? <button className="h-11 px-4 rounded-xl bg-charcoal-900 border border-charcoal-700 hover:border-charcoal-600 text-sm font-medium" onClick={() => { auth.lock(); nav('/') }}>{t('switch_user')}</button>
-                  : <button className="h-11 px-4 rounded-xl bg-charcoal-900 border border-charcoal-700 hover:border-charcoal-600 text-sm font-medium" onClick={() => auth.signOut().then(() => nav('/'))}>Sign out</button>}
+                  : <button className="h-11 px-3 sm:px-4 whitespace-nowrap rounded-xl bg-charcoal-900 border border-charcoal-700 hover:border-charcoal-600 text-sm font-medium" onClick={() => auth.signOut().then(() => nav('/'))}>Sign out</button>}
               </div>
             </div>
           </header>
@@ -142,7 +160,7 @@ export function Layout() {
               <NavLink to="/time" className="ml-auto rounded-xl bg-gold-400 text-charcoal-950 font-semibold px-4 h-10 grid place-items-center text-sm">Time in</NavLink>
             </div>
           )}
-          <main className="flex-1 min-w-0 px-4 sm:px-6 py-6 pb-28 lg:pb-8 max-w-[1500px] w-full"><Outlet /></main>
+          <main className="flex-1 min-w-0 px-4 sm:px-6 py-6 pb-28 lg:pb-8 max-w-[1500px] w-full"><Suspense fallback={<div className="grid place-items-center min-h-[40vh]"><Logo className="h-12 opacity-60 animate-pulse" /></div>}><Outlet /></Suspense></main>
         </div>
       </div>
 
@@ -159,6 +177,12 @@ export function Layout() {
       {more && (
         <div className="no-print lg:hidden fixed inset-0 z-30 bg-black/60" onClick={() => setMore(false)}>
           <div className="absolute bottom-16 inset-x-0 rounded-t-3xl bg-charcoal-900 border-t border-charcoal-700 p-4 grid grid-cols-3 gap-2" onClick={(e) => e.stopPropagation()}>
+            {canSwitch && (
+              <label className="col-span-3 mb-1 block">
+                <span className="label px-1">Branch</span>
+                {branchSelect('mt-1.5 w-full rounded-xl bg-charcoal-800 border border-charcoal-700 px-3 h-12 text-base font-medium')}
+              </label>
+            )}
             {rest.map((n) => (
               <NavLink key={n.to} to={n.to} className="relative rounded-2xl bg-charcoal-800 border border-charcoal-700 p-3 text-center text-sm">
                 <div className="text-xl mb-1">{n.icon}</div>{t(`nav_${n.key}`, { defaultValue: n.label })}
@@ -166,6 +190,7 @@ export function Layout() {
               </NavLink>
             ))}
             {isManager(auth.role) && <NavLink to="/sync" className="rounded-2xl bg-charcoal-800 border border-charcoal-700 p-3 text-center text-sm"><div className="text-xl mb-1">⇅</div>{t('sync')}</NavLink>}
+            <AppVersion className="col-span-3 text-center mt-1" />
           </div>
         </div>
       )}
