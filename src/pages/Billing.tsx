@@ -6,7 +6,7 @@ import { getBackend } from '../lib/backend'
 import { deviceNow, useOnline, useRpc } from '../lib/hooks'
 import { mutate, uuid } from '../lib/outbox'
 import { dateTime, manilaDate, peso, time } from '../lib/format'
-import { BackLink, Button, Card, ErrorBox, Field, PageHeader, inputCls, useManagerPin, useToast } from '../components/ui'
+import { BackLink, Button, Card, ErrorBox, Field, Modal, PageHeader, inputCls, useManagerPin, useToast } from '../components/ui'
 import { CashEndorsement, DENOMS, DayEndorsement, MOVE, denomLabel } from './CashEndorsement'
 import { RECEIPT_FOOTER, endorsementPayload, receiptPayload, shiftReportPayload } from '../lib/printLayout'
 import { BridgeBanner, useBridge } from './Bridge'
@@ -38,6 +38,7 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
   const [payments, setPayments] = useState<{ method: string; amount: string; reference_no: string }[]>([{ method: 'cash', amount: '', reference_no: '' }])
   const [scpwd, setScpwd] = useState<{ kind: string; full_name: string; id_number: string }[]>([])
   const [booklet, setBooklet] = useState('')
+  const [splitting, setSplitting] = useState(false)
   const [err, setErr] = useState<unknown>(null)
   const official = !!terminal?.invoice_printing_enabled && online
   // Internal mode (v0.6): the POS is not BIR-registered; it prints an Order Summary, never an invoice.
@@ -110,10 +111,22 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
         <p className="mb-1 text-silver">Running total</p>
         <p className="text-4xl font-black mb-4">{peso(est)}</p>
         <p className="text-sm text-silver mb-4">Billing out locks the table: no more refills or orders unless you reopen it.</p>
+        {(s.checks ?? []).length > 1 && (
+          <div className="mb-4">
+            <div className="label mb-1">Checks on this table</div>
+            <div className="flex flex-wrap gap-2">{s.checks.map((c: any) => (
+              <button key={c.id} onClick={() => c.id !== s.id && nav(`/session/${c.id}`)}
+                className={`rounded-xl border px-3 py-2 text-left text-sm ${c.id === s.id ? 'border-gold-400 bg-gold-400/10' : 'border-charcoal-700 bg-charcoal-800'}`}>
+                <b>Check {c.label}</b> · {peso(c.total)}{c.status === 'closed' ? <span className="text-ok"> · paid</span> : ''}</button>))}</div>
+          </div>)}
         <div className="flex flex-wrap gap-2">
-          <Button variant="gold" big onClick={prepare}>Bill out</Button>
+          <Button variant="gold" big onClick={prepare}>Bill out{s.check_label ? ` check ${s.check_label}` : ''}</Button>
+          <Button big onClick={() => setSplitting(true)}>Split bill</Button>
+          {s.parent_session_id && <Button big onClick={() => { if (confirm(`Put check ${s.check_label} back on the main check?`)) mutate('merge_check', { p_token: auth.token, p_check_id: s.id })
+            .then((r: any) => { toast('Merged back', 'ok'); nav(`/session/${r.result.id}`) }).catch((e) => toast(e.message, 'error')) }}>Merge back</Button>}
           <Button big onClick={() => window.print()}>Print bill (not an invoice)</Button>
         </div>
+        {splitting && <SplitDialog s={s} onClose={() => setSplitting(false)} onDone={(id) => { setSplitting(false); qc.invalidateQueries(); nav(`/session/${id}`) }} />}
         <ErrorBox error={err} />
       </Card>
     )
@@ -267,6 +280,47 @@ const Dash = () => <div className="border-t border-dashed border-black my-1" />
 
 // Unofficial receipt for the customer (SPEC §15.5). Deliberately has no BIR invoice fields:
 // no "Sales Invoice"/"Official Receipt" title, no TIN, no VAT breakdown, no serial/permit numbers.
+// SPLIT-1: move items (or part of a quantity, e.g. 2 of 34 guests) to a new check paid on its own
+function SplitDialog({ s, onClose, onDone }: { s: any; onClose: () => void; onDone: (id: string) => void }) {
+  const auth = useAuth()
+  const toast = useToast()
+  const lines = (s.lines ?? []).filter((l: any) => l.status === 'active')
+  const [mv, setMv] = useState<Record<string, number>>({})
+  const [label, setLabel] = useState('')
+  const [busy, setBusy] = useState(false)
+  const moving = lines.filter((l: any) => (mv[l.id] ?? 0) > 0)
+  const amount = moving.reduce((a: number, l: any) => a + (Number(l.net_amount) / Number(l.qty)) * mv[l.id], 0)
+  const save = async () => {
+    setBusy(true)
+    const id = uuid()
+    try {
+      await mutate('split_session', { p_client_uuid: uuid(), p_token: auth.token, p_session_id: s.id, p_new_session_id: id, p_label: label.trim() || null,
+        p_lines: moving.map((l: any) => ({ line_id: l.id, qty: mv[l.id] })) })
+      toast('New check made', 'ok'); onDone(id)
+    } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+  return (
+    <Modal open onClose={onClose} title={`Split bill · Table ${s.table_label}`} wide>
+      <p className="text-sm text-silver mb-3">Pick what goes on the new check. For guests, set how many (e.g. 2 of the 34). Each check is paid and printed on its own.</p>
+      {lines.map((l: any) => {
+        const n = mv[l.id] ?? 0, max = Number(l.qty)
+        return (
+          <div key={l.id} className="flex items-center justify-between gap-3 py-2 border-b border-charcoal-800 text-sm">
+            <span className="flex-1">{max}× {l.name}{l.choice_name ? ` — ${l.choice_name}` : ''}{l.discount_name && l.discount_name !== 'Regular' ? ` · ${l.discount_name}` : ''}<span className="text-silver"> · {peso(l.net_amount)}</span></span>
+            <span className="flex items-center gap-2">
+              <button className="size-9 rounded-lg bg-charcoal-700 text-lg" disabled={n <= 0} onClick={() => setMv({ ...mv, [l.id]: n - 1 })}>−</button>
+              <span className="w-12 text-center font-bold tabular-nums">{n}/{max}</span>
+              <button className="size-9 rounded-lg bg-gold-400 text-charcoal-950 text-lg font-bold" disabled={n >= max} onClick={() => setMv({ ...mv, [l.id]: n + 1 })}>+</button>
+              <button className="text-xs text-silver underline" onClick={() => setMv({ ...mv, [l.id]: n === max ? 0 : max })}>{n === max ? 'none' : 'all'}</button>
+            </span>
+          </div>)
+      })}
+      <Field label="Name on the new check (optional)"><input className={inputCls} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Cash · 2 pax, or the PWD guest's name" /></Field>
+      <Button variant="gold" className="w-full" disabled={busy || !moving.length} onClick={save}>Make new check · {peso(amount)}</Button>
+    </Modal>
+  )
+}
+
 function OrderSummary({ d, invoiceId, reprint }: { d: any; invoiceId: string; reprint: () => void }) {
   const nav = useNavigate()
   const bridge = useBridge()
