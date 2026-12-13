@@ -88,7 +88,7 @@ export function ReservationsPage() {
               <div className="text-sm text-silver">{r.party_size} pax{r.table_labels ? ` · ${r.table_labels}` : ''} · {r.package_name ?? r.package_interest.replace(/_/g, ' ')} · {r.code}{r.notes ? ` · “${r.notes}”` : ''}</div>
               {Number(r.deposit_amount) > 0 && <div className="text-xs mt-1"><Pill tone={r.deposit_status === 'pending' ? 'warn' : r.deposit_status === 'forfeited' ? 'bad' : 'ok'}>
                 ₱{Number(r.deposit_amount).toLocaleString()} fee · GCash {r.deposit_ref ?? '—'} · {r.deposit_status === 'pending' ? 'not checked yet' : r.deposit_status}</Pill></div>}
-              {r.messages?.length > 0 && <div className="text-xs text-silver mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">{r.messages.map((m: any) => (
+              {r.messages?.some((m: any) => m.channel !== 'sms' || m.status !== 'cancelled') && <div className="text-xs text-silver mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">{r.messages.filter((m: any) => m.channel !== 'sms' || m.status !== 'cancelled').map((m: any) => (
                 <span key={m.id ?? m.event + m.channel} className={m.status === 'failed' ? 'text-bad' : ''} title={m.error ?? ''}>
                   {m.channel.toUpperCase()} {m.event}: {m.status === 'failed' ? (m.error?.startsWith('Not sent') ? m.error : 'failed') : m.status}
                   {m.status === 'failed' && m.id && <button className="ml-1.5 underline text-gold-300" onClick={() => act('retry_message', { p_message_id: m.id })}>Retry</button>}
@@ -132,7 +132,10 @@ function StaffBooking({ onClose }: { onClose: () => void }) {
         <Field label="Source"><select className={inputCls} value={f.source} onChange={set('source')}>{['phone', 'facebook', 'walk_in'].map((s) => <option key={s}>{s}</option>)}</select></Field>
       </div>
       <Field label="Name"><input className={inputCls} value={f.customer_name ?? ''} onChange={set('customer_name')} /></Field>
-      <Field label="Mobile"><input className={inputCls} inputMode="tel" value={f.phone ?? ''} onChange={set('phone')} /></Field>
+      <div className="grid sm:grid-cols-2 gap-3">
+        <Field label="Mobile"><input className={inputCls} inputMode="tel" value={f.phone ?? ''} onChange={set('phone')} placeholder="0917…" /></Field>
+        <Field label="Email (optional)" hint="We email the confirmation. Leave blank if you'll text or message them yourself."><input className={inputCls} type="email" value={f.email ?? ''} onChange={set('email')} /></Field>
+      </div>
       <Field label="Package"><select className={inputCls} value={f.package_menu_item_id} onChange={(e) => {
           const m = pkgs.find((x: any) => x.id === e.target.value)
           setF({ ...f, package_menu_item_id: e.target.value, package_interest: !m ? 'not_sure' : m.item_type === 'unli_package' ? 'unli' : m.lunch_only ? 'lunch' : 'set' })

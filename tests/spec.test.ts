@@ -352,6 +352,7 @@ describe('§11 access', () => {
 
 describe('§7 reservations', () => {
   it('booking alerts staff; confirm queues SMS + reminder; capacity spans overlapping slots', async () => {
+    await t.db.query(`update branches set settings = settings || '{"sms_enabled": true}'::jsonb`)   // SMS on for these checks
     await t.clock(manila('2026-12-05 12:00'))
     const book = (time: string, party: number, phone = '09171234567') => t.rpc(null, 'create_public_reservation', { p_branch_code: 'CANDON', p_booking: {
       date: '2026-12-05', time, party_size: party, package_interest: 'unli_pork', customer_name: 'Ana', phone, email: `a${phone}@example.com`, consent_privacy: true } })
@@ -380,6 +381,7 @@ describe('§7 reservations', () => {
   })
 
   it('no reminder when confirmed less than 3 h 30 min before', async () => {
+    await t.db.query(`update branches set settings = settings || '{"sms_enabled": true}'::jsonb`)   // SMS on for these checks
     await t.clock(manila('2026-12-05 16:00'))
     const r = await t.rpc(null, 'create_public_reservation', { p_branch_code: 'CANDON', p_booking: {
       date: '2026-12-05', time: '19:00', party_size: 2, customer_name: 'Ben', phone: '09170000020', email: 'ben@example.com', consent_privacy: true } })
@@ -388,5 +390,15 @@ describe('§7 reservations', () => {
     await t.rpc(ids.counter.auth, 'confirm_reservation', { p_token: cashier, p_reservation_id: res })
     const ev = (await t.db.query<{ event: string }>(`select event from outbound_messages where reservation_id = $1 and channel = 'sms'`, [res])).rows
     expect(ev.map((e) => e.event)).toEqual(['confirmed'])
+  })
+})
+
+describe('SMS off until it is set up', () => {
+  it('a staff booking queues no SMS while sms_enabled is off', async () => {
+    const carlo = await t.pin(ids.counter, ids.cashier)
+    const r = await t.rpc(ids.counter.auth, 'create_staff_reservation', { p_token: carlo, p_branch: ids.candon,
+      p_booking: { customer_name: 'Ana', phone: '09171234567', email: '', date: '2026-12-20', time: '19:00', party_size: 4, source: 'phone' } })
+    const n = await t.one<any>(`select count(*)::int n from outbound_messages where reservation_id = $1 and channel = 'sms'`, [r.id])
+    expect(n.n).toBe(0)
   })
 })
