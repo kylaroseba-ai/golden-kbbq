@@ -42,3 +42,15 @@ describe('DASH-2 sales overview', () => {
     expect(w.series.length).toBe(7)
   })
 })
+
+describe('DASH-3 dashboard', () => {
+  it('compares with the previous open day and returns hourly activity and occupancy', async () => {
+    await t.db.query(`update branches set settings = settings || '{"closed_weekdays": [0]}'::jsonb where id = $1`, [ids.candon])
+    await t.clock(manila('2026-12-07 15:00'))   // a Monday
+    const d = await t.rpc(ids.manager.auth, 'get_dashboard_v2', { p_branch: ids.candon })
+    expect(d.prev_day).toBe('2026-12-05')       // Saturday, skipping closed Sunday
+    expect(d.hourly.length).toBe(14)
+    expect(d.occupancy.total).toBeGreaterThan(0)
+    expect(Array.isArray(d.activity)).toBe(true)
+  })
+})
