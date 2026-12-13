@@ -18,6 +18,7 @@ const round = (v: number | null, d = 2) => (v == null || !isFinite(v) ? null : M
 const php = (v: number | null) => (v == null ? '—' : '₱' + v.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 const num = (v: number | null, d = 2) => (v == null ? '—' : v.toLocaleString('en-PH', { maximumFractionDigits: d }))
 const longDate = (iso: string) => new Date(iso + 'T00:00:00').toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })
+const time = (iso: string) => new Date(iso).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' })
 const shortDate = (iso: string) => new Date(String(iso).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric' })
 const title = (s: string) => s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
 export const period = (from: string, to: string) => (from === to ? longDate(from) : `${longDate(from)} – ${longDate(to)}`)
@@ -161,6 +162,48 @@ function attendance(d: any) {
   }
 }
 
+// ATT-PAY-1b: hours for the pay period in Zion's columns (decimal hours, as on her sheet)
+function payrollHours(d: any) {
+  const h = (m: unknown) => (m == null ? null : round(Number(m) / 60, 2))
+  const rows: Row[] = (d.rows ?? []).map((x: any) => ({
+    staff: x.staff, role: title(x.role ?? ''), days: n(x.days), worked: h(x.worked_minutes), late: h(x.late_minutes), under: h(x.undertime_minutes),
+    ot: h(x.ot_minutes), pending: h(x.ot_pending_minutes), nd: h(x.night_minutes),
+    sp_days: n(x.special_days), sp_ot: h(x.special_ot_minutes), sp_nd: h(x.special_night_minutes),
+    rg_days: n(x.regular_days), rg_ot: h(x.regular_ot_minutes), rg_nd: h(x.regular_night_minutes),
+  }))
+  const t = (k: string) => rows.reduce((a, r) => a + (n(r[k]) ?? 0), 0)
+  const hm = (m: unknown) => (m == null ? '' : `${Math.floor(Number(m) / 60)}:${String(Number(m) % 60).padStart(2, '0')}`)
+  const days: Row[] = (d.days ?? []).map((x: any) => ({
+    date: shortDate(x.date), staff: x.staff, holiday: x.holiday ? title(x.holiday) : '', in: x.first_in ? time(x.first_in) : '', out: x.last_out ? time(x.last_out) : (x.open ? 'working' : ''),
+    worked: hm(x.worked), late: n(x.late), under: n(x.undertime), ot: n(x.ot), ot_ok: n(x.ot_approved), nd: n(x.night),
+  }))
+  return {
+    subtitle: 'Payroll hours from the time clock — hours only, rates are applied in payroll',
+    summary: [{ label: 'Staff', value: num(rows.length, 0) }, { label: 'Days worked', value: num(t('days'), 0) }, { label: 'Hours worked', value: num(t('worked')) },
+      { label: 'Approved OT (hrs)', value: num(t('ot')) }, { label: 'OT still to approve (hrs)', value: num(t('pending')) },
+      { label: 'Night diff. (hrs)', value: num(t('nd')) }, { label: 'Late (hrs)', value: num(t('late')) }, { label: 'Undertime (hrs)', value: num(t('under')) },
+      ...((d.holidays ?? []).length ? [{ label: 'Holidays in period', value: (d.holidays as any[]).map((x) => `${shortDate(x.date)} ${x.kind}`).join(', ') }] : [])],
+    sections: [
+      { title: 'Per staff member (hours as decimals, e.g. 1.25 = 1 h 15 min)', rows, totalLabel: 'TOTAL', empty: 'No time-ins in this period.',
+        highlight: (r: Row) => (n(r.pending) ?? 0) > 0,
+        cols: [{ key: 'staff', label: 'Staff' }, { key: 'days', label: 'Days', kind: 'int', total: true }, { key: 'worked', label: 'Worked', kind: 'hours', total: true },
+          { key: 'late', label: 'Late', kind: 'hours', total: true }, { key: 'under', label: 'Undertime', kind: 'hours', total: true },
+          { key: 'ot', label: 'OT (approved)', kind: 'hours', total: true }, { key: 'pending', label: 'OT to approve', kind: 'hours', total: true },
+          { key: 'nd', label: 'Night diff.', kind: 'hours', total: true },
+          { key: 'sp_days', label: 'Special hol. days', kind: 'int', total: true }, { key: 'sp_ot', label: 'Special hol. OT', kind: 'hours', total: true },
+          { key: 'rg_days', label: 'Regular hol. days', kind: 'int', total: true }, { key: 'rg_ot', label: 'Regular hol. OT', kind: 'hours', total: true }] },
+      { title: 'Day by day', rows: days, empty: 'No time-ins in this period.',
+        cols: [{ key: 'date', label: 'Date' }, { key: 'staff', label: 'Staff' }, { key: 'holiday', label: 'Holiday' }, { key: 'in', label: 'In' }, { key: 'out', label: 'Out' },
+          { key: 'worked', label: 'Worked (h:mm)' }, { key: 'late', label: 'Late (min)', kind: 'int' }, { key: 'under', label: 'Under (min)', kind: 'int' },
+          { key: 'ot', label: 'OT (min)', kind: 'int' }, { key: 'ot_ok', label: 'OT approved (min)', kind: 'int' }, { key: 'nd', label: 'Night (min)', kind: 'int' }] },
+    ],
+    notes: ['Overtime counts in full 30-minute blocks (after the shift end + unused break) and only once approved on the Day sheet; highlighted rows still have OT to approve.',
+      'Night differential = minutes worked 10 PM–6 AM. Breaks are unpaid; no grace period for late.',
+      'Holiday days and OT are also included in the totals; apply the holiday rates (special 130% / OT 169%, regular 200% / OT 260%) in payroll.'],
+    signatures: ['Prepared by', 'Checked by', 'Approved by'],
+  }
+}
+
 function waste(d: any) {
   const logged: Row[] = (d.logged ?? []).map((x: any) => { const { unit, div } = bigUnit(x.base_unit); return { date: shortDate(x.business_date), item: x.name, qty: inUnit(x.qty, div), unit, reason: title(x.reason ?? ''), note: x.note ?? '', by: x.by ?? '', value: x.value === undefined ? undefined : n(x.value) } })
   const trim: Row[] = (d.prep_trim ?? []).map((x: any) => ({ date: shortDate(x.business_date), item: x.name, input: inUnit(x.input, 1000), output: inUnit(x.output, 1000), trim: inUnit(x.trim, 1000) }))
@@ -219,6 +262,7 @@ const BUILDERS: Record<string, [string, (d: any) => any]> = {
   report_avg_cost: ['Average Ingredient Cost', avgCost],
   report_usage: ['Weekly Usage Tracker', usage],
   report_attendance: ['Attendance for Payroll', attendance],
+  report_payroll_hours: ['Payroll Hours', payrollHours],
   report_waste: ['Waste Summary', waste],
   report_variance: ['Variance Report', variance],
   report_refills: ['Refill Analytics', refills],

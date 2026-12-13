@@ -135,3 +135,24 @@ describe('JD-4 / JD-5', () => {
     await expect(t.rpc(ids.phone1.auth, 'upsert_shift', { p_token: mgr, p_branch: ids.candon, p_row: row })).rejects.toMatchObject({ message: expect.stringContaining('Sat Dec 5, 12:00 PM') })
   })
 })
+
+describe('ATT-PAY-1b payroll hours', () => {
+  it('adds up a pay period in Zion’s columns, with holiday days and OT to approve', async () => {
+    const mgr = await t.pin(ids.phone1, ids.manager)
+    const day = async (d: string, entries: [string, string][], shift?: [string, string, number]) => {
+      if (shift) await t.rpc(ids.phone1.auth, 'upsert_shift', { p_token: mgr, p_branch: ids.candon,
+        p_row: { user_id: ids.server1.id, starts_at: manila(`2026-12-${d} ${shift[0]}`), ends_at: manila(`2026-12-${d} ${shift[1]}`), position: 'Server', break_minutes: shift[2] } })
+      for (const [k, hm] of entries) await t.db.query(`insert into time_entries(branch_id, user_id, kind, occurred_at) values ($1, $2, $3, $4)`, [ids.candon, ids.server1.id, k, manila(`2026-12-${d} ${hm}`)])
+    }
+    await day('07', [['in', '10:00'], ['break_start', '14:00'], ['break_end', '15:00'], ['out', '20:30']], ['10:00', '20:00', 120])   // OT 30 + 60
+    await day('08', [['in', '14:10'], ['out', '23:00']], ['14:00', '23:00', 60])                                                   // special holiday, 10 min late, 1 h unused break, ND 60
+    await t.db.query(`update time_entries set late_minutes = 10 where kind = 'in' and occurred_at = $1`, [manila('2026-12-08 14:10')])
+    await t.clock(manila('2026-12-09 12:00'))
+    await t.rpc(ids.manager.auth, 'decide_ot', { p_branch: ids.candon, p_user: ids.server1.id, p_date: '2026-12-07', p_status: 'approved' })
+    const r = await t.rpc(ids.manager.auth, 'report_payroll_hours', { p_branch: ids.candon, p_from: '2026-12-01', p_to: '2026-12-15' })
+    const ben = r.rows.find((x: any) => x.days > 0)
+    expect(ben).toMatchObject({ days: 2, late_minutes: 10, ot_minutes: 90, ot_pending_minutes: 60, night_minutes: 60, special_days: 1, special_night_minutes: 60, regular_days: 0 })
+    expect(r.holidays.map((h: any) => h.kind)).toEqual(['special'])
+    expect(r.days.length).toBe(2)
+  })
+})

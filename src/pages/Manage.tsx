@@ -134,7 +134,7 @@ export function displayStatus(s: { status: string; qty?: number | string; reorde
 // ───── 8.2 Reports (CSV + PDF export, R-EXPORT) ─────
 const REPORTS = [
   ['report_sales_summary', 'Sales summary'], ['report_avg_cost', 'Average ingredient cost'], ['report_usage', 'Weekly usage tracker'],
-  ['report_attendance', 'Attendance (for payroll)'], ['report_waste', 'Waste summary'], ['report_variance', 'Variance report'], ['report_refills', 'Refill analytics'],
+  ['report_payroll_hours', 'Payroll hours (pay period)'], ['report_attendance', 'Attendance (for payroll)'], ['report_waste', 'Waste summary'], ['report_variance', 'Variance report'], ['report_refills', 'Refill analytics'],
 ] as const
 
 export function Reports() {
@@ -159,6 +159,14 @@ export function Reports() {
     <div>
       <PageHeader title="Reports">
         <select className={`${inputCls} !w-60`} value={rep} onChange={(e) => setRep(e.target.value)}>{REPORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+        {rep === 'report_payroll_hours' && (() => {
+          // pay periods: 1st–15th and 16th–end of month
+          const d = new Date(`${manilaDate(deviceNow())}T00:00:00Z`), y = d.getUTCFullYear(), m = d.getUTCMonth()
+          const iso = (x: Date) => x.toISOString().slice(0, 10)
+          const cur = d.getUTCDate() <= 15 ? [iso(new Date(Date.UTC(y, m, 1))), iso(new Date(Date.UTC(y, m, 15)))] : [iso(new Date(Date.UTC(y, m, 16))), iso(new Date(Date.UTC(y, m + 1, 0)))]
+          const prev = d.getUTCDate() <= 15 ? [iso(new Date(Date.UTC(y, m - 1, 16))), iso(new Date(Date.UTC(y, m, 0)))] : [iso(new Date(Date.UTC(y, m, 1))), iso(new Date(Date.UTC(y, m, 15)))]
+          return <><Button variant="ghost" onClick={() => { setFrom(prev[0]); setTo(prev[1]) }}>Last period</Button><Button variant="ghost" onClick={() => { setFrom(cur[0]); setTo(cur[1]) }}>This period</Button></>
+        })()}
         <input type="date" className={`${inputCls} !w-40`} value={from} onChange={(e) => setFrom(e.target.value)} />
         <input type="date" className={`${inputCls} !w-40`} value={to} onChange={(e) => setTo(e.target.value)} />
         <Button variant="ghost" disabled={!doc} onClick={csv}>Download CSV</Button>
