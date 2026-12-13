@@ -4,6 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { isManager, useAuth } from '../lib/auth'
 import { DevicesAdmin, PeopleAdmin } from './SetupPeople'
 import { BridgeAdmin } from './Bridge'
+import { SalesOverview } from '../components/SalesOverview'
 import { deviceNow, useRpc } from '../lib/hooks'
 import { flushOutbox, localDb, mutate } from '../lib/outbox'
 import { dateTime, manilaDate, peso, qty, time } from '../lib/format'
@@ -68,6 +69,7 @@ export function Dashboard() {
         <Stat label="Tables active" value={x.tables_active} sub={`${x.sales.refills.plates} refill plates today`} />
         <Stat label="Staff on shift" value={lc ? `${lc.working + lc.on_break} / ${lc.scheduled}` : '—'} sub={lc ? `${lc.on_break} on break · ${lc.late} late` : ''} />
       </div>
+      {auth.can('manager') && <SalesOverview />}
       <div className="grid xl:grid-cols-[1.15fr_1fr] gap-4 mb-4">
         <Card>
           <CardTitle right={<Link to="/stock" className="text-sm text-gold-300 hover:underline">Live stock</Link>}>Live stock · core items</CardTitle>

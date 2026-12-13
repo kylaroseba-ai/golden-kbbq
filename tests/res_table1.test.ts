@@ -32,3 +32,13 @@ describe('RES-TABLE-1', () => {
     expect((await t.one<any>(`select status, table_ids from reservations where id = $1`, [santos]))).toMatchObject({ status: 'seated', table_ids: [a, b] })
   })
 })
+
+describe('DASH-2 sales overview', () => {
+  it('returns today / previous totals, an hourly series and top items', async () => {
+    const r = await t.rpc(ids.manager.auth, 'get_sales_overview', { p_branch: ids.candon, p_range: 'today' })
+    expect(r.series.length).toBe(14)
+    expect(r.now).toHaveProperty('bills'); expect(r.prev).toHaveProperty('net')
+    const w = await t.rpc(ids.manager.auth, 'get_sales_overview', { p_branch: ids.candon, p_range: 'week' })
+    expect(w.series.length).toBe(7)
+  })
+})
