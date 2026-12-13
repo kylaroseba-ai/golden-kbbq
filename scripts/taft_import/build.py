@@ -109,7 +109,7 @@ ITEMS = [
     ("LOCAL INGREDIENT", "ICE TEA POWDER", "Iced Tea Powder", "Pantry & Condiments", "raw", PACK, {}),
     ("LOCAL INGREDIENT", "MELTED CHEESE", "Melted Cheese", "Pantry & Condiments", "raw", G, {}),
     ("LOCAL INGREDIENT", "BUTTER", "Butter", "Pantry & Condiments", "raw", PC, {}),
-    ("LOCAL INGREDIENT", "RICE", "Rice (uncooked)", "Pantry & Condiments", "raw", G, {"watch": True}),
+    ("LOCAL INGREDIENT", "RICE", "Rice", "Pantry & Condiments", "raw", G, {"watch": True}),
 
     ("KOREAN INGREDIENTS", "PEAR JUICE", "Pear Juice", "Korean Ingredients", "raw", PC, {}),
     ("KOREAN INGREDIENTS", "ROCK SALT", "Rock Salt", "Korean Ingredients", "raw", G, {}),
@@ -127,18 +127,8 @@ ITEMS = [
     ("KOREAN INGREDIENTS", "GLASS NOODLES", "Glass Noodles", "Korean Ingredients", "raw", G, {}),
 
     # RECIPE-2 (Dec 7): ingredients in JD's batch recipes that Taft's inventory sheet doesn't list yet
-    ("RECIPE-2", "ALL PURPOSE FLOUR", "All-purpose Flour", "Pantry & Condiments", "raw", G, {}),
-    ("RECIPE-2", "SALT", "Salt", "Pantry & Condiments", "raw", G, {}),
-    ("RECIPE-2", "KETCHUP", "Ketchup", "Pantry & Condiments", "raw", G, {}),
-    ("RECIPE-2", "CORNSTARCH", "Cornstarch", "Pantry & Condiments", "raw", G, {}),
-    ("RECIPE-2", "GROUND MEAT", "Ground Meat", "Frozen Meats", "raw", G, {"expiry": True, "shelf": 90, "near": 7}),
 
     ("LOCAL INGREDIENT#2", "PINEAPPLE JUICE", "Pineapple Juice (can)", "Drinks", "resale", PC, {}),
-    ("LOCAL INGREDIENT#2", "7 UP", "7 Up (can)", "Drinks", "resale", PC, {}),
-    ("LOCAL INGREDIENT#2", "MOUNTAIN DEW", "Mountain Dew (can)", "Drinks", "resale", PC, {}),
-    ("LOCAL INGREDIENT#2", "PEPSI BLUE", "Pepsi Blue (can)", "Drinks", "resale", PC, {}),
-    ("LOCAL INGREDIENT#2", "PEPSI ZERO", "Pepsi Zero (can)", "Drinks", "resale", PC, {}),
-    ("LOCAL INGREDIENT#2", "MUG ROOTBEER", "Mug Root Beer (can)", "Drinks", "resale", PC, {}),
     ("LOCAL INGREDIENT#2", "COKE CAN", "Coke (can)", "Drinks", "resale", PC, {}),
     ("LOCAL INGREDIENT#2", "COKE ZERO", "Coke Zero (can)", "Drinks", "resale", PC, {}),
     ("LOCAL INGREDIENT#2", "SPRITE CAN", "Sprite (can)", "Drinks", "resale", PC, {}),
@@ -170,7 +160,7 @@ COST_PER_G = {
     "Woo Samgyupsal (beef)": 539.75 / 1000,
     "Yangyum Woo Samgyupsal (beef)": 8 * 539.75 / 12 / 1000,  # 8 kg beef → 12 kg with sauce
     "Chicken Poppers": 217.50 / 1000,
-    "Rice (uncooked)": 1375 / 25000,                       # ~₱1,375 per 25 kg sack (YMOO, 2026 expenses)
+    "Rice": 1375 / 25000,                       # ~₱1,375 per 25 kg sack (YMOO, 2026 expenses)
 }
 # COST-1 (Dec 7): starting prices for bought items from JD's costing workbook, sheet "Ingredients highest cost"
 # (Sept 2026 price where given, else Jan 2026). Only fills items with no price above; deliveries update the average.
@@ -198,8 +188,8 @@ RECIPES = [
     ("Daepae", 1000, [("Pork Belly (frozen)", 1000)], "Thin-slice from frozen belly"),
     ("Moksal", 1000, [("Pork Shoulder (frozen)", 1000)], "Slice from frozen shoulder"),
     ("Woo Samgyupsal (beef)", 1000, [("Beef Shortplate (frozen)", 1000)], "Slice from frozen shortplate"),
-    ("Chicken Poppers", 800, [("Chicken (frozen)", 600), ("Salt", 5), ("White Sugar", 20), ("Dashida", 10), ("All-purpose Flour", 90),
-        ("Cornstarch", 40), ("Soy Sauce", 10), ("Ketchup", 15)], "JD's batch: cut, bread and fry"),
+    ("Chicken Poppers", 800, [("Chicken (frozen)", 600), ("White Sugar", 20), ("Dashida", 10),
+        ("Soy Sauce", 10)], "JD's batch: cut, bread and fry"),
     # LETTUCE-1 (Dec 4): bought lettuce becomes the served side dish; weigh what comes out, the rest is prep trim
     ("Lettuce", 1000, [("Lettuce (fresh)", 1000)], "Wash and trim fresh lettuce (weigh what comes out)"),
     # RECIPE-2 (Dec 7): JD's batch recipes, sheet "Ingredients highest cost". Water isn't a stock item, so it isn't listed;
@@ -220,10 +210,10 @@ RECIPES = [
         ("White Onion", 50), ("Cooking Oil", 40), ("Sesame Oil", 40)], "JD's batch: plus 60 ml water and dashida to taste"),
     ("Japchae", 915, [("Glass Noodles", 600), ("Soy Sauce", 20), ("Bulgogi Dip Sauce", 60), ("White Sugar", 40), ("Dashida", 10),
         ("MSG", 5), ("Sesame Oil", 20), ("Cooking Oil", 10)], "JD's batch: plus 150 ml water"),
-    ("Meatballs", 2270, [("Ground Meat", 1000), ("Carrots", 300), ("White Onion", 200), ("Onion Leeks", 50), ("White Sugar", 50),
-        ("Dashida", 20), ("Salt", 5), ("Black Pepper", 5), ("All-purpose Flour", 400), ("Eggs", 4)], "JD's batch"),
+    ("Meatballs", 2270, [("Carrots", 300), ("White Onion", 200), ("Onion Leeks", 50), ("White Sugar", 50),
+        ("Dashida", 20), ("Black Pepper", 5), ("Eggs", 4)], "JD's batch"),
     ("Radish", 3500, [("Radish (fresh)", 2000), ("Vinegar", 450), ("White Sugar", 450), ("Rock Salt", 30)], "JD's batch: plus 900 ml water"),
-    ("Steamed Egg", 2500, [("Eggs", 30), ("Salt", 30), ("All-purpose Flour", 45), ("White Sugar", 15), ("Dashida", 10)],
+    ("Steamed Egg", 2500, [("Eggs", 30), ("White Sugar", 15), ("Dashida", 10)],
         "JD's 1 L pot recipe: plus 500 ml water"),
 ]
 # Prepared items take the cost of their recipe (inputs ÷ batch weight) when no price is known
@@ -265,7 +255,7 @@ DEFAULT_SUPPLIER = {
     "Beef Shortplate (frozen)": "PJC Meat Trading", "Chicken (frozen)": "T&G Frozen Products Trading",
     **{n: "3KA Vegetable Store" for n in ["Lettuce (fresh)", "White Onion", "Peeled Garlic", "Ginger", "Cabbage", "Carrots",
                                            "Onion Leeks", "Potato Marble (raw)", "Radish (fresh)", "Enoki Mushroom"]},
-    "Eggs": "Charles Mendoza", "Rice (uncooked)": "YMOO Consumer Goods Trading", "Cooking Oil": "YMOO Consumer Goods Trading",
+    "Eggs": "Charles Mendoza", "Rice": "YMOO Consumer Goods Trading", "Cooking Oil": "YMOO Consumer Goods Trading",
     "Frying Powder": "YMOO Consumer Goods Trading", "Melted Cheese": "HFM Food Trading", "Pear Juice": "Kor Asian Enterprises Inc.",
     **{n: "JK Essentials Corp" for n in ["Rock Salt", "Mulyeot (corn syrup)", "Dashida", "Chili Powder", "Thick Chili Powder",
                                           "Chili Paste (gochujang)", "Ssamjang", "Kimchi (bulk)", "Glass Noodles", "Korean Fishcake (raw)",
@@ -348,7 +338,7 @@ if unmapped:
     report.append("Excel rows not loaded (no matching item): " + ", ".join(unmapped))
 
 TEN_KG = {"Pork Belly (frozen)", "Pork Shoulder (frozen)", "Beef Shortplate (frozen)", "Chicken (frozen)", "Cabbage",
-          "Potato Marble (raw)", "Cooking Oil", "Korean Fishcake (raw)", "Melted Cheese", "Rice (uncooked)", "Frying Powder",
+          "Potato Marble (raw)", "Cooking Oil", "Korean Fishcake (raw)", "Melted Cheese", "Rice", "Frying Powder",
           "Chili Paste (gochujang)", "Ssamjang", "Kimchi (bulk)", "Glass Noodles"}
 TWO_KG = {"Cooking Alcohol", "Thick Chili Powder"}
 
@@ -451,8 +441,7 @@ MENU = [
                                            ("Potato Marbles", "Potato Marble"), ("Radish", "Radish"), ("Ssamjang Sauce", "Ssamjang Dip Sauce")], 1)]},
     {"name": "Drinks", "sort": 5, "items": [
         *[{"name": n.replace(" (can)", ""), "type": "drink", "price": 60, "kitchen": True, "station": "dispatch", "deducts": [n, 1], "sort": i}
-          for i, n in enumerate(["Coke (can)", "Coke Zero (can)", "Sprite (can)", "Royal (can)", "7 Up (can)", "Mountain Dew (can)",
-                                 "Pepsi Blue (can)", "Pepsi Zero (can)", "Mug Root Beer (can)", "Pineapple Juice (can)"], 1)],
+          for i, n in enumerate(["Coke (can)", "Coke Zero (can)", "Sprite (can)", "Royal (can)", "Pineapple Juice (can)"], 1)],
         {"name": "Bottled Water", "type": "drink", "price": 25, "kitchen": True, "station": "dispatch", "deducts": ["Bottled Water", 1], "sort": 20},
         {"name": "Iced Tea", "type": "drink", "price": 100, "kitchen": True, "station": "dispatch", "sort": 21},
         # the old single button: kept (switched off below) so imported history and older bills still name it
@@ -464,8 +453,13 @@ MENU = [
         {"name": "Damaged pot fee", "type": "fee", "price": 0, "open": True, "sort": 4}]},
 ]
 # The old single "Soft drinks" button is switched off (each can is its own button now); history still uses it.
-RETIRE_MENU = ["Soft drinks", "Solo Set (150 g meat)", "Bento Set (150 g meat)", "500 g Meat"]
-RETIRE_ITEMS = ["Soft drinks", "Ice cream", "Pork Belly (Taft)"]   # stock items replaced by the real list
+RETIRE_MENU = ["Soft drinks", "Solo Set (150 g meat)", "Bento Set (150 g meat)", "500 g Meat",
+               "7 Up", "Mountain Dew", "Mug Root Beer", "Pepsi Blue", "Pepsi Zero"]   # cans no longer stocked (Dec 14)
+RETIRE_ITEMS = ["Soft drinks", "Ice cream", "Pork Belly (Taft)",
+                "Rice (cooked)", "Kimchi Soup", "Salad",                        # early placeholders (Kyla, Dec 14)
+                "All-purpose Flour", "Salt", "Ketchup", "Cornstarch",          # not on Taft's count sheet
+                "7 Up (can)", "Mountain Dew (can)", "Pepsi Blue (can)", "Pepsi Zero (can)", "Mug Root Beer (can)",
+                "Ground Meat"]   # stock items replaced by the real list
 
 DISCOUNTS = [  # in Taft's POS today, not in the earlier list
     {"name": "Employee / Birthday 30%", "kind": "percent", "value": 0.30, "pin": False, "sort": 9,
