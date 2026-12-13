@@ -292,21 +292,29 @@ def norm(s):
 
 
 def parse_inventory_sheet(ws):
-    """→ {(section, NAME): (unit, opening, new, closing, usage)} in sheet order."""
+    """→ {(section, NAME): (unit, opening, new, closing, usage)} in sheet order.
+    Columns are found by their headings in each section's header row (OPENING, NEW…, CLOSING, DAILY USAGE), because
+    newer sheets add columns such as "(+) DISPATCH" between NEW and CLOSING (Dec 12)."""
     out, section, title, seen = {}, None, None, Counter()
+    col = {"opening": 2, "new": 3, "closing": 4, "usage": 5}
     for row in ws.iter_rows(values_only=True):
-        row = list(row) + [None] * 8
+        row = list(row) + [None] * 10
         a, c = norm(row[0]), norm(row[2])
         if c == "OPENING":
             base = a or title
             seen[base] += 1
             section = base if seen[base] == 1 else f"{base}#{seen[base]}"
+            heads = [norm(v) for v in row]
+            col = {"opening": 2,
+                   "new": next((i for i, h in enumerate(heads) if h.startswith("NEW")), 3),
+                   "closing": next((i for i, h in enumerate(heads) if h == "CLOSING"), 4),
+                   "usage": next((i for i, h in enumerate(heads) if "USAGE" in h), 5)}
             continue
-        if a and all(v is None for v in row[1:7]):
+        if a and all(v is None for v in row[1:8]):
             title = a
             continue
         if section and a:
-            out[(section, a)] = (norm(row[1]), num(row[2]), num(row[3]), num(row[4]), num(row[5]))
+            out[(section, a)] = (norm(row[1]), num(row[col["opening"]]), num(row[col["new"]]), num(row[col["closing"]]), num(row[col["usage"]]))
     return out
 
 
@@ -314,6 +322,10 @@ inv_wb = openpyxl.load_workbook(INV, data_only=True, read_only=True)
 daily = [ws for ws in inv_wb.worksheets if ws.title not in ("Inventory Guide", "Sheet4", "INVENTORY SHEET")]
 latest_ws = daily[0]                      # sheets run newest → oldest
 latest = parse_inventory_sheet(latest_ws)
+# the opening stock is dated by the count sheet's name, e.g. "DEC 12" → 2026-12-12 (Oct 29 before go-live)
+_m = re.match(r"([A-Z]{3})[A-Z]*\s+(\d{1,2})", latest_ws.title.strip().upper())
+COUNT_DATE = (dt.date(YEAR, ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"].index(_m.group(1)) + 1, int(_m.group(2))).isoformat()
+              if _m and _m.group(1) in ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"] else "2026-10-29")
 recent = [parse_inventory_sheet(ws) for ws in daily[:30]]
 report.append(f"Inventory: latest count sheet **{latest_ws.title.strip()}**; usage averaged over the {len(recent)} most recent count days.")
 
@@ -638,7 +650,7 @@ TEMPLATE_DIR = Path(__file__).parent
     (TEMPLATE_DIR / "setup.sql").read_text().replace(":DATA", dollar(setup)), encoding="utf-8")
 (OUT / "taft_opening_stock.sql").write_text(
     (TEMPLATE_DIR / "opening_stock.sql").read_text()
-    .replace(":DATA", dollar({"as_of": "2026-10-29", "lines": opening_rows})), encoding="utf-8")
+    .replace(":DATA", dollar({"as_of": COUNT_DATE, "lines": opening_rows})), encoding="utf-8")
 _as_of = sheet_date(latest_ws.title)
 (OUT / "taft_stock_refresh.sql").write_text(
     (TEMPLATE_DIR / "stock_refresh.sql").read_text()
