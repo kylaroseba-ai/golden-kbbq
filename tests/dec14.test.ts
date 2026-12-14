@@ -76,3 +76,43 @@ describe('NOCUTOFF-1', () => {
     expect(r.round_no).toBe(1)
   })
 })
+
+describe('DISC-SWAP-1 guest type at bill-out', () => {
+  it('moves a Regular guest to Senior: re-priced, same total guests, no kitchen ticket, stock unchanged', async () => {
+    const { sid } = await openTable('5')
+    const carlo = await t.pin(ids.counter, ids.cashier)
+    const net0 = Number((await t.one<any>(`select sum(net_amount) n from order_lines where session_id = $1 and status = 'active'`, [sid])).n)
+    const stock0 = Number((await t.one<any>(`select coalesce(sum(qty_on_hand), 0) q from item_stock_levels where branch_id = $1`, [ids.candon])).q)
+    const tickets0 = Number((await t.one<any>(`select count(*) n from kitchen_tickets where session_id = $1`, [sid])).n)
+    await t.rpc(ids.counter.auth, 'swap_guest_type', { p_client_uuid: uuid(), p_token: carlo, p_session_id: sid, p_from: ids.regular, p_to: ids.senior, p_count: 1 })
+    const pax = (await t.db.query<any>(`select discount_type_id d, pax_count n from session_pax where session_id = $1 order by pax_count desc`, [sid])).rows
+    expect(pax.map((p: any) => [p.d, Number(p.n)])).toEqual([[ids.regular, 1], [ids.senior, 1]])
+    const net1 = Number((await t.one<any>(`select sum(net_amount) n from order_lines where session_id = $1 and status = 'active'`, [sid])).n)
+    expect(net1).toBeLessThan(net0)
+    expect(Number((await t.one<any>(`select coalesce(sum(qty_on_hand), 0) q from item_stock_levels where branch_id = $1`, [ids.candon])).q)).toBeCloseTo(stock0, 3)
+    expect(Number((await t.one<any>(`select count(*) n from kitchen_tickets where session_id = $1`, [sid])).n)).toBe(tickets0)
+    // and back
+    await t.rpc(ids.counter.auth, 'swap_guest_type', { p_client_uuid: uuid(), p_token: carlo, p_session_id: sid, p_from: ids.senior, p_to: ids.regular, p_count: 1 })
+    expect(Number((await t.one<any>(`select sum(net_amount) n from order_lines where session_id = $1 and status = 'active'`, [sid])).n)).toBeCloseTo(net0, 2)
+    await expectCode(t.rpc(ids.counter.auth, 'swap_guest_type', { p_client_uuid: uuid(), p_token: carlo, p_session_id: sid, p_from: ids.senior, p_to: ids.regular, p_count: 1 }), 'BAD_INPUT')
+  })
+})
+
+describe('RETURN-1 returned portions', () => {
+  it('a returned first-serving portion goes back into stock; never more than was sent', async () => {
+    const m0 = await meatItem()
+    await t.db.query(`delete from portion_rules where menu_item_id = $1 and item_id = $2`, [ids.unliPork, m0.id])
+    await t.db.query(`insert into portion_rules(branch_id, menu_item_id, item_id, qty, basis) values ($1, $2, $3, 67, 'per_person')`, [ids.candon, ids.unliPork, m0.id])
+    const { sid } = await openTable('5')
+    const l = await t.one<any>(`select l.id, l.item_id, l.qty from kitchen_ticket_lines l join kitchen_tickets k on k.id = l.ticket_id
+       where k.session_id = $1 and k.source = 'table_open' and l.item_id is not null and l.label like '% each' order by l.is_meat desc limit 1`, [sid])
+    const g = Number((await t.one<any>(`select pr.qty from portion_rules pr where pr.menu_item_id = $1 and pr.item_id = $2 and pr.basis = 'per_person'`, [ids.unliPork, l.item_id])).qty)
+    const on = async () => Number((await t.one<any>(`select qty_on_hand q from item_stock_levels where item_id = $1`, [l.item_id])).q)
+    const q0 = await on()
+    const rico = await t.pin(ids.kitchenTab, ids.kitchen)
+    await t.rpc(ids.kitchenTab.auth, 'return_ticket_line', { p_token: rico, p_line_id: l.id, p_count: 1 })
+    expect(await on()).toBeCloseTo(q0 + g, 3)
+    expect(Number((await t.one<any>(`select returned_qty from kitchen_ticket_lines where id = $1`, [l.id])).returned_qty)).toBe(1)
+    await expectCode(t.rpc(ids.kitchenTab.auth, 'return_ticket_line', { p_token: rico, p_line_id: l.id, p_count: Number(l.qty) }), 'BAD_INPUT')
+  })
+})
