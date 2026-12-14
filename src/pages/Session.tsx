@@ -96,7 +96,7 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
   // REFILL-3: ticket-only lines of the first serving (Kimchi Soup) can be refilled too — to the kitchen, nothing off stock
   for (const f of (firstServing.data ?? []).filter((x: any) => !x.item_id && x.label)) sideEntries.push({ key: `label:${f.label}`, name: f.label, ids: [`label:${f.label}`], first: null })
   const bump = (idList: string[], d: number) => setPlates((p) => { const n = { ...p }; idList.forEach((id) => { n[id] = Math.max(0, (n[id] ?? 0) + d) }); return n })
-  const meat = meatItems.reduce((a: number, i: any) => a + (plates[i.id] ?? 0), 0)
+  const meat = meatItems.filter((i: any) => i.refill_unit !== 'pc').reduce((a: number, i: any) => a + (plates[i.id] ?? 0), 0)
   const cutoffMs = new Date(s.refill_cutoff_at).getTime() - now.getTime()
   const last = (s.rounds ?? []).filter((r: any) => r.status !== 'voided').at(-1)
   const nextNo = (last?.round_no ?? 0) + 1
@@ -139,10 +139,11 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
       <div>
         <div className={`rounded-xl px-4 py-3 mb-3 flex items-center justify-between gap-3 ${cutoffPassed ? 'bg-bad-bg text-bad' : lastCall ? 'bg-warn-bg text-warn' : 'bg-gold-700/25 text-gold-200'}`}>
           <span className="font-semibold text-sm">{cutoffPassed ? t('refill_cutoff_reached') : lastCall ? `${t('last_call')} · ${mmss(cutoffMs)}` : `Round ${nextNo} · meat plates`}</span>
-          <span className="flex gap-1.5" aria-label={`${meat} of ${limit} plates`}>{Array.from({ length: Math.max(limit, meat) }, (_, i) => (
+          {limit > 0 ? <span className="flex gap-1.5" aria-label={`${meat} of ${limit} plates`}>{Array.from({ length: Math.max(limit, meat) }, (_, i) => (
             <span key={i} className={`size-5 rounded-md ${i < meat ? (i < limit ? 'bg-gold-400' : 'bg-bad') : 'border border-dashed border-gold-500/60'}`} />))}</span>
+            : <span className="text-sm font-semibold">{meat ? `${meat} meat` : ''}</span>}
         </div>
-        {!cutoffPassed && !lastCall && <p className="text-xs text-silver mb-3">{t('refill_closes_in')} {mmss(cutoffMs)} · each plate is deducted live at its own weight · {t('limit_per_round', { n: limit })}</p>}
+        {!cutoffPassed && !lastCall && <p className="text-xs text-silver mb-3">{t('refill_closes_in')} {mmss(cutoffMs)} · each plate is deducted live at its own weight{limit > 0 ? ` · ${t('limit_per_round', { n: limit })}` : ''}</p>}
         {waiting && (
           <div className={`rounded-xl p-3 mb-3 text-sm flex flex-wrap items-center gap-3 ${stuck ? 'bg-bad-bg text-bad' : 'bg-warn-bg text-warn'}`}>
             <span className="flex-1">{t('round')} {last.round_no} {stuck ? `— ${t('waiting_on_dispatch')}` : `is not served yet (${Math.floor(waitingMin)} min).`}</span>
@@ -158,15 +159,18 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
         <div className={`grid gap-2 mb-5 ${compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
           {meatItems.map((i: any) => {
             const n = plates[i.id] ?? 0
+            const pcs = i.refill_unit === 'pc'   // ENOKI-PCS-1: refilled by the piece
             const st = stockText(i)
             return (
               <div key={i.id} className={`rounded-2xl border p-3 flex items-center gap-3 transition ${n ? 'border-gold-500/70 bg-gold-700/15' : 'border-charcoal-700 bg-charcoal-800'}`}>
-                <div className="flex-1 min-w-0"><div className="font-semibold leading-tight">{i.name}</div>
+                <div className="flex-1 min-w-0"><div className="font-semibold leading-tight">{i.name}{pcs ? <span className="text-xs text-silver font-normal"> · pieces</span> : ''}</div>
                   {st && <div className={`text-xs mt-0.5 ${st.bad ? 'text-bad font-semibold' : 'text-silver'}`}>{st.txt}</div>}</div>
                 <button className="size-11 rounded-xl bg-charcoal-700 text-xl disabled:opacity-30" disabled={!n} onClick={() => setPlates({ ...plates, [i.id]: Math.max(0, n - 1) })} aria-label={`Remove ${i.name}`}>−</button>
-                <span className="w-6 text-center text-xl font-bold">{n}</span>
+                <span className="w-8 text-center text-xl font-bold">{n}</span>
                 <button className="size-11 rounded-xl bg-gold-400 text-charcoal-950 text-xl font-bold" aria-label={`Add ${i.name}`}
-                  onClick={() => { if (meat >= limit) toast(t('limit_per_round', { n: limit }), 'error'); setPlates({ ...plates, [i.id]: n + 1 }) }}>+</button>
+                  onClick={() => { if (limit > 0 && !pcs && meat >= limit) toast(t('limit_per_round', { n: limit }), 'error'); setPlates({ ...plates, [i.id]: n + 1 }) }}>+</button>
+                {pcs && <button className="h-11 px-2 rounded-xl bg-gold-400 text-charcoal-950 font-bold" aria-label={`Add 3 ${i.name}`}
+                  onClick={() => setPlates({ ...plates, [i.id]: n + 3 })}>+3</button>}
               </div>
             )
           })}
@@ -186,7 +190,7 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
         </div>
         {chosen.length > 0 && <div className="rounded-xl bg-charcoal-800 border border-charcoal-700 px-4 py-3 mb-3 text-sm">
           <span className="font-semibold">This round:</span> {[...meatItems.map((i: any) => ({ name: i.name, n: plates[i.id] ?? 0 })), ...sideEntries.map((e) => ({ name: e.name, n: plates[e.ids[0]] ?? 0 }))]
-            .filter((x) => x.n > 0).map((x) => `${x.n} ${x.name}`).join(', ')}</div>}
+            .filter((x) => x.n > 0).map((x) => `${x.n} ${x.name}${meatItems.some((i: any) => i.name === x.name && i.refill_unit === 'pc') ? ' pcs' : ''}`).join(', ')}</div>}
         <div className="grid grid-cols-[auto_1fr] gap-2">
           <Button big onClick={() => setPlates({})} disabled={!chosen.length}>Undo</Button>
           <Button variant="gold" big disabled={busy || s.status !== 'open' || !chosen.length || (waiting && online) || offlineBlocked} onClick={() => submit()}>

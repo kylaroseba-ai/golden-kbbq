@@ -329,7 +329,7 @@ export function PrepPage() {
         </Card>
         {recipe && <Card>
           <h3 className="font-bold mb-3">{outItem?.name}</h3>
-          <Field label={`Actual output weight (${outItem?.count_unit})`} hint="Weigh marinated meats with sauce."><input className={inputCls} inputMode="decimal" value={output} onChange={(e) => setOutput(e.target.value)} /></Field>
+          <Field label={['kg', 'L', 'g', 'ml'].includes(outItem?.count_unit) ? `Actual output weight (${outItem?.count_unit})` : `Actual output (${outItem?.count_unit}s made)`} hint={['kg', 'L', 'g', 'ml'].includes(outItem?.count_unit) ? 'Weigh marinated meats with sauce.' : 'Count what you made.'}><input className={inputCls} inputMode="decimal" value={output} onChange={(e) => setOutput(e.target.value)} /></Field>
           <p className="text-sm text-silver mb-2">Inputs deducted (scaled to actual output):</p>
           {recipe.inputs.map((x: any) => {
             const it = items.get(x.item_id)
@@ -424,12 +424,14 @@ function WasteList({ log, from, to, setFrom, setTo }: { log: any; from: string; 
 // ───── 5.8 Counts ─────
 export function CountsPage() {
   const auth = useAuth()
+  const boot = useBoot()
   const nav = useNavigate()
   const list = useRpc<any[]>('list_counts', { p_branch: auth.branchId })
   return (
     <div>
       <PageHeader eyebrow="Inventory" title="Stock counts">
-        <Button variant="gold" onClick={() => nav('/counts/new/opening')}>Opening count</Button>
+        {/* COUNT-2: Taft counts at closing only; yesterday's closing is today's opening */}
+        {!boot.data?.settings?.counts_closing_only && <Button variant="gold" onClick={() => nav('/counts/new/opening')}>Opening count</Button>}
         <Button variant="gold" onClick={() => nav('/counts/new/closing')}>Closing count</Button>
         <Button onClick={() => nav('/counts/new/spot')}>Spot count</Button>
       </PageHeader>
@@ -457,7 +459,14 @@ export function CountSheet() {
   const list = useRpc<any[]>('list_counts', { p_branch: auth.branchId })
   const lastClosing = (list.data ?? []).find((c) => c.count_type === 'closing')
   const prev = useRpc<any>('get_count', { p_count_id: lastClosing?.id }, { enabled: type === 'opening' && !!lastClosing })
-  const draftKey = `count-draft-${auth.branchId}-${type}`
+  // COUNT-2: closing-only branches see the count like their Excel sheet: opening, new delivery/prep, closing, usage,
+  // weighed items in grams (ml), everything else in its count unit (packs, sacks, cups)
+  const sheetMode = !!boot.data?.settings?.counts_closing_only && type !== 'opening'
+  const sheet = useRpc<any>('get_count_sheet', { p_branch: auth.branchId }, { enabled: sheetMode })
+  const sheetRow = new Map<string, any>((sheet.data?.items ?? []).map((x: any) => [x.item_id, x]))
+  const entry = (i: any) => sheetMode && ['kg', 'L'].includes(i.count_unit) ? { f: 1, u: i.base_unit } : { f: Number(i.count_unit_factor), u: i.count_unit }
+  const fmt = (v: number) => v.toLocaleString('en-PH', { maximumFractionDigits: 2 })
+  const draftKey = `count-draft-${auth.branchId}-${type}${sheetMode ? '-sheet' : ''}`
   const [values, setValues] = useState<Record<string, string>>({})
   const [reasons, setReasons] = useState<Record<string, string>>({})
   const [err, setErr] = useState<unknown>(null)
@@ -471,7 +480,7 @@ export function CountSheet() {
   const submit = async () => {
     setErr(null)
     const lines = items.filter((i) => values[i.id] !== undefined && values[i.id] !== '')
-      .map((i) => ({ item_id: i.id, counted: Number(values[i.id]), reason: reasons[i.id] || null }))
+      .map((i) => ({ item_id: i.id, counted: Number(values[i.id]) * entry(i).f / Number(i.count_unit_factor), reason: reasons[i.id] || null }))
     try {
       const r = await mutate('submit_count', { p_client_uuid: uuid(), p_token: auth.token, p_branch: auth.branchId, p_count_type: type, p_lines: lines,
         p_occurred_at: deviceNow().toISOString() }, { queueable: true, label: `${type} count`, branch_id: auth.branchId! })
@@ -493,7 +502,28 @@ export function CountSheet() {
         return (
           <Card key={c.id} className="mb-3">
             <h3 className="font-bold mb-2">{c.name}</h3>
-            {list.map((i) => {
+            {sheetMode && <div className="hidden sm:grid grid-cols-[1fr_90px_90px_130px_90px_1fr] gap-2 text-xs text-silver pb-1 border-b border-charcoal-700">
+              <span>Item</span><span className="text-right">Opening</span><span className="text-right">New delivery / prep</span><span>Closing</span><span className="text-right">Daily usage</span><span /></div>}
+            {sheetMode && list.map((i) => {
+              const { f, u } = entry(i), r = sheetRow.get(i.id)
+              const open = Number(r?.opening ?? 0) / f, added = Number(r?.new ?? 0) / f
+              const v = values[i.id]
+              const used = v !== undefined && v !== '' ? open + added - Number(v) : null
+              return (
+                <div key={i.id} className="grid grid-cols-[1fr_120px] sm:grid-cols-[1fr_90px_90px_130px_90px_1fr] gap-2 items-center py-2 border-b border-charcoal-800">
+                  <span>{i.name} <span className="text-xs text-silver">({u})</span>
+                    <span className="block sm:hidden text-xs text-silver">opening {fmt(open)} · new {fmt(added)}{used !== null ? ` · used ${fmt(used)}` : ''}</span></span>
+                  <span className="hidden sm:block text-right tabular-nums">{fmt(open)}</span>
+                  <span className="hidden sm:block text-right tabular-nums">{added ? fmt(added) : '—'}</span>
+                  <input className={inputCls} inputMode="decimal" placeholder={u} value={v ?? ''}
+                    onChange={(e) => { const nv = { ...values, [i.id]: e.target.value }; setValues(nv); saveDraft(nv) }} />
+                  <span className={`hidden sm:block text-right tabular-nums ${used !== null && used < 0 ? 'text-red-300' : ''}`}>{used !== null ? fmt(used) : ''}</span>
+                  <input className={`${inputCls} col-span-2 sm:col-span-1`} placeholder="Note (if needed)" value={reasons[i.id] ?? ''}
+                    onChange={(e) => { const nr = { ...reasons, [i.id]: e.target.value }; setReasons(nr); saveDraft(values, nr) }} />
+                </div>
+              )
+            })}
+            {!sheetMode && list.map((i) => {
               const exp = (expected.get(i.id) ?? 0) / Number(i.count_unit_factor)
               const pre = prevCounted.has(i.id) ? prevCounted.get(i.id)! / Number(i.count_unit_factor) : null
               const v = values[i.id]

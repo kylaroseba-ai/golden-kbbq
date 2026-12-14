@@ -2,8 +2,10 @@
 // Shown after closing a shift: 80 mm printout, A4 PDF for JD, and the manager's sign-off.
 import { useState } from 'react'
 import { useAuth } from '../lib/auth'
-import { useRpc } from '../lib/hooks'
-import { mutate } from '../lib/outbox'
+import { deviceNow, useRpc } from '../lib/hooks'
+import { mutate, uuid } from '../lib/outbox'
+import { daySummaryPayload } from '../lib/printLayout'
+import { useBridge } from './Bridge'
 import { dateTime } from '../lib/format'
 import { fileName, saveBlob, toPdf, type ReportDoc } from '../lib/reportExport'
 import { Button, ErrorBox, useManagerPin, useToast } from '../components/ui'
@@ -209,6 +211,7 @@ export function dayEndorsementDoc(d: any): ReportDoc {
 export function DayEndorsement({ date }: { date: string }) {
   const auth = useAuth()
   const toast = useToast()
+  const bridge = useBridge()
   const r = useRpc<any>('get_day_endorsement', { p_branch: auth.branchId, p_date: date }, { enabled: !!auth.branchId && !!date })
   const d = r.data
   if (!d) return <ErrorBox error={r.error} />
@@ -224,7 +227,21 @@ export function DayEndorsement({ date }: { date: string }) {
       <div className="flex justify-between pt-2"><span>Actual receipt (POS) vs cash + online</span><span>{money(tot.pos)} / {money(tot.cashOnline)}</span></div>
       <div className="flex justify-between font-bold"><span>{tot.over < 0 ? 'Short' : 'Over'}</span><span>{money(Math.abs(tot.over))}</span></div>
       <div className="flex justify-between"><span>On-hand cash sale (after replenishing petty cash)</span><span>{money(tot.onHand)}</span></div>
-      <Button className="mt-3" onClick={async () => { try { const doc = dayEndorsementDoc(d); saveBlob(await toPdf(doc), fileName(doc, 'pdf')) } catch (e: any) { toast(e.message, 'error') } }}>A4 PDF (2 pages, like the paper form)</Button>
+      {/* DAYSUM-1: what guests ordered today, on screen and on the receipt printer */}
+      <div className="mt-4">
+        <div className="font-semibold mb-1">Items sold</div>
+        {(d.rows ?? []).length === 0 && <p className="text-silver">No sales.</p>}
+        {(d.rows ?? []).map((x: any) => {
+          const q = Number(x.cash_qty ?? 0) + Number(x.online_qty ?? 0) + Number(x.split_qty ?? 0)
+          const a = Number(x.cash_amount ?? 0) + Number(x.online_amount ?? 0) + Number(x.split_amount ?? 0)
+          return <div key={x.label + ':' + x.each_price} className="flex justify-between gap-2 py-1 border-b border-charcoal-800"><span>{x.label}</span><span className="tabular-nums">{q} · {money(a)}</span></div>
+        })}
+      </div>
+      <div className="flex flex-wrap gap-2 mt-3">
+        {bridge.installed && <Button variant="gold" onClick={() => mutate('enqueue_print', { p_token: auth.token, p_branch: auth.branchId, p_kind: 'day_summary', p_ref_id: uuid(),
+          p_payload: daySummaryPayload(d, date, auth.branches.find((b: any) => b.id === auth.branchId)?.name ?? '', deviceNow()) }).then(() => toast('Day summary sent to the receipt printer', 'ok')).catch((e) => toast(e.message, 'error'))}>Print day summary</Button>}
+        <Button onClick={async () => { try { const doc = dayEndorsementDoc(d); saveBlob(await toPdf(doc), fileName(doc, 'pdf')) } catch (e: any) { toast(e.message, 'error') } }}>A4 PDF (2 pages, like the paper form)</Button>
+      </div>
     </div>
   )
 }

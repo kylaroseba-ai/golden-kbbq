@@ -508,7 +508,12 @@ export function ShiftPage() {
                   {bridge.installed && <Button onClick={() => openDrawer()}>Open drawer</Button>}
                 </div>
               )}
-              {!closing ? <Button variant="gold" onClick={() => setClosing(true)}>Close shift…</Button> : (
+              {!closing ? <Button variant="gold" onClick={() => {
+                setClosing(true)
+                // DRAWER-CLOSE-1: the drawer opens so the cashier can count it (no manager PIN; logged on the shift report)
+                if (bridge.installed && shift.data) mutate('open_drawer_for_close', { p_token: auth.token, p_shift_id: shift.data.id })
+                  .then(() => toast('Drawer opening — count the cash', 'ok')).catch((e) => toast(e.message, 'error'))
+              }}>Close shift…</Button> : (
                 <div className="rounded-xl border border-gold-400/50 p-3">
                   <div className="font-semibold">Count the cash in the drawer</div>
                   <p className="text-xs text-silver mb-2">Count first. The expected amount and any over/short show after you close.</p>

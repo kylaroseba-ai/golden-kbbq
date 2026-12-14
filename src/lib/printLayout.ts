@@ -91,6 +91,30 @@ export function billPayload(s: any, branchName: string, at: Date = new Date()): 
   return { width: WIDTH, lines: out }
 }
 
+/** DAYSUM-1: the day's sales summary (get_day_endorsement) for the receipt printer: items sold, then payments. */
+export function daySummaryPayload(d: any, date: string, branchName: string, at: Date = new Date()): Payload {
+  const branch = String(branchName ?? '').replace(/^Golden (Korean BBQ|Baboy) — /, '').toUpperCase()
+  const rows: any[] = d.rows ?? [], shifts: any[] = d.shifts ?? []
+  const qtyOf = (r: any) => Number(r.cash_qty ?? 0) + Number(r.online_qty ?? 0) + Number(r.split_qty ?? 0)
+  const amtOf = (r: any) => Number(r.cash_amount ?? 0) + Number(r.online_amount ?? 0) + Number(r.split_amount ?? 0)
+  const out: PLine[] = [c(`GOLDEN KOREAN BBQ${branch ? ' - ' + branch : ''}`, true, true), c('DAILY SALES SUMMARY', true, true), c(date), dash]
+  out.push(...lr('Item', 'Qty      Amount', WIDTH, true))
+  let q = 0, a = 0
+  for (const r of rows) {
+    const qty = qtyOf(r), amt = amtOf(r); q += qty; a += amt
+    out.push(...lr(String(r.label), `${String(qty).padStart(3)} ${money(amt).padStart(11)}`))
+  }
+  if (!rows.length) out.push(c('No sales.'))
+  out.push(dash, ...lr('TOTAL', `${String(q).padStart(3)} ${money(a).padStart(11)}`, WIDTH, true), dash)
+  const M: Record<string, string> = { cash: 'Cash', gcash: 'GCash', maya: 'Maya', card: 'Card', bank: 'Bank transfer' }
+  const by: Record<string, number> = {}
+  for (const s of shifts) for (const [k, v] of Object.entries(s.by_method ?? {})) by[k] = (by[k] ?? 0) + Number(v ?? 0)
+  out.push(c('Payments', true))
+  for (const k of Object.keys(M)) if (k === 'cash' || k === 'gcash' || k === 'maya' || by[k]) out.push(...lr(M[k], money(by[k] ?? 0)))
+  out.push(dash, ...lr(`Shifts: ${shifts.length}${shifts.some((s) => !s.closed_at) ? ' (one still open)' : ''}`, ''), ...lr('Printed', stamp(at.toISOString())))
+  return { width: WIDTH, lines: out }
+}
+
 /** Shift report (get_shift_report) in Taft's layout. */
 export function shiftReportPayload(d: any): Payload {
   const M: Record<string, string> = { cash: 'Cash', gcash: 'GCash', maya: 'Maya', card: 'Card', bank: 'Bank transfer' }
