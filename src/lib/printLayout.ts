@@ -60,6 +60,9 @@ export function receiptPayload(d: any, reprint: boolean): Payload {
   out.push(dash, ...lr('Subtotal', money(gross)))
   for (const l of lines.filter((x: any) => Number(x.discount_amount) > 0)) out.push(...lr(`${l.discount_name} (${Number(l.qty)} pax)`, '-' + money(l.discount_amount)))
   out.push(...lr('TOTAL', 'P ' + money(Number(d.invoice.total) || gross - disc), WIDTH, true))
+  // RCPT-VAT-1: the VAT that is already inside the total
+  if (d.invoice?.vatable_sales != null) out.push(...lr('  VATable sales', money(d.invoice.vatable_sales)), ...lr('  VAT 12% (included)', money(d.invoice.vat_amount)),
+    ...lr('  VAT-exempt sales', money(d.invoice.vat_exempt_sales)))
   for (const p of d.payments ?? []) out.push(...lr(`${String(p.method).toUpperCase()}${p.reference_no ? ' ' + p.reference_no : ''}`, money(p.tendered ?? p.amount)))
   for (const p of (d.payments ?? []).filter((x: any) => Number(x.change) > 0)) out.push(...lr('Change', money(p.change)))
   out.push(dash, ...wrapC(RECEIPT_FOOTER), c('*** NOT AN OFFICIAL RECEIPT ***', true))

@@ -55,8 +55,9 @@ describe('DISC-2 group discount', () => {
     const ben = await t.pin(ids.phone1, ids.server1)
     const carlo = await t.pin(ids.counter, ids.cashier)
     const sid = await open(ben, '3', [{ discount_type_id: ids.regular, pax_count: 8 }, { discount_type_id: ids.senior, pax_count: 1 }])
-    // servers can't apply it
-    await expectCode(t.rpc(ids.phone1.auth, 'set_group_discount', { p_token: ben, p_session_id: sid, p_on: true }), 'FORBIDDEN')
+    // GROUP-SLIP-1: servers can apply it too (before Print bill)
+    await t.rpc(ids.phone1.auth, 'set_group_discount', { p_token: ben, p_session_id: sid, p_on: true })
+    await t.rpc(ids.phone1.auth, 'set_group_discount', { p_token: ben, p_session_id: sid, p_on: false })
     const on = await t.rpc(ids.counter.auth, 'set_group_discount', { p_token: carlo, p_session_id: sid, p_on: true })
     expect(on.group_discount).toBe('Group 6+')                    // 9 guests, 1 senior → 8 count → 7%
     expect(Number(on.group_guests)).toBe(8)
