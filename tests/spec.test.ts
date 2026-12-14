@@ -402,3 +402,19 @@ describe('SMS off until it is set up', () => {
     expect(n.n).toBe(0)
   })
 })
+
+describe('PIN-APPROVE-1 approvers list', () => {
+  it('owners and admins with a PIN can approve on a device; staff are not listed', async () => {
+    const t = await makeDb()
+    await t.rpc(ids.owner.auth, 'set_pin', { p_branch: ids.candon, p_user_id: ids.owner.id, p_pin: '4321' })
+    const list = await t.rpc(ids.phone1.auth, 'list_device_approvers', { p_device_id: ids.phone1.id })
+    const mine = list.find((x: any) => x.id === ids.owner.id)
+    expect(mine?.role).toBe('owner')
+    expect(list.every((x: any) => ['manager', 'owner', 'admin'].includes(x.role))).toBe(true)
+    // the staff sign-in list still hides the owner
+    const staff = await t.rpc(ids.phone1.auth, 'list_device_staff', { p_device_id: ids.phone1.id })
+    expect(staff.some((x: any) => x.id === ids.owner.id)).toBe(false)
+    const v = await t.rpc(ids.phone1.auth, 'verify_pin', { p_device_id: ids.phone1.id, p_user_id: ids.owner.id, p_pin: '4321', p_purpose: 'override' })
+    expect(v.ok).toBe(true)
+  })
+})
