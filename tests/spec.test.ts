@@ -34,11 +34,15 @@ describe('§5 inventory', () => {
     expect(Number(line.last_unit_price) * 1000).toBeCloseTo(325, 6)
   })
 
-  it('5.2 expiry date is required for expiry-tracked items', async () => {
-    await expectCode(t.rpc(ids.manager.auth, 'receive_delivery', {
+  it('5.2 DELIV-2: no expiry typed → worked out from the shelf life; amount typed as the line total', async () => {
+    const let_ = await itemId('Lettuce')
+    await t.db.query(`update items set tracks_expiry = true, shelf_life_days = 5 where id = $1`, [let_])
+    const r = await t.rpc(ids.manager.auth, 'receive_delivery', {
       p_client_uuid: uuid(), p_branch: ids.candon,
-      p_delivery: { lines: [{ item_id: await itemId('Lettuce'), qty: 2, unit_price: 120 }] },
-    }), 'EXPIRY_REQUIRED')
+      p_delivery: { received_at: '2026-12-05T08:00:00+08:00', lines: [{ item_id: let_, qty: 1, line_total: 120 }] },
+    })
+    const l = await t.one<any>(`select expiry_date::text e, line_total from delivery_lines where delivery_id = $1`, [r.id])
+    expect(l.e).toBe('2026-12-10'); expect(Number(l.line_total)).toBe(120)
   })
 
   it('5.3 prep run of 5.5 kg Y-Sam moves 4 kg pork + 1.5 kg sauce into 5.5 kg Y-Sam', async () => {

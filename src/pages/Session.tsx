@@ -124,8 +124,10 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
 
   // Offline rule (§6.4): at most one unsynced round per table, and only if the last synced round was served.
   const offlineBlocked = !online && (pendingRounds >= Number(settings.max_unsynced_rounds_per_table ?? 1) || waiting)
-  const cutoffPassed = cutoffMs <= 0
-  const lastCall = cutoffMs > 0 && cutoffMs < 10 * 60_000
+  // NOCUTOFF-1: a branch can let refills run to the end of the time (no last call, no cutoff)
+  const cutoffOn = settings.refill_cutoff_enforced !== false
+  const cutoffPassed = cutoffOn && cutoffMs <= 0
+  const lastCall = cutoffOn && cutoffMs > 0 && cutoffMs < 10 * 60_000
   const stockText = (i: any) => {
     const l = level.get(i.id); if (!l) return ''
     const st = displayStatus(l), bad = st === 'low' || st === 'out'
@@ -143,7 +145,7 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
             <span key={i} className={`size-5 rounded-md ${i < meat ? (i < limit ? 'bg-gold-400' : 'bg-bad') : 'border border-dashed border-gold-500/60'}`} />))}</span>
             : <span className="text-sm font-semibold">{meat ? `${meat} meat` : ''}</span>}
         </div>
-        {!cutoffPassed && !lastCall && <p className="text-xs text-silver mb-3">{t('refill_closes_in')} {mmss(cutoffMs)} · each plate is deducted live at its own weight{limit > 0 ? ` · ${t('limit_per_round', { n: limit })}` : ''}</p>}
+        {!cutoffPassed && !lastCall && <p className="text-xs text-silver mb-3">{cutoffOn ? `${t('refill_closes_in')} ${mmss(cutoffMs)} · ` : ''}each plate is deducted live at its own weight{limit > 0 ? ` · ${t('limit_per_round', { n: limit })}` : ''}</p>}
         {waiting && (
           <div className={`rounded-xl p-3 mb-3 text-sm flex flex-wrap items-center gap-3 ${stuck ? 'bg-bad-bg text-bad' : 'bg-warn-bg text-warn'}`}>
             <span className="flex-1">{t('round')} {last.round_no} {stuck ? `— ${t('waiting_on_dispatch')}` : `is not served yet (${Math.floor(waitingMin)} min).`}</span>

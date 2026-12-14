@@ -189,10 +189,14 @@ export function StockLogPage() {
 }
 
 // ───── 5.2 Deliveries ─────
-type DLine = { item_id: string; qty: string; unit_price: string; expiry_date: string }
-type DTab = { supplier_id: string; reference_no: string; payment_method: string; lines: DLine[] }
-const blankLine = (): DLine => ({ item_id: '', qty: '', unit_price: '', expiry_date: '' })
-const blankTab = (): DTab => ({ supplier_id: '', reference_no: '', payment_method: 'cash', lines: [blankLine()] })
+// DELIV-2: typed like the paper receipt — quantity in grams (ml) for weighed items, the line's amount in pesos, no expiry
+// (worked out from the item's shelf life). Picking a supplier lists its usual items.
+type DLine = { item_id: string; qty: string; amount: string }
+type DTab = { supplier_id: string; reference_no: string; payment_method: string; receipt_total: string; lines: DLine[] }
+const blankLine = (): DLine => ({ item_id: '', qty: '', amount: '' })
+const blankTab = (): DTab => ({ supplier_id: '', reference_no: '', payment_method: 'cash', receipt_total: '', lines: [blankLine()] })
+/** Weighed items are typed in grams (ml); everything else in its count unit (pcs, packs, sacks). */
+export const entryUnit = (i: any) => i && ['kg', 'L'].includes(i.count_unit) ? { f: 1, u: i.base_unit } : { f: Number(i?.count_unit_factor ?? 1), u: i?.count_unit ?? 'unit' }
 // local "now" for a datetime-local field
 const localNow = () => { const d = deviceNow(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16) }
 
@@ -212,21 +216,26 @@ export function DeliveryPage() {
   const setTab = (patch: Partial<DTab>) => setTabs(tabs.map((t, j) => j === cur ? { ...t, ...patch } : t))
   const setLine = (i: number, patch: Partial<DLine>) => setTab({ lines: tab.lines.map((x, j) => j === i ? { ...x, ...patch } : x) })
   const used = (t: DTab) => t.lines.filter((l) => l.item_id && Number(l.qty) > 0)
-  const tabTotal = (t: DTab) => used(t).reduce((a, l) => a + Number(l.qty) * Number(l.unit_price || 0), 0)
+  const tabTotal = (t: DTab) => used(t).reduce((a, l) => a + Number(l.amount || 0), 0)
+  const pickSupplier = (id: string) => {
+    const usual = items.filter((x) => x.default_supplier_id === id && ['raw', 'supply'].includes(x.stage))
+    setTab({ supplier_id: id, lines: used(tab).length || !usual.length ? tab.lines : [...usual.map((x) => ({ item_id: x.id, qty: '', amount: '' })), blankLine()] })
+  }
   const filled = tabs.filter((t) => used(t).length > 0)
   const grand = filled.reduce((a, t) => a + tabTotal(t), 0)
   const nLines = filled.reduce((a, t) => a + used(t).length, 0)
   const supName = (id: string) => suppliers.find((x) => x.id === id)?.name ?? 'No supplier'
   // anything a save would refuse, listed before the summary (F8)
-  const problems = filled.flatMap((t, k) => used(t).filter((l) => items.find((x) => x.id === l.item_id)?.tracks_expiry && !l.expiry_date)
-    .map((l) => `${supName(t.supplier_id)} (tab ${k + 1}): ${items.find((x) => x.id === l.item_id)?.name} needs an expiry date`))
+  const problems = filled.flatMap((t, k) => t.receipt_total.trim() !== '' && Math.abs(Number(t.receipt_total) - tabTotal(t)) > 0.5
+    ? [`${supName(t.supplier_id)} (tab ${k + 1}): the lines add up to ${peso(tabTotal(t))}, but the receipt says ${peso(Number(t.receipt_total))}`] : [])
   const submit = async () => {
     setErr(null)
     try {
       const r = await mutate('receive_deliveries', { p_client_uuid: uuid(), p_token: auth.token, p_branch: auth.branchId, p_deliveries: filled.map((t) => ({
         supplier_id: t.supplier_id || null, reference_no: t.reference_no, payment_method: t.payment_method,
         received_at: new Date(received).toISOString(), occurred_at: deviceNow().toISOString(),
-        lines: used(t).map((l) => ({ item_id: l.item_id, qty: Number(l.qty), unit_price: Number(l.unit_price || 0), expiry_date: l.expiry_date || null })) })) },
+        lines: used(t).map((l) => { const it = items.find((x) => x.id === l.item_id); return { item_id: l.item_id,
+          qty: Number(l.qty) * entryUnit(it).f / Number(it?.count_unit_factor ?? 1), line_total: Number(l.amount || 0) } }) })) },
         { queueable: true, label: 'Delivery', branch_id: auth.branchId! })
       toast(r.queued ? 'Delivery saved offline — pending sync' : `Saved ${r.result.count} deliver${r.result.count === 1 ? 'y' : 'ies'} · ${peso(r.result.total)}`, 'ok')
       setTabs([blankTab()]); setCur(0); setReceived(localNow()); setConfirming(false)
@@ -247,37 +256,38 @@ export function DeliveryPage() {
           {tabs.length > 1 && <Button variant="ghost" onClick={() => { if (confirm('Remove this supplier tab?')) { setTabs(tabs.filter((_, j) => j !== cur)); setCur(0) } }}>Remove this tab</Button>}
         </div>
         <div className="grid sm:grid-cols-3 gap-3">
-          <Field label="Supplier"><select className={inputCls} value={tab.supplier_id} onChange={(e) => setTab({ supplier_id: e.target.value })}>
+          <Field label="Supplier"><select className={inputCls} value={tab.supplier_id} onChange={(e) => pickSupplier(e.target.value)}>
             <option value="">—</option>{suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
           <Field label="Reference / invoice no."><input className={inputCls} value={tab.reference_no} onChange={(e) => setTab({ reference_no: e.target.value })} /></Field>
           <Field label="Payment"><select className={inputCls} value={tab.payment_method} onChange={(e) => setTab({ payment_method: e.target.value })}>
             {[['cash', 'Cash'], ['gcash', 'GCash'], ['bank', 'Bank transfer'], ['terms', 'Terms (pay later)']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
         </div>
-        <div className="hidden sm:grid sm:grid-cols-[2fr_1fr_1fr_1fr_auto] gap-2 text-xs text-silver mb-1 px-1">
-          <span>Item</span><span>Quantity</span><span>Price per unit</span><span>Expiry date</span><span className="w-10" /></div>
+        <div className="hidden sm:grid sm:grid-cols-[2fr_1fr_1fr_auto] gap-2 text-xs text-silver mb-1 px-1">
+          <span>Item</span><span>Quantity</span><span>Amount (₱, from the receipt)</span><span className="w-10" /></div>
         {tab.lines.map((l, i) => {
           const it = items.find((x) => x.id === l.item_id)
-          const base = it && Number(l.qty) > 0 ? amount(Number(l.qty) * Number(it.count_unit_factor), it).main : ''
+          const { u } = entryUnit(it)
+          const per = it && Number(l.qty) > 0 && Number(l.amount) > 0 ? Number(l.amount) / (Number(l.qty) * entryUnit(it).f / Number(it.count_unit_factor)) : null
           return (
-            <div key={i} className="grid grid-cols-2 sm:grid-cols-[2fr_1fr_1fr_1fr_auto] gap-2 mb-3 items-start">
+            <div key={i} className="grid grid-cols-2 sm:grid-cols-[2fr_1fr_1fr_auto] gap-2 mb-3 items-start">
               <label className="col-span-2 sm:col-span-1"><span className="sm:hidden text-xs text-silver">Item</span>
                 <select className={inputCls} value={l.item_id} onChange={(e) => setLine(i, { item_id: e.target.value })}>
                   <option value="">Item…</option>{items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
-              <label><span className="sm:hidden text-xs text-silver">Quantity ({it?.count_unit ?? 'unit'})</span>
-                <input className={inputCls} inputMode="decimal" placeholder={`Qty (${it?.count_unit ?? 'unit'})`} value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} />
-                {base && it?.count_unit_factor != 1 && <span className="block text-xs text-gold-300 mt-1">= {base}</span>}</label>
-              <label><span className="sm:hidden text-xs text-silver">₱ per {it?.count_unit ?? 'unit'}</span>
-                <input className={inputCls} inputMode="decimal" placeholder={`₱ per ${it?.count_unit ?? 'unit'}`} value={l.unit_price} onChange={(e) => setLine(i, { unit_price: e.target.value })} /></label>
-              <label><span className="sm:hidden text-xs text-silver">Expiry date{it?.tracks_expiry ? ' (required)' : ''}</span>
-                <input className={`${inputCls} ${it?.tracks_expiry && !l.expiry_date && l.item_id ? '!border-warn' : ''}`} type="date" required={it?.tracks_expiry}
-                  value={l.expiry_date} onChange={(e) => setLine(i, { expiry_date: e.target.value })} />
-                <span className="block text-xs text-silver mt-1">{it ? (it.tracks_expiry ? 'Expiry required' : 'Expiry optional') : ''}</span></label>
+              <label><span className="sm:hidden text-xs text-silver">Quantity ({u})</span>
+                <input className={inputCls} inputMode="decimal" placeholder={`Qty (${u})`} value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} />
+                {it?.name === 'Eggs' && <span className="block text-xs text-silver mt-1">1 tray = 30 pcs</span>}</label>
+              <label><span className="sm:hidden text-xs text-silver">Amount (₱)</span>
+                <input className={inputCls} inputMode="decimal" placeholder="₱ amount" value={l.amount} onChange={(e) => setLine(i, { amount: e.target.value })} />
+                {per !== null && <span className="block text-xs text-silver mt-1">{peso(per)} per {it.count_unit}</span>}</label>
               <button className="min-h-12 px-3 text-red-300" aria-label="Remove line" onClick={() => setTab({ lines: tab.lines.filter((_, j) => j !== i) })}>✕</button>
             </div>
           )
         })}
         <div className="flex flex-wrap items-center gap-3 mt-3">
           <Button variant="ghost" onClick={() => setTab({ lines: [...tab.lines, blankLine()] })}>+ Line</Button>
+          <label className="flex items-center gap-2 text-sm">Receipt total ₱
+            <input className={`${inputCls} !w-32`} inputMode="decimal" value={tab.receipt_total} onChange={(e) => setTab({ receipt_total: e.target.value })} />
+            {tab.receipt_total.trim() !== '' && (Math.abs(Number(tab.receipt_total) - tabTotal(tab)) <= 0.5 ? <span className="text-emerald-300">✓ matches</span> : <span className="text-red-300">doesn't match</span>)}</label>
           <span className="ml-auto text-sm text-silver">This supplier <strong className="text-[#ece6da]">{peso(tabTotal(tab))}</strong></span>
           <span className="text-lg">All suppliers <strong>{peso(grand)}</strong></span>
           <Button variant="gold" disabled={!nLines} onClick={() => setConfirming(true)}>Save delivery</Button>
@@ -310,7 +320,7 @@ export function PrepPage() {
   const [recipe, setRecipe] = useState<any>(null)
   const [output, setOutput] = useState('')
   const outItem = recipe ? items.get(recipe.output_item_id) : null
-  const factor = outItem ? Number(outItem.count_unit_factor) : 1
+  const factor = outItem ? entryUnit(outItem).f : 1   // DELIV-2: weighed output typed in grams
   const scale = recipe && output ? (Number(output) * factor) / Number(recipe.standard_output_qty) : 0
   return (
     <div>
@@ -320,7 +330,7 @@ export function PrepPage() {
           <h3 className="font-bold mb-3">Recipe</h3>
           <div className="grid sm:grid-cols-2 gap-2">
             {recipes.map((r) => (
-              <button key={r.id} onClick={() => { setRecipe(r); setOutput(String(Number(r.standard_output_qty) / Number(items.get(r.output_item_id)?.count_unit_factor ?? 1))) }}
+              <button key={r.id} onClick={() => { setRecipe(r); setOutput(String(Math.round(Number(r.standard_output_qty) / entryUnit(items.get(r.output_item_id)).f * 100) / 100)) }}
                 className={`rounded-xl border p-3 text-left transition ${recipe?.id === r.id ? 'border-gold-400 bg-gold-400/10' : 'border-charcoal-700 bg-charcoal-800 hover:border-charcoal-600'}`}>
                 <div className="font-semibold">{items.get(r.output_item_id)?.name}</div><div className="text-xs text-silver">{r.notes}</div>
               </button>
@@ -329,7 +339,7 @@ export function PrepPage() {
         </Card>
         {recipe && <Card>
           <h3 className="font-bold mb-3">{outItem?.name}</h3>
-          <Field label={['kg', 'L', 'g', 'ml'].includes(outItem?.count_unit) ? `Actual output weight (${outItem?.count_unit})` : `Actual output (${outItem?.count_unit}s made)`} hint={['kg', 'L', 'g', 'ml'].includes(outItem?.count_unit) ? 'Weigh marinated meats with sauce.' : 'Count what you made.'}><input className={inputCls} inputMode="decimal" value={output} onChange={(e) => setOutput(e.target.value)} /></Field>
+          <Field label={['kg', 'L'].includes(outItem?.count_unit) ? `Actual output weight (${entryUnit(outItem).u})` : `Actual output (${outItem?.count_unit}s made)`} hint={['kg', 'L'].includes(outItem?.count_unit) ? 'Weigh marinated meats with sauce.' : 'Count what you made.'}><input className={inputCls} inputMode="decimal" value={output} onChange={(e) => setOutput(e.target.value)} /></Field>
           <p className="text-sm text-silver mb-2">Inputs deducted (scaled to actual output):</p>
           {recipe.inputs.map((x: any) => {
             const it = items.get(x.item_id)
@@ -338,7 +348,7 @@ export function PrepPage() {
           <Button variant="gold" className="w-full mt-4" disabled={!Number(output)} onClick={() =>
             mutate('run_production', { p_client_uuid: uuid(), p_token: auth.token, p_branch: auth.branchId, p_recipe_id: recipe.id,
               p_output_qty: Number(output) * factor, p_occurred_at: deviceNow().toISOString() }, { queueable: true, label: 'Prep run', branch_id: auth.branchId! })
-              .then((r) => toast(r.queued ? 'Prep saved offline' : `Prep logged · cost ${peso(r.result.unit_cost * factor)}/${outItem?.count_unit}`, 'ok'))
+              .then((r) => toast(r.queued ? 'Prep saved offline' : `Prep logged · cost ${peso(r.result.unit_cost * Number(outItem?.count_unit_factor ?? 1))}/${outItem?.count_unit}`, 'ok'))
               .catch((e) => toast(e.message, 'error'))}>Log prep run</Button>
         </Card>}
       </div>
