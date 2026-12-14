@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { getBackend, isOfflineError, RpcError, setStaffToken } from './backend'
 import i18n from './i18n'
 
-export type Role = 'owner' | 'admin' | 'manager' | 'cashier' | 'dispatch' | 'kitchen' | 'server' | 'utility'
+export type Role = 'owner' | 'admin' | 'manager' | 'supervisor' | 'cashier' | 'dispatch' | 'kitchen' | 'server' | 'utility'
 type Branch = { id: string; code: string; name: string; role?: Role; roles?: Role[] }
 type Who =
   | { mode: 'none' }

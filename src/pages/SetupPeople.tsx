@@ -13,7 +13,7 @@ const STAFF_ROLES: [Role, string][] = [
   ['utility', 'Utility (time clock only)'],
 ]
 const LOGIN_ROLES: Role[] = ['owner', 'admin', 'manager']
-const roleLabel = (r: string) => r.charAt(0).toUpperCase() + r.slice(1)
+const roleLabel = (r: string) => r === 'supervisor' ? 'Assistant manager' : r.charAt(0).toUpperCase() + r.slice(1)
 
 type Person = {
   id: string; full_name: string; phone: string | null; email: string | null; language: string; roles: Role[]; role: Role
@@ -29,7 +29,7 @@ export function PeopleAdmin() {
   const [inviteFor, setInviteFor] = useState<Partial<Person> | null>(null)
   const isOwner = auth.roles.includes('owner') || auth.roles.includes('admin')
   const isAdmin = auth.roles.includes('admin')
-  const grantable: [Role, string][] = [...STAFF_ROLES, ...(isOwner ? [['manager', 'Manager'] as [Role, string]] : []),
+  const grantable: [Role, string][] = [...STAFF_ROLES, ...(isOwner ? [['manager', 'Manager'] as [Role, string], ['supervisor', 'Assistant manager (approves manager PIN only, no reports)'] as [Role, string]] : []),
     ...(isAdmin ? [['owner', 'Owner'], ['admin', 'Admin']] as [Role, string][] : [])]
   const act = (name: string, args: Record<string, unknown>, ok: string) =>
     mutate(name, { p_branch: auth.branchId, ...args }).then(() => { toast(ok, 'ok'); people.refetch() }).catch((e) => toast(e.message, 'error'))
