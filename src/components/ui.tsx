@@ -190,8 +190,8 @@ function ManagerPinDialog({ reason, onDone }: { reason: string; onDone: (t: stri
   const [err, setErr] = useState('')
   if (managers === null && auth.who.mode === 'device') {
     const deviceId = auth.who.device.id
-    getBackend().then((b) => b.rpc('list_device_staff', { p_device_id: deviceId }))
-      .then((list: any[]) => { const m = list.filter((s) => ['manager', 'owner', 'admin'].includes(s.role)); setManagers(m); setMgr(m[0]?.id ?? '') })
+    getBackend().then((b) => b.rpc('list_device_approvers', { p_device_id: deviceId }))
+      .then((m: any[]) => { setManagers(m); setMgr(m[0]?.id ?? '') })
       .catch(() => setManagers([]))
   }
   return (
@@ -199,6 +199,7 @@ function ManagerPinDialog({ reason, onDone }: { reason: string; onDone: (t: stri
       <p className="mb-4 text-silver">{reason}</p>
       {auth.who.mode !== 'device' ? <p className="text-amber-300">Overrides are entered on a shared device.</p> : (
         <>
+          {managers !== null && managers.length === 0 && <p className="text-amber-300 text-sm mb-3">No manager, owner or admin has a PIN yet. Set one in Setup → People.</p>}
           <Field label="Manager">
             <select className={inputCls} value={mgr} onChange={(e) => setMgr(e.target.value)}>
               {(managers ?? []).map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}
