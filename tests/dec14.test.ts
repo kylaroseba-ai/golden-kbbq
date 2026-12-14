@@ -127,3 +127,18 @@ describe('CLOCK-HIDE-1 and BILL-SLIP-2', () => {
     expect(Number((await t.one<any>(`select pax_count from session_pax where session_id = $1 and discount_type_id = $2`, [sid, ids.senior])).pax_count)).toBe(1)
   })
 })
+
+describe('TAKEOUT-DISC-1 discount per item', () => {
+  it('re-prices one item with a discount; the unlimited package line is refused', async () => {
+    const { ben, sid } = await openTable('5')
+    const addon = await t.one<any>(`select id from menu_items where branch_id = $1 and is_active and item_type not in ('unli_package','fee') and coalesce(choice_grams, 0) = 0 and price > 0 and not lunch_only order by price desc limit 1`, [ids.candon])
+    await t.rpc(ids.phone1.auth, 'post_order_lines', { p_client_uuid: uuid(), p_token: ben, p_session_id: sid, p_lines: [{ menu_item_id: addon.id, qty: 1 }] })
+    const l = await t.one<any>(`select id, net_amount from order_lines where session_id = $1 and menu_item_id = $2 and status = 'active'`, [sid, addon.id])
+    await t.rpc(ids.phone1.auth, 'set_line_discount', { p_client_uuid: uuid(), p_token: ben, p_line_id: l.id, p_discount_type_id: ids.senior })
+    const l2 = await t.one<any>(`select net_amount, discount_type_id from order_lines where id = $1`, [l.id])
+    expect(l2.discount_type_id).toBe(ids.senior)
+    expect(Number(l2.net_amount)).toBeLessThan(Number(l.net_amount))
+    const pkg = await t.one<any>(`select id from order_lines where session_id = $1 and menu_item_id = $2 and status = 'active'`, [sid, ids.unliPork])
+    await expectCode(t.rpc(ids.phone1.auth, 'set_line_discount', { p_client_uuid: uuid(), p_token: ben, p_line_id: pkg.id, p_discount_type_id: ids.senior }), 'BAD_INPUT')
+  })
+})
