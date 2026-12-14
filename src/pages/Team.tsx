@@ -18,7 +18,12 @@ export function TimeClock() {
   const me = useRpc<any>('get_my_time', { p_token: auth.token, p_branch: auth.branchId }, { refetchInterval: 30_000, cache: true })
   const att = useRpc<any[]>('get_my_attendance', { p_token: auth.token, p_branch: auth.branchId, p_days: 14 }, { cache: true })
   const [busy, setBusy] = useState(false)
+  const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { enabled: !!auth.branchId, cache: true, staleTime: 60_000 })
   const d = me.data
+  if (boot.data?.settings?.pin_clock_disabled) return (
+    <div><PageHeader title="Time clock" />
+      <Card><p className="text-lg">Time in, breaks and time out are on the <b>fingerprint scanner</b> at the restaurant.</p>
+        <p className="text-sm text-silver mt-2">Your hours show up on the schedule once the scanner sends them.</p></Card></div>)
   if (!d) return <ErrorBox error={me.error ?? new Error('Loading…')} />
   const first = (d.user?.full_name ?? '').split(' ')[0]
   const since = d.since ? new Date(d.since) : null

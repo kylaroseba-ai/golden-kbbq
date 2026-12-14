@@ -700,21 +700,30 @@ export function PrintBillButton({ s, big }: { s: any; big?: boolean }) {
   const auth = useAuth()
   const toast = useToast()
   const [busy, setBusy] = useState(false)
+  const qc = useQueryClient()
+  const [ask, setAsk] = useState(false)
   const branchName = auth.branches.find((b: any) => b.id === auth.branchId)?.name ?? ''
   const print = async () => {
     setBusy(true)
     try {
+      // the table as it is now (guest types may have just changed)
+      const fresh = await (await getBackend()).rpc('get_session', { p_session_id: s.id }).catch(() => s)
       await mutate('enqueue_print', { p_token: auth.token, p_branch: auth.branchId, p_kind: 'bill', p_ref_id: s.id,
-        p_payload: billPayload(s, branchName, deviceNow()) })
+        p_payload: billPayload(fresh ?? s, branchName, deviceNow()) })
       toast('Bill sent to the receipt printer', 'ok')
+      qc.invalidateQueries()
     } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
   }
-  return <Button big={big} disabled={busy} onClick={print}>{busy ? 'Sending…' : 'Print bill'}</Button>
+  // BILL-SLIP-2: ask about discounts first, so the slip shows the real total to pay
+  return <>
+    <Button big={big} disabled={busy} onClick={() => (s.package_id && (s.pax ?? []).length ? setAsk(true) : print())}>{busy ? 'Sending…' : 'Print bill'}</Button>
+    {ask && <DiscountStep s={s} printing onClose={() => setAsk(false)} onDone={() => { setAsk(false); print() }} />}
+  </>
 }
 
 // DISC-SWAP-1: at bill-out the cashier asks about Senior/PWD (and other) IDs and moves guests between types.
 // Same guests, so the total stays; no kitchen ticket, no stock change. The ID name and number are asked at payment.
-function DiscountStep({ s, onClose, onDone }: { s: any; onClose: () => void; onDone: () => void }) {
+function DiscountStep({ s, onClose, onDone, printing }: { s: any; onClose: () => void; onDone: () => void; printing?: boolean }) {
   const auth = useAuth()
   const toast = useToast()
   const askPin = useManagerPin()
@@ -764,7 +773,7 @@ function DiscountStep({ s, onClose, onDone }: { s: any; onClose: () => void; onD
           </span>
         </div>))}
       {total !== total0 && <p className="text-sm text-warn mt-3">Guests must stay {total0} (now {total}). Take one away from Regular when you add a Senior/PWD.</p>}
-      <Button variant="gold" className="w-full mt-4" disabled={busy || total !== total0} onClick={go}>{changed ? 'Save and continue' : 'No discounts · Continue'}</Button>
+      <Button variant="gold" className="w-full mt-4" disabled={busy || total !== total0} onClick={go}>{changed ? (printing ? 'Save and print' : 'Save and continue') : (printing ? 'No discounts · Print' : 'No discounts · Continue')}</Button>
     </Modal>
   )
 }

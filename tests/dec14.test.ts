@@ -116,3 +116,14 @@ describe('RETURN-1 returned portions', () => {
     await expectCode(t.rpc(ids.kitchenTab.auth, 'return_ticket_line', { p_token: rico, p_line_id: l.id, p_count: Number(l.qty) }), 'BAD_INPUT')
   })
 })
+
+describe('CLOCK-HIDE-1 and BILL-SLIP-2', () => {
+  it('with the scanner as the only clock, app clock-in is refused; servers can change guest types', async () => {
+    const ben = await t.pin(ids.phone1, ids.server1)
+    await t.db.query(`update branches set settings = settings || '{"pin_clock_disabled": true}'::jsonb where id = $1`, [ids.candon])
+    await expectCode(t.rpc(ids.phone1.auth, 'clock_event', { p_client_uuid: uuid(), p_token: ben, p_branch: ids.candon, p_kind: 'in' }), 'USE_SCANNER')
+    const { sid } = await openTable('5')
+    await t.rpc(ids.phone1.auth, 'swap_guest_type', { p_client_uuid: uuid(), p_token: ben, p_session_id: sid, p_from: ids.regular, p_to: ids.senior, p_count: 1 })
+    expect(Number((await t.one<any>(`select pax_count from session_pax where session_id = $1 and discount_type_id = $2`, [sid, ids.senior])).pax_count)).toBe(1)
+  })
+})
