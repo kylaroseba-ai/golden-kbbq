@@ -60,6 +60,9 @@ export function PeopleAdmin() {
                   {p.email && <Pill tone={p.has_login ? 'ok' : 'warn'}>{p.has_login ? `Login: ${p.email}` : `Invited: ${p.email}`}</Pill>}
                 </div>
               </div>
+              {p.id === auth.userId && <div className="flex flex-wrap gap-2">
+                <Button onClick={() => setPinFor(p)}>{p.has_pin ? 'Reset my PIN' : 'Set my PIN'}</Button>
+              </div>}
               {manageable && <div className="flex flex-wrap gap-2">
                 <Button onClick={() => setEdit(p)}>Edit</Button>
                 <Button onClick={() => setPinFor(p)}>{p.has_pin ? 'Reset PIN' : 'Set PIN'}</Button>
