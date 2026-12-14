@@ -422,3 +422,23 @@ describe('PIN-APPROVE-1 approvers list', () => {
     expect(v.ok).toBe(true)
   })
 })
+
+describe('SUPERVISOR-1 assistant manager', () => {
+  it('approves manager-PIN actions but cannot open manager data; stays a cashier', async () => {
+    const t = await makeDb()
+    await t.db.query(`insert into user_branch_roles(user_id, branch_id, role) values ($1, $2, 'supervisor')`, [ids.cashier.id, ids.candon])
+    const list = await t.rpc(ids.phone1.auth, 'list_device_approvers', { p_device_id: ids.phone1.id })
+    const me = list.find((x: any) => x.id === ids.cashier.id)
+    expect(me?.role).toBe('cashier')
+    const staff = await t.rpc(ids.phone1.auth, 'list_device_staff', { p_device_id: ids.phone1.id })
+    expect(staff.find((x: any) => x.id === ids.cashier.id)?.role).toBe('cashier')
+    // a PIN override token from the supervisor is accepted
+    const tok = await t.pin(ids.counter, ids.cashier)
+    const v = await t.rpc(ids.counter.auth, 'verify_pin', { p_device_id: ids.counter.id, p_user_id: ids.cashier.id, p_pin: ids.cashier.pin, p_purpose: 'override' })
+    expect(v.ok).toBe(true)
+    const r = await t.rpc(ids.counter.auth, 'open_drawer', { p_token: tok, p_branch: ids.candon, p_reason: 'change for 1000', p_override: v.token })
+    expect(r.id).toBeTruthy()
+    // no manager data
+    await expect(t.rpc(ids.counter.auth, 'list_people', { p_branch: ids.candon }, tok)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+  })
+})
