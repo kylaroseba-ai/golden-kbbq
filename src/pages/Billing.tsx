@@ -121,13 +121,13 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
                 <b>Check {c.label}</b> · {peso(c.total)}{c.status === 'closed' ? <span className="text-ok"> · paid</span> : ''}</button>))}</div>
           </div>)}
         <div className="flex flex-wrap gap-2">
-          <Button variant="gold" big onClick={() => (s.package_id && (s.pax ?? []).length ? setAskDisc(true) : prepare())}>Bill out{s.check_label ? ` check ${s.check_label}` : ''}</Button>
+          <Button variant="gold" big onClick={() => (needsDiscStep(s) ? setAskDisc(true) : prepare())}>Bill out{s.check_label ? ` check ${s.check_label}` : ''}</Button>
           <Button big onClick={() => setSplitting(true)}>Split bill</Button>
           {s.parent_session_id && <Button big onClick={() => { if (confirm(`Put check ${s.check_label} back on the main check?`)) mutate('merge_check', { p_token: auth.token, p_check_id: s.id })
             .then((r: any) => { toast('Merged back', 'ok'); nav(`/session/${r.result.id}`) }).catch((e) => toast(e.message, 'error')) }}>Merge back</Button>}
           <PrintBillButton s={s} big />
         </div>
-        {askDisc && <DiscountStep s={s} onClose={() => setAskDisc(false)} onDone={() => { setAskDisc(false); qc.invalidateQueries(); prepare() }} />}
+        {askDisc && <AnyDiscounts s={s} onClose={() => setAskDisc(false)} onDone={() => { setAskDisc(false); qc.invalidateQueries(); prepare() }} />}
         {splitting && <SplitDialog s={s} onClose={() => setSplitting(false)} onDone={(id) => { setSplitting(false); qc.invalidateQueries(); nav(`/session/${id}`) }} />}
         <ErrorBox error={err} />
       </Card>
@@ -717,8 +717,8 @@ export function PrintBillButton({ s, big }: { s: any; big?: boolean }) {
   }
   // BILL-SLIP-2: ask about discounts first, so the slip shows the real total to pay
   return <>
-    <Button big={big} disabled={busy} onClick={() => (s.package_id && (s.pax ?? []).length ? setAsk(true) : print())}>{busy ? 'Sending…' : 'Print bill'}</Button>
-    {ask && <DiscountStep s={s} printing onClose={() => setAsk(false)} onDone={() => { setAsk(false); print() }} />}
+    <Button big={big} disabled={busy} onClick={() => (needsDiscStep(s) ? setAsk(true) : print())}>{busy ? 'Sending…' : 'Print bill'}</Button>
+    {ask && <AnyDiscounts s={s} printing onClose={() => setAsk(false)} onDone={() => { setAsk(false); print() }} />}
   </>
 }
 
@@ -791,6 +791,55 @@ function DiscountStep({ s, onClose, onDone, printing }: { s: any; onClose: () =>
       </label>}
       {total !== total0 && <p className="text-sm text-warn mt-3">Guests must stay {total0} (now {total}). Take one away from Regular when you add a Senior/PWD.</p>}
       <Button variant="gold" className="w-full mt-4" disabled={busy || total !== total0} onClick={go}>{changed ? (printing ? 'Save and print' : 'Save and continue') : (printing ? 'No discounts · Print' : 'No discounts · Continue')}</Button>
+    </Modal>
+  )
+}
+
+// TAKEOUT-DISC-1: unlimited tables pick guest types; take-out (no package) picks a discount per item
+const needsDiscStep = (s: any) => (s.package_id && (s.pax ?? []).length > 0) || (!s.package_id && (s.lines ?? []).some((l: any) => l.status === 'active'))
+function AnyDiscounts(props: { s: any; onClose: () => void; onDone: () => void; printing?: boolean }) {
+  return props.s.package_id ? <DiscountStep {...props} /> : <LineDiscountStep {...props} />
+}
+function LineDiscountStep({ s, onClose, onDone, printing }: { s: any; onClose: () => void; onDone: () => void; printing?: boolean }) {
+  const auth = useAuth()
+  const toast = useToast()
+  const askPin = useManagerPin()
+  const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, staleTime: 60_000 })
+  const types: any[] = (boot.data?.discount_types ?? []).filter((d: any) => d.group_min_pax == null && d.is_active !== false)
+  const plainId = types.find((d) => d.kind === 'none')?.id ?? ''
+  const lines: any[] = (s.lines ?? []).filter((l: any) => l.status === 'active')
+  const start: Record<string, string> = Object.fromEntries(lines.map((l) => [l.id, l.discount_type_id ?? plainId]))
+  const [pick, setPick] = useState<Record<string, string>>(start)
+  const [busy, setBusy] = useState(false)
+  const changed = lines.filter((l) => pick[l.id] !== start[l.id])
+  const go = async () => {
+    if (!changed.length) return onDone()
+    setBusy(true)
+    try {
+      for (const l of changed) {
+        const call = (ov: string | null) => mutate('set_line_discount', { p_client_uuid: uuid(), p_token: auth.token, p_line_id: l.id,
+          p_discount_type_id: pick[l.id] || null, p_override: ov })
+        try { await call(null) } catch (e: any) {
+          if (e.code !== 'NEEDS_MANAGER') throw e
+          const tok = await askPin(e.message); if (!tok) return
+          await call(tok)
+        }
+      }
+      toast('Discounts updated', 'ok')
+      onDone()
+    } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+  return (
+    <Modal open onClose={onClose} title="Any discounts?">
+      <p className="text-sm text-silver mb-3">Ask the customer: Senior Citizen or PWD ID? Pick the discount for each item. The ID name and number are asked at payment.</p>
+      {lines.map((l) => (
+        <div key={l.id} className="flex items-center justify-between gap-3 py-2 border-b border-charcoal-800">
+          <span className="flex-1 min-w-0">{Number(l.qty)}× {l.name}</span>
+          <select className={`${inputCls} !w-44 !min-h-10 text-sm`} value={pick[l.id] ?? ''} onChange={(e) => setPick({ ...pick, [l.id]: e.target.value })}>
+            {types.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+        </div>))}
+      <Button variant="gold" className="w-full mt-4" disabled={busy} onClick={go}>{changed.length ? (printing ? 'Save and print' : 'Save and continue') : (printing ? 'No discounts · Print' : 'No discounts · Continue')}</Button>
     </Modal>
   )
 }
