@@ -8,7 +8,7 @@ import { mutate, uuid } from '../lib/outbox'
 import { dateTime, manilaDate, peso, time } from '../lib/format'
 import { BackLink, Button, Card, ErrorBox, Field, Modal, PageHeader, inputCls, useManagerPin, useToast } from '../components/ui'
 import { CashEndorsement, DENOMS, DayEndorsement, MOVE, denomLabel } from './CashEndorsement'
-import { RECEIPT_FOOTER, endorsementPayload, receiptPayload, shiftReportPayload } from '../lib/printLayout'
+import { RECEIPT_FOOTER, billPayload, endorsementPayload, receiptPayload, shiftReportPayload } from '../lib/printLayout'
 import { BridgeBanner, useBridge } from './Bridge'
 
 const METHODS = [['cash', 'Cash'], ['gcash', 'GCash'], ['maya', 'Maya'], ['card', 'Card'], ['bank', 'Bank transfer']] as const
@@ -124,7 +124,7 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
           <Button big onClick={() => setSplitting(true)}>Split bill</Button>
           {s.parent_session_id && <Button big onClick={() => { if (confirm(`Put check ${s.check_label} back on the main check?`)) mutate('merge_check', { p_token: auth.token, p_check_id: s.id })
             .then((r: any) => { toast('Merged back', 'ok'); nav(`/session/${r.result.id}`) }).catch((e) => toast(e.message, 'error')) }}>Merge back</Button>}
-          <Button big onClick={() => window.print()}>Print bill (not an invoice)</Button>
+          <PrintBillButton s={s} big />
         </div>
         {splitting && <SplitDialog s={s} onClose={() => setSplitting(false)} onDone={(id) => { setSplitting(false); qc.invalidateQueries(); nav(`/session/${id}`) }} />}
         <ErrorBox error={err} />
@@ -686,4 +686,21 @@ function ReceiptPrint({ d, invoiceId }: { d: any; invoiceId: string }) {
       </div>
     </div>
   )
+}
+
+/** BILL-SLIP-1: print the bill slip on the receipt printer (through the Bridge). The table stays open. */
+export function PrintBillButton({ s, big }: { s: any; big?: boolean }) {
+  const auth = useAuth()
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  const branchName = auth.branches.find((b: any) => b.id === auth.branchId)?.name ?? ''
+  const print = async () => {
+    setBusy(true)
+    try {
+      await mutate('enqueue_print', { p_token: auth.token, p_branch: auth.branchId, p_kind: 'bill', p_ref_id: s.id,
+        p_payload: billPayload(s, branchName, deviceNow()) })
+      toast('Bill sent to the receipt printer', 'ok')
+    } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+  return <Button big={big} disabled={busy} onClick={print}>{busy ? 'Sending…' : 'Print bill'}</Button>
 }

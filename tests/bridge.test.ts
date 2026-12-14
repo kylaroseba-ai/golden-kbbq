@@ -322,3 +322,23 @@ describe('ZK-CLOSE-1', () => {
     expect((await t.one<any>(`select result from zk_scans where zk_number = 4`)).result).toBe('duplicate')
   })
 })
+
+describe('BILL-SLIP-1 bill slip before bill-out', () => {
+  it('a server or cashier prints the bill of an open table; no drawer, table stays open; not after payment', async () => {
+    const ben = await t.pin(ids.phone1, ids.server1)
+    const tid = (await t.one<{ id: string }>(`select id from dining_tables where branch_id = $1 and label = '5'`, [ids.candon])).id
+    const sid = uuid()
+    await t.rpc(ids.phone1.auth, 'open_session', { p_client_uuid: uuid(), p_token: ben, p_branch: ids.candon, p_session_id: sid,
+      p_table_ids: [tid], p_package_id: ids.unliPork, p_pax: [{ discount_type_id: ids.regular, pax_count: 2 }], p_override: null })
+    const j = await t.rpc(ids.phone1.auth, 'enqueue_print', { p_token: ben, p_branch: ids.candon, p_kind: 'bill', p_ref_id: sid, p_payload: receipt })
+    expect(j.open_drawer).toBe(false)
+    const carlo = await t.pin(ids.counter, ids.cashier)
+    await t.rpc(ids.counter.auth, 'enqueue_print', { p_token: carlo, p_branch: ids.candon, p_kind: 'bill', p_ref_id: sid, p_payload: receipt })
+    expect((await t.one<any>(`select count(*)::int n from print_jobs where kind = 'bill' and ref_id = $1 and not open_drawer`, [sid])).n).toBe(2)
+    expect((await t.one<any>(`select status from table_sessions where id = $1`, [sid])).status).toBe('open')
+    await t.one(`update table_sessions set status = 'closed' where id = $1 returning id`, [sid])   // paid
+    await expectCode(t.rpc(ids.phone1.auth, 'enqueue_print', { p_token: ben, p_branch: ids.candon, p_kind: 'bill', p_ref_id: sid, p_payload: receipt }), 'NOT_FOUND')
+    // servers still can't print receipts
+    await expectCode(t.rpc(ids.phone1.auth, 'enqueue_print', { p_token: ben, p_branch: ids.candon, p_kind: 'test', p_ref_id: null, p_payload: receipt }), 'FORBIDDEN')
+  })
+})

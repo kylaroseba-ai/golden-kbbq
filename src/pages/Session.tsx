@@ -7,7 +7,7 @@ import { deviceNow, useNow, useOnline, useRpc, useWakeLock } from '../lib/hooks'
 import { localDb, mutate, uuid } from '../lib/outbox'
 import { mmss, peso, qty, time } from '../lib/format'
 import { displayStatus } from './Manage'
-import { Billing } from './Billing'
+import { Billing, PrintBillButton } from './Billing'
 import { Button, Card, ErrorBox, Field, Modal, Pill, Tabs, inputCls, useManagerPin, useToast } from '../components/ui'
 
 export function SessionPage() {
@@ -58,6 +58,7 @@ export function SessionView({ id, embedded, onClose }: { id: string; embedded?: 
       </div>
       {total && left !== null && <div className="h-1.5 rounded-full bg-charcoal-700 overflow-hidden mt-3 mb-4"><div className={`h-full ${left < 15 * 60_000 ? 'bg-warn' : 'bg-gold-400'}`} style={{ width: `${Math.max(0, Math.min(100, (1 - left / total) * 100))}%` }} /></div>}
       {s.status !== 'open' && <div className="rounded-xl bg-info-bg text-info p-3 mb-4 text-sm">This table is {s.status}.</div>}
+      {!canBill && ['open', 'billing'].includes(s.status) && (s.lines ?? []).length > 0 && <div className="mb-3"><PrintBillButton s={s} /></div>}
       <div className="mb-4 mt-3"><Tabs value={current} onChange={setTab} items={[...(hasRefills ? [['refill', t('refill')]] : []), ['order', t('order')], ...(canBill ? [['bill', t('bill')]] : [])] as any} /></div>
       {guests && <GuestsDialog s={s} onClose={() => { setGuests(false); session.refetch() }} />}
       {current === 'refill' ? <RefillPanel s={s} now={now} compact={embedded} /> : current === 'bill' ? <Billing s={s} compact={embedded} /> : <OrderPanel s={s} compact={embedded} />}
