@@ -12,7 +12,7 @@ describe('80 mm print layout', () => {
   })
   it('receipt: no logo, NOT AN OFFICIAL RECEIPT, reprint marked, every line fits', () => {
     const d = { bill_no: 'T-000123', table_label: '7', pax: 2, server: 'Ben', cashier: 'Carlo', branch: { name: 'Golden Korean BBQ — Taft' },
-      invoice: { issued_at: '2026-12-07T11:00:00Z', total: 1298, status: 'issued' },
+      invoice: { issued_at: '2026-12-07T11:00:00Z', total: 1298, status: 'issued', vatable_sales: 1158.93, vat_amount: 139.07, vat_exempt_sales: 0 },
       lines: [{ status: 'active', name: 'Unlimited Korean Grill', qty: 2, unit_price: 649, gross_amount: 1298, discount_amount: 0 }],
       payments: [{ method: 'cash', amount: 1298, tendered: 1500, change: 202 }] }
     const p = receiptPayload(d, true)
@@ -22,5 +22,8 @@ describe('80 mm print layout', () => {
     expect(text.some((t) => t.includes('GOLDEN KOREAN BBQ - TAFT'))).toBe(true)
     expect(text.every((t) => t.length <= WIDTH)).toBe(true)
     expect(text.some((t) => t.startsWith('Change') && t.endsWith('202.00'))).toBe(true)
+    // RCPT-VAT-1
+    expect(text.some((t) => t.includes('VAT 12% (included)') && t.endsWith('139.07'))).toBe(true)
+    expect(text.some((t) => t.includes('VATable sales') && t.endsWith('1,158.93'))).toBe(true)
   })
 })

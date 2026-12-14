@@ -155,6 +155,7 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
               <Button disabled={busy} onClick={toggleGroup}>{groupOn ? 'Remove' : 'Apply group discount'}</Button>
             </div>
           </div>)}
+        <div className="mt-4"><PrintBillButton s={s} /></div>
         <Button className="mt-4" onClick={async () => { await mutate('reopen_session', { p_token: auth.token, p_session_id: s.id }).catch((e) => toast(e.message, 'error')); setTotals(null) }}>Reopen table</Button>
       </Card>
       <Card>
@@ -735,11 +736,21 @@ function DiscountStep({ s, onClose, onDone, printing }: { s: any; onClose: () =>
   const [busy, setBusy] = useState(false)
   const total0 = Object.values(start).reduce((a, b) => a + b, 0)
   const total = Object.values(counts).reduce((a, b) => a + b, 0)
-  const changed = types.some((d) => (counts[d.id] ?? 0) !== (start[d.id] ?? 0))
+  // GROUP-SLIP-1: the group discount (only guests with no other discount count) can be set here too
+  const tiers: any[] = (boot.data?.discount_types ?? []).filter((d: any) => d.group_min_pax != null && d.is_active !== false)
+    .sort((a: any, b: any) => Number(b.group_min_pax) - Number(a.group_min_pax))
+  const groupWas = (s.lines ?? []).some((l: any) => l.status === 'active' && /^Group /.test(l.discount_name ?? ''))
+  const [group, setGroup] = useState(groupWas)
+  const plainId = types.find((d) => d.kind === 'none')?.id
+  const plain = plainId ? (counts[plainId] ?? 0) + (groupWas ? Object.entries(start).filter(([k]) => !types.some((d) => d.id === k)).reduce((a, [, v]) => a + v, 0) : 0) : 0
+  const tier = tiers.find((d) => Number(d.group_min_pax) <= plain)
+  const typesChanged = types.some((d) => (counts[d.id] ?? 0) !== (start[d.id] ?? 0))
+  const changed = typesChanged || group !== groupWas
   const go = async () => {
     if (!changed) return onDone()
     setBusy(true)
     try {
+      if (groupWas && (typesChanged || !group)) await mutate('set_group_discount', { p_token: auth.token, p_session_id: s.id, p_on: false })
       const less = types.map((d) => ({ id: d.id, n: (start[d.id] ?? 0) - (counts[d.id] ?? 0) })).filter((x) => x.n > 0)
       const more = types.map((d) => ({ id: d.id, n: (counts[d.id] ?? 0) - (start[d.id] ?? 0) })).filter((x) => x.n > 0)
       for (const to of more) {
@@ -756,7 +767,8 @@ function DiscountStep({ s, onClose, onDone, printing }: { s: any; onClose: () =>
           from.n -= n; to.n -= n
         }
       }
-      toast('Guest types updated', 'ok')
+      if (group && (typesChanged || !groupWas)) await mutate('set_group_discount', { p_token: auth.token, p_session_id: s.id, p_on: true })
+      toast('Discounts updated', 'ok')
       onDone()
     } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
   }
@@ -772,6 +784,11 @@ function DiscountStep({ s, onClose, onDone, printing }: { s: any; onClose: () =>
             <Button onClick={() => setCounts({ ...counts, [d.id]: (counts[d.id] ?? 0) + 1 })}>+</Button>
           </span>
         </div>))}
+      {tiers.length > 0 && <label className={`flex items-center gap-3 mt-3 rounded-xl border p-3 ${tier ? 'border-charcoal-600' : 'border-charcoal-800 text-silver'}`}>
+        <input type="checkbox" className="size-5" checked={group && !!tier} disabled={!tier} onChange={(e) => setGroup(e.target.checked)} />
+        <span className="flex-1">Group discount{tier ? ` · ${plain} guests → ${tier.name}` : ` (from ${tiers[tiers.length - 1].group_min_pax} guests with no other discount)`}
+          <span className="block text-xs text-silver">Counts only Regular guests. Senior/PWD, kids… keep their own discount.</span></span>
+      </label>}
       {total !== total0 && <p className="text-sm text-warn mt-3">Guests must stay {total0} (now {total}). Take one away from Regular when you add a Senior/PWD.</p>}
       <Button variant="gold" className="w-full mt-4" disabled={busy || total !== total0} onClick={go}>{changed ? (printing ? 'Save and print' : 'Save and continue') : (printing ? 'No discounts · Print' : 'No discounts · Continue')}</Button>
     </Modal>
