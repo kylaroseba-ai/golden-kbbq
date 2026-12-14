@@ -66,6 +66,31 @@ export function receiptPayload(d: any, reprint: boolean): Payload {
   return { width: WIDTH, lines: out }
 }
 
+/** BILL-SLIP-1: the bill handed to the table before bill-out (from the open session). Not a receipt. */
+export const BILL_FOOTER = 'Senior/PWD and other discounts are applied when you pay. Please ask for your Official Receipt. Thank you!'
+export function billPayload(s: any, branchName: string, at: Date = new Date()): Payload {
+  const lines = (s.lines ?? []).filter((l: any) => l.status === 'active')
+  const gross = lines.reduce((a: number, l: any) => a + Number(l.gross_amount), 0)
+  const net = lines.reduce((a: number, l: any) => a + Number(l.net_amount), 0)
+  const branch = String(branchName ?? '').replace(/^Golden (Korean BBQ|Baboy) — /, '').toUpperCase()
+  const table = /^Take-out/.test(s.table_label ?? '') ? s.table_label : `Table ${s.table_label}${s.check_label ? ' · ' + s.check_label : ''}`
+  const out: PLine[] = []
+  out.push(c(`GOLDEN KOREAN BBQ${branch ? ' - ' + branch : ''}`, true, true))
+  out.push(dash, c('BILL', true, true), c('*** NOT AN OFFICIAL RECEIPT ***', true), dash)
+  out.push(...lr(table, `Pax: ${s.pax_total ?? '-'}`))
+  out.push(...lr(stamp(at.toISOString()), ''))
+  out.push(dash)
+  for (const l of lines) {
+    const name = `${l.name}${l.choice_name ? ` (${l.choice_name})` : ''} x${Number(l.qty)}${Number(l.qty) > 1 ? ` @${money(l.unit_price)}` : ''}`
+    out.push(...lr(name, money(l.gross_amount)))
+  }
+  out.push(dash, ...lr('Subtotal', money(gross)))
+  for (const l of lines.filter((x: any) => Number(x.discount_amount) > 0)) out.push(...lr(`${l.discount_name ?? 'Discount'} (${Number(l.qty)})`, '-' + money(l.discount_amount)))
+  out.push(...lr('TOTAL TO PAY', 'P ' + money(net), WIDTH, true))
+  out.push(dash, ...wrapC(BILL_FOOTER), c('*** NOT AN OFFICIAL RECEIPT ***', true))
+  return { width: WIDTH, lines: out }
+}
+
 /** Shift report (get_shift_report) in Taft's layout. */
 export function shiftReportPayload(d: any): Payload {
   const M: Record<string, string> = { cash: 'Cash', gcash: 'GCash', maya: 'Maya', card: 'Card', bank: 'Bank transfer' }
