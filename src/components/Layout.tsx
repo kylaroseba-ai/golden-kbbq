@@ -70,13 +70,15 @@ export function Layout() {
     return () => { clearInterval(iv); window.removeEventListener('online', run); document.removeEventListener('visibilitychange', run); window.removeEventListener('gkb-offline-toggle', run) }
   }, [auth.token, auth.branchId])
 
-  const items = navFor(auth.roles)
+  // CLOCK-HIDE-1: where staff time in on the fingerprint scanner only, the app's Time clock is hidden (no clocking in from home)
+  const scannerOnly = !!(boot.data as any)?.settings?.pin_clock_disabled
+  const items = navFor(auth.roles).filter((n) => !(scannerOnly && n.to === '/time'))
   const badge = (n: NavItem) => (n.badge ? Number(counts.data?.[n.badge] ?? 0) : 0)
   // phones: first four screens in the bottom bar, the rest under "More"
   const primary = items.filter((n) => n.to !== '/dashboard' || isManager(auth.role)).slice(0, 4)
   const rest = items.filter((n) => !primary.includes(n))
   const todayShift = (me.data?.schedule ?? []).find((s: any) => new Date(s.starts_at).getTime() - now.getTime() < 3600_000 && new Date(s.ends_at) > now)
-  const notTimedIn = me.data && me.data.status === 'off' && todayShift && !me.data.entries_today?.length && loc.pathname !== '/time'
+  const notTimedIn = !scannerOnly && me.data && me.data.status === 'off' && todayShift && !me.data.entries_today?.length && loc.pathname !== '/time'
 
   const navLink = (n: NavItem) => (
     <NavLink key={n.to} to={n.to} className={({ isActive }) => `group flex items-center gap-3 rounded-xl px-3 py-2.5 text-[14px] transition ${isActive ? 'bg-charcoal-800 text-gold-300 font-semibold' : 'text-[#d9d2c4] hover:bg-charcoal-900'}`}>
