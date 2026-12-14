@@ -39,6 +39,7 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
   const [scpwd, setScpwd] = useState<{ kind: string; full_name: string; id_number: string }[]>([])
   const [booklet, setBooklet] = useState('')
   const [splitting, setSplitting] = useState(false)
+  const [askDisc, setAskDisc] = useState(false)
   const [err, setErr] = useState<unknown>(null)
   const official = !!terminal?.invoice_printing_enabled && online
   // Internal mode (v0.6): the POS is not BIR-registered; it prints an Order Summary, never an invoice.
@@ -120,12 +121,13 @@ export function Billing({ s, compact }: { s: any; compact?: boolean }) {
                 <b>Check {c.label}</b> · {peso(c.total)}{c.status === 'closed' ? <span className="text-ok"> · paid</span> : ''}</button>))}</div>
           </div>)}
         <div className="flex flex-wrap gap-2">
-          <Button variant="gold" big onClick={prepare}>Bill out{s.check_label ? ` check ${s.check_label}` : ''}</Button>
+          <Button variant="gold" big onClick={() => (s.package_id && (s.pax ?? []).length ? setAskDisc(true) : prepare())}>Bill out{s.check_label ? ` check ${s.check_label}` : ''}</Button>
           <Button big onClick={() => setSplitting(true)}>Split bill</Button>
           {s.parent_session_id && <Button big onClick={() => { if (confirm(`Put check ${s.check_label} back on the main check?`)) mutate('merge_check', { p_token: auth.token, p_check_id: s.id })
             .then((r: any) => { toast('Merged back', 'ok'); nav(`/session/${r.result.id}`) }).catch((e) => toast(e.message, 'error')) }}>Merge back</Button>}
           <PrintBillButton s={s} big />
         </div>
+        {askDisc && <DiscountStep s={s} onClose={() => setAskDisc(false)} onDone={() => { setAskDisc(false); qc.invalidateQueries(); prepare() }} />}
         {splitting && <SplitDialog s={s} onClose={() => setSplitting(false)} onDone={(id) => { setSplitting(false); qc.invalidateQueries(); nav(`/session/${id}`) }} />}
         <ErrorBox error={err} />
       </Card>
@@ -708,4 +710,61 @@ export function PrintBillButton({ s, big }: { s: any; big?: boolean }) {
     } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
   }
   return <Button big={big} disabled={busy} onClick={print}>{busy ? 'Sending…' : 'Print bill'}</Button>
+}
+
+// DISC-SWAP-1: at bill-out the cashier asks about Senior/PWD (and other) IDs and moves guests between types.
+// Same guests, so the total stays; no kitchen ticket, no stock change. The ID name and number are asked at payment.
+function DiscountStep({ s, onClose, onDone }: { s: any; onClose: () => void; onDone: () => void }) {
+  const auth = useAuth()
+  const toast = useToast()
+  const askPin = useManagerPin()
+  const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, staleTime: 60_000 })
+  const types: any[] = (boot.data?.discount_types ?? []).filter((d: any) => d.group_min_pax == null && d.is_active !== false)
+  const start: Record<string, number> = {}
+  for (const p of s.pax ?? []) start[p.discount_type_id] = (start[p.discount_type_id] ?? 0) + Number(p.pax_count)
+  const [counts, setCounts] = useState<Record<string, number>>(start)
+  const [busy, setBusy] = useState(false)
+  const total0 = Object.values(start).reduce((a, b) => a + b, 0)
+  const total = Object.values(counts).reduce((a, b) => a + b, 0)
+  const changed = types.some((d) => (counts[d.id] ?? 0) !== (start[d.id] ?? 0))
+  const go = async () => {
+    if (!changed) return onDone()
+    setBusy(true)
+    try {
+      const less = types.map((d) => ({ id: d.id, n: (start[d.id] ?? 0) - (counts[d.id] ?? 0) })).filter((x) => x.n > 0)
+      const more = types.map((d) => ({ id: d.id, n: (counts[d.id] ?? 0) - (start[d.id] ?? 0) })).filter((x) => x.n > 0)
+      for (const to of more) {
+        while (to.n > 0) {
+          const from = less.find((x) => x.n > 0)!
+          const n = Math.min(from.n, to.n)
+          const call = (ov: string | null) => mutate('swap_guest_type', { p_client_uuid: uuid(), p_token: auth.token, p_session_id: s.id,
+            p_from: from.id, p_to: to.id, p_count: n, p_override: ov })
+          try { await call(null) } catch (e: any) {
+            if (e.code !== 'NEEDS_MANAGER') throw e
+            const tok = await askPin(e.message); if (!tok) return
+            await call(tok)
+          }
+          from.n -= n; to.n -= n
+        }
+      }
+      toast('Guest types updated', 'ok')
+      onDone()
+    } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+  return (
+    <Modal open onClose={onClose} title="Any discounts?">
+      <p className="text-sm text-silver mb-3">Ask the guests: Senior Citizen or PWD ID? Move them from Regular. The ID name and number are asked at payment.</p>
+      {types.map((d) => (
+        <div key={d.id} className="flex items-center justify-between py-2 border-b border-charcoal-800">
+          <span>{d.name}</span>
+          <span className="flex items-center gap-3">
+            <Button disabled={(counts[d.id] ?? 0) <= 0} onClick={() => setCounts({ ...counts, [d.id]: (counts[d.id] ?? 0) - 1 })}>−</Button>
+            <span className="w-8 text-center font-display text-xl tabular-nums">{counts[d.id] ?? 0}</span>
+            <Button onClick={() => setCounts({ ...counts, [d.id]: (counts[d.id] ?? 0) + 1 })}>+</Button>
+          </span>
+        </div>))}
+      {total !== total0 && <p className="text-sm text-warn mt-3">Guests must stay {total0} (now {total}). Take one away from Regular when you add a Senior/PWD.</p>}
+      <Button variant="gold" className="w-full mt-4" disabled={busy || total !== total0} onClick={go}>{changed ? 'Save and continue' : 'No discounts · Continue'}</Button>
+    </Modal>
+  )
 }

@@ -208,6 +208,24 @@ export function Kitchen() {
                         try { for (const id of openIds) await mutate('skip_ticket_line', { p_token: auth.token, p_line_id: id, p_reason: 'Out of stock' }); q.refetch() }
                         catch (e: any) { toast(e.message, 'error') }
                       }}>Skip — out of stock</button>}
+                      {/* RETURN-1: portions the guest sent back go back into stock (the bill doesn't change) */}
+                      {(() => {
+                        const l = row.lines.length === 1 ? row.lines[0] : null
+                        if (!l || !l.returnable || l.voided) return null
+                        const left = Number(l.qty) - Number(l.returned_qty ?? 0)
+                        return (
+                          <div className="mt-1 ml-12 flex items-center gap-2 text-sm">
+                            {Number(l.returned_qty) > 0 && <span className="text-warn">{Number(l.returned_qty)} returned</span>}
+                            {left > 0 && <button className="rounded-lg border border-charcoal-600 text-silver px-3 py-1.5" onClick={async () => {
+                              const v = prompt(`How many of ${row.label} came back? (up to ${left})`, '1')
+                              if (v === null) return
+                              const n = Number(v)
+                              if (!(n > 0) || n > left) { toast(`Enter 1 to ${left}`, 'error'); return }
+                              try { await mutate('return_ticket_line', { p_token: auth.token, p_line_id: l.id, p_count: n }); toast('Back in stock', 'ok'); q.refetch() }
+                              catch (e: any) { toast(e.message, 'error') }
+                            }}>Returned…</button>}
+                          </div>)
+                      })()}
                     </li>
                   )
                 })}
