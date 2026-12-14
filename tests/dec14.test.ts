@@ -64,3 +64,15 @@ describe('DAYSUM-1 and COUNT-2', () => {
     expect(Number(row.new)).toBe(0)
   })
 })
+
+describe('NOCUTOFF-1', () => {
+  it('with the cutoff turned off a refill after the cutoff goes through without a manager PIN', async () => {
+    const { ben, sid } = await openTable()
+    const m = await meatItem()
+    await t.db.query(`update table_sessions set refill_cutoff_at = app.now() - interval '5 minutes' where id = $1`, [sid])
+    await expectCode(t.rpc(ids.phone1.auth, 'post_refill_round', { p_client_uuid: uuid(), p_token: ben, p_session_id: sid, p_lines: [{ item_id: m.id, plates: 1 }] }), 'REFILL_CUTOFF')
+    await t.db.query(`update branches set settings = settings || '{"refill_cutoff_enforced": false}'::jsonb where id = $1`, [ids.candon])
+    const r = await t.rpc(ids.phone1.auth, 'post_refill_round', { p_client_uuid: uuid(), p_token: ben, p_session_id: sid, p_lines: [{ item_id: m.id, plates: 1 }] })
+    expect(r.round_no).toBe(1)
+  })
+})
