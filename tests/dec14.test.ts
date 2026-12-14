@@ -142,3 +142,12 @@ describe('TAKEOUT-DISC-1 discount per item', () => {
     await expectCode(t.rpc(ids.phone1.auth, 'set_line_discount', { p_client_uuid: uuid(), p_token: ben, p_line_id: pkg.id, p_discount_type_id: ids.senior }), 'BAD_INPUT')
   })
 })
+
+describe('OPEN-RACE-1', () => {
+  it('a second open on the same table is refused', async () => {
+    const { ben } = await openTable('5')
+    const tid = (await t.one<{ id: string }>(`select id from dining_tables where branch_id = $1 and label = '5'`, [ids.candon])).id
+    await expectCode(t.rpc(ids.phone1.auth, 'open_session', { p_client_uuid: uuid(), p_token: ben, p_branch: ids.candon, p_session_id: uuid(),
+      p_table_ids: [tid], p_package_id: ids.unliPork, p_pax: [{ discount_type_id: ids.regular, pax_count: 3 }], p_override: null }), 'TABLE_BUSY')
+  })
+})
