@@ -8,7 +8,7 @@ import { mutate, uuid } from '../lib/outbox'
 import { dateTime, manilaDate, peso, time } from '../lib/format'
 import { BackLink, Button, Card, ErrorBox, Field, Modal, PageHeader, inputCls, useManagerPin, useToast } from '../components/ui'
 import { CashEndorsement, DENOMS, DayEndorsement, MOVE, denomLabel } from './CashEndorsement'
-import { RECEIPT_FOOTER, billPayload, endorsementPayload, receiptPayload, shiftReportPayload } from '../lib/printLayout'
+import { RECEIPT_FOOTER, billPayload, receiptPayload, shiftReportPayload } from '../lib/printLayout'
 import { BridgeBanner, useBridge } from './Bridge'
 
 const METHODS = [['cash', 'Cash'], ['gcash', 'GCash'], ['maya', 'Maya'], ['card', 'Card'], ['bank', 'Bank transfer']] as const
@@ -548,7 +548,7 @@ export function ShiftPage() {
               )}
             </>
           )}
-          {reportId && <><div className="mt-4"><BackLink label="Recent shifts" onClick={() => { setReportId(null); recent.refetch() }} /></div>{bridge.installed && <ShiftPrint shiftId={reportId} />}<CashEndorsement shiftId={reportId} /><ShiftReport shiftId={reportId} /></>}
+          {reportId && <><div className="mt-4"><BackLink label="Recent shifts" onClick={() => { setReportId(null); recent.refetch() }} /></div><CashEndorsement shiftId={reportId} /><ShiftReport shiftId={reportId} /></>}
           {!reportId && (recent.data ?? []).length > 0 && (
             <div className="mt-5">
               <h4 className="font-semibold mb-1 text-sm">Recent shifts</h4>
@@ -580,31 +580,27 @@ export function ShiftPage() {
   )
 }
 
-// BRIDGE-1: print the shift report and the handover slip on the receipt printer
-function ShiftPrint({ shiftId }: { shiftId: string }) {
-  const auth = useAuth()
-  const toast = useToast()
-  const rep = useRpc<any>('get_shift_report', { p_shift_id: shiftId })
-  const form = useRpc<any>('get_cash_endorsement', { p_shift_id: shiftId })
-  const send = (kind: string, payload: unknown) => mutate('enqueue_print', { p_token: auth.token, p_branch: auth.branchId, p_kind: kind, p_ref_id: shiftId, p_payload: payload })
-    .then(() => toast('Sent to the receipt printer', 'ok')).catch((e) => toast(e.message, 'error'))
-  return (
-    <div className="no-print flex flex-wrap gap-2 mt-4">
-      <Button disabled={!form.data} onClick={() => send('endorsement', endorsementPayload(form.data, DENOMS))}>Print handover slip on receipt printer</Button>
-      <Button disabled={!rep.data} onClick={() => send('shift_report', shiftReportPayload(rep.data))}>Print shift report on receipt printer</Button>
-    </div>
-  )
-}
 
 // Shift report in the layout Taft prints today (SPEC §15.5): cash drawer + sales summary.
+// DAYREP-1: the shift report is the whole business day (every cashier shift added together)
 function ShiftReport({ shiftId }: { shiftId: string }) {
-  const r = useRpc<any>('get_shift_report', { p_shift_id: shiftId })
+  const auth = useAuth()
+  const toast = useToast()
+  const bridge = useBridge()
+  const e = useRpc<any>('get_cash_endorsement', { p_shift_id: shiftId })
+  const date = e.data?.business_date
+  const r = useRpc<any>('get_day_shift_report', { p_branch: auth.branchId, p_date: date }, { enabled: !!date })
   const d = r.data
-  if (!d) return <ErrorBox error={r.error} />
+  if (!d || !d.cash_drawer) return <ErrorBox error={r.error ?? e.error ?? new Error('Loading…')} />
   const L = ({ k, v, b }: { k: string; v: any; b?: boolean }) => <div className={`flex justify-between ${b ? 'font-bold' : ''}`}><span>{k}</span><span>₱{money(v)}</span></div>
   return (
     <div className="mt-4">
-      <div className="no-print flex justify-end mb-2"><Button variant="gold" onClick={() => window.print()}>Print shift report</Button></div>
+      {Number(d.open_shifts) > 0 && <p className="text-sm text-warn mb-2 no-print">A shift of this day is still open — print the shift report after the last shift closes.</p>}
+      <div className="no-print flex justify-end gap-2 mb-2">
+        {bridge.installed && <Button variant="gold" onClick={() => mutate('enqueue_print', { p_token: auth.token, p_branch: auth.branchId, p_kind: 'shift_report', p_ref_id: shiftId,
+          p_payload: shiftReportPayload(d) }).then(() => toast('Shift report sent to the receipt printer', 'ok')).catch((x) => toast(x.message, 'error'))}>Print shift report (whole day)</Button>}
+        <Button variant={bridge.installed ? 'ghost' : 'gold'} onClick={() => window.print()}>{bridge.installed ? 'Print on A4' : 'Print shift report'}</Button>
+      </div>
       <div className="bg-white text-black rounded-lg p-4 w-fit mx-auto">
         <div className="receipt w-[72mm] font-mono text-[11px] leading-snug">
           <div className="text-center font-bold text-[13px]">Shift report</div>
@@ -612,8 +608,8 @@ function ShiftReport({ shiftId }: { shiftId: string }) {
           <div>Store: {d.store}</div>
           <div>POS: {d.pos}</div>
           <Dash />
-          <div>Shift opened:</div><div className="flex justify-between"><span>{d.opened_by}</span><span>{dateTime(d.opened_at)}</span></div>
-          {d.closed_at && <><div>Shift closed:</div><div className="flex justify-between"><span>{d.closed_by}</span><span>{dateTime(d.closed_at)}</span></div></>}
+          <div>Date: {d.business_date}</div>
+          {(d.shifts ?? []).map((x: any, i: number) => <div key={i} className="flex justify-between gap-2"><span>{x.opened_by} {time(x.opened_at)}–{x.closed_at ? time(x.closed_at) : 'open'}</span><span>₱{money(x.net_sales)}</span></div>)}
           <Dash />
           <div className="text-center font-bold">Cash drawer</div>
           <L k="Starting cash" v={d.cash_drawer.starting_cash} /><L k="Cash payments" v={d.cash_drawer.cash_payments} />
@@ -661,7 +657,7 @@ function ReceiptPrint({ d, invoiceId }: { d: any; invoiceId: string }) {
   const toast = useToast()
   const nav = useNavigate()
   const loc = useLocation()
-  const st = useRpc<any[]>('get_print_status', { p_ref_id: invoiceId }, { refetchInterval: 2500 })
+  const st = useRpc<any[]>('get_print_status', { p_ref_id: invoiceId }, { refetchInterval: (q) => ((q.state.data as any[] | undefined)?.some((j: any) => j.status === 'pending' || j.status === 'printing') || !q.state.data?.length ? 3000 : false) })   // PERF-2: stop once printed
   const [busy, setBusy] = useState(false)
   const [auto, setAuto] = useState(!!(loc.state as any)?.autoprint)
   const jobs = st.data ?? []

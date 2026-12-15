@@ -22,7 +22,7 @@ export function SessionView({ id, embedded, onClose }: { id: string; embedded?: 
   const { t } = useTranslation()
   const now = useNow()
   useWakeLock()
-  const session = useRpc<any>('get_session', { p_session_id: id }, { cache: true, refetchInterval: 10_000, retry: false })
+  const session = useRpc<any>('get_session', { p_session_id: id }, { cache: true, refetchInterval: 30_000, retry: false })   // PERF-2: changes arrive by push
   const pendingOpen = useLiveQuery(() => localDb.outbox.where('session_id').equals(id).toArray(), [id], [])
   const [tab, setTab] = useState<'refill' | 'order' | 'bill'>('refill')
   const [guests, setGuests] = useState(false)

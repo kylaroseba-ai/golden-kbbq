@@ -122,8 +122,14 @@ export function daySummaryPayload(d: any, date: string, branchName: string, at: 
 export function shiftReportPayload(d: any): Payload {
   const M: Record<string, string> = { cash: 'Cash', gcash: 'GCash', maya: 'Maya', card: 'Card', bank: 'Bank transfer' }
   const out: PLine[] = [c('Shift report', true, true), { t: `Shift number: ${d.shift_number}` }, { t: `Store: ${d.store}` }, { t: `POS: ${d.pos}` }, dash]
-  out.push({ t: 'Shift opened:' }, ...lr(d.opened_by ?? '', stamp(d.opened_at)))
-  if (d.closed_at) out.push({ t: 'Shift closed:' }, ...lr(d.closed_by ?? '', stamp(d.closed_at)))
+  if (Array.isArray(d.shifts)) {
+    // DAYREP-1: the whole business day, every cashier shift listed
+    out.push({ t: `Date: ${d.business_date}` })
+    for (const x of d.shifts) out.push(...lr(`${x.opened_by ?? ''} ${stamp(x.opened_at).replace(/^.*, /, '')}-${x.closed_at ? stamp(x.closed_at).replace(/^.*, /, '') : 'open'}`, money(x.net_sales)))
+  } else {
+    out.push({ t: 'Shift opened:' }, ...lr(d.opened_by ?? '', stamp(d.opened_at)))
+    if (d.closed_at) out.push({ t: 'Shift closed:' }, ...lr(d.closed_by ?? '', stamp(d.closed_at)))
+  }
   const cd = d.cash_drawer ?? {}
   out.push(dash, c('Cash drawer', true), ...lr('Starting cash', money(cd.starting_cash)), ...lr('Cash payments', money(cd.cash_payments)),
     ...lr('Cash refunds', money(cd.cash_refunds)), ...lr('Paid in', money(cd.paid_in)), ...lr('Paid out', money(cd.paid_out)),
@@ -159,15 +165,21 @@ export function endorsementPayload(d: any, denoms: number[]): Payload {
   for (const [m, v] of Object.entries(d.by_method ?? {})) out.push(...lr(M[m] ?? m, money(v)))
   const os = Number(d.over_short ?? 0)
   out.push(...lr('Total sales (POS)', money(d.pos_sales), WIDTH, true), ...lr('Actual cash + online', money(d.actual_cash_plus_online)),
-    ...lr(os < 0 ? 'Short' : 'Over', money(Math.abs(os)), WIDTH, true), dash, c('Expenses / cash in-out', true))
-  const moves = d.moves ?? []
-  if (!moves.length) out.push({ t: 'None' })
-  for (const m of moves) out.push(...lr(`${MOVE[m.kind] ?? m.kind}: ${m.purpose}${m.approved_by ? ' (ok ' + m.approved_by + ')' : ''}`, money(m.amount)))
-  out.push(...lr('Total expenses', money(d.expenses_total), WIDTH, true), dash, c('Cash count', true))
+    ...lr(os < 0 ? 'Short' : 'Over', money(Math.abs(os)), WIDTH, true), dash, c('Petty cash', true))
+  // SLIP-2: the petty cash fund (P1,000 at most), each expense taken out of it, and what is left
+  const moves = d.moves ?? [], fund = Math.min(Number(d.petty_cash_fund) > 0 ? Number(d.petty_cash_fund) : 1000, 1000)
+  out.push(...lr('Petty cash fund', money(fund)))
+  const exp = moves.filter((m: any) => m.kind === 'expense')
+  if (!exp.length) out.push({ t: 'No expenses' })
+  for (const m of exp) out.push(...lr(`Less: ${m.purpose}${m.approved_by ? ' (ok ' + m.approved_by + ')' : ''}`, '-' + money(m.amount)))
+  out.push(...lr('Total expenses', money(d.expenses_total)), ...lr('Petty cash left', money(fund - Number(d.expenses_total ?? 0)), WIDTH, true))
+  const other = moves.filter((m: any) => m.kind !== 'expense')
+  if (other.length) { out.push(dash, c('Cash in / out', true)); for (const m of other) out.push(...lr(`${MOVE[m.kind] ?? m.kind}: ${m.purpose}`, money(m.amount))) }
+  out.push(dash, c('Cash count', true))
   for (const k of denoms) { const q = Number(d.denominations?.[String(k)] ?? 0); if (q > 0) out.push(...lr(`${label(k)} x ${q}`, money(k * q))) }
   out.push(...lr('Counted cash', money(d.counted_cash), WIDTH, true), ...lr('Less replenish petty cash', money(d.replenish_petty)),
     ...lr('Cash sales to turn over', money(d.cash_to_turn_over), WIDTH, true), dash,
-    { t: `Endorsed to: ${d.endorsed_to ?? '-'}` }, ...lr('Change fund endorsed', money(d.endorsed_change_fund)), ...lr('Petty cash endorsed', money(d.endorsed_petty_cash)))
+    c('Turnover - endorsed to closing shift', true), { t: `Endorsed to: ${d.endorsed_to ?? '-'}` }, ...lr('Change fund endorsed', money(d.endorsed_change_fund)), ...lr('Petty cash endorsed', money(d.endorsed_petty_cash)))
   if (d.notes) out.push({ t: `Note: ${d.notes}` })
   out.push(dash, { t: `Checked by: ${d.approved_by ? d.approved_by + ' ' + stamp(d.approved_at) : '________________'}` }, { t: '' },
     { t: 'Cashier signature: ____________' }, { t: '' }, { t: 'Received by: ____________' }, c('Internal record - not an official receipt'))

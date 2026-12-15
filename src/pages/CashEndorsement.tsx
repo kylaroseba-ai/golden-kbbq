@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useAuth } from '../lib/auth'
 import { deviceNow, useRpc } from '../lib/hooks'
 import { mutate, uuid } from '../lib/outbox'
-import { daySummaryPayload } from '../lib/printLayout'
+import { daySummaryPayload, endorsementPayload, shiftReportPayload } from '../lib/printLayout'
 import { useBridge } from './Bridge'
 import { dateTime } from '../lib/format'
 import { fileName, saveBlob, toPdf, type ReportDoc } from '../lib/reportExport'
@@ -21,6 +21,7 @@ export function CashEndorsement({ shiftId }: { shiftId: string }) {
   const toast = useToast()
   const askPin = useManagerPin()
   const r = useRpc<any>('get_cash_endorsement', { p_shift_id: shiftId })
+  const bridge = useBridge()
   const [busy, setBusy] = useState(false)
   const d = r.data
   if (!d) return <ErrorBox error={r.error ?? new Error('Loading…')} />
@@ -55,7 +56,10 @@ export function CashEndorsement({ shiftId }: { shiftId: string }) {
       <div className="no-print flex flex-wrap justify-end gap-2 mb-2">
         {!d.approved_at && <Button disabled={busy} onClick={() => sign()}>Manager sign-off</Button>}
         <Button disabled={busy} onClick={pdf}>A4 PDF</Button>
-        <Button variant="gold" onClick={() => window.print()}>Print handover slip</Button>
+        {/* PRINT-2: the gold button prints on the receipt printer; paper is the small link */}
+        {bridge.installed && <Button variant="gold" onClick={() => mutate('enqueue_print', { p_token: auth.token, p_branch: auth.branchId, p_kind: 'endorsement', p_ref_id: shiftId,
+          p_payload: endorsementPayload(d, DENOMS) }).then(() => toast('Handover slip sent to the receipt printer', 'ok')).catch((e) => toast(e.message, 'error'))}>Print handover slip</Button>}
+        <Button variant={bridge.installed ? 'ghost' : 'gold'} onClick={() => window.print()}>{bridge.installed ? 'Print on A4' : 'Print handover slip'}</Button>
       </div>
       <div className="bg-white text-black rounded-lg p-4 w-fit mx-auto">
         <div className="receipt w-[72mm] font-mono text-[11px] leading-snug">
@@ -73,10 +77,12 @@ export function CashEndorsement({ shiftId }: { shiftId: string }) {
           <L k="Actual cash + online" v={d.actual_cash_plus_online} />
           <L k={Number(d.over_short) < 0 ? 'Short' : 'Over'} v={Math.abs(Number(d.over_short ?? 0))} b />
           <Dash />
-          <div className="text-center font-bold">Expenses (petty cash)</div>
-          {expenses.length === 0 && <div>None</div>}
-          {expenses.map((m: any, i: number) => <div key={i} className="flex justify-between gap-2"><span>{m.purpose}{m.approved_by ? ` · ok ${m.approved_by}` : ''}</span><span>{money(m.amount)}</span></div>)}
-          {expenses.length > 0 && <L k="Total expenses" v={d.expenses_total} b />}
+          <div className="text-center font-bold">Petty cash</div>
+          <L k="Petty cash fund" v={pettyFund(d)} />
+          {expenses.length === 0 && <div>No expenses</div>}
+          {expenses.map((m: any, i: number) => <div key={i} className="flex justify-between gap-2"><span>Less: {m.purpose}{m.approved_by ? ` · ok ${m.approved_by}` : ''}</span><span>-{money(m.amount)}</span></div>)}
+          {expenses.length > 0 && <L k="Total expenses" v={d.expenses_total} />}
+          <L k="Petty cash left" v={pettyFund(d) - Number(d.expenses_total ?? 0)} b />
           {others.length > 0 && <><Dash /><div className="text-center font-bold">Cash in / out</div>
             {others.map((m: any, i: number) => <div key={i} className="flex justify-between gap-2"><span>{MOVE[m.kind]}: {m.purpose}</span><span>{money(m.amount)}</span></div>)}</>}
           <Dash />
@@ -86,6 +92,7 @@ export function CashEndorsement({ shiftId }: { shiftId: string }) {
           <L k="Less replenish petty cash" v={d.replenish_petty} />
           <L k="Cash sales to turn over" v={d.cash_to_turn_over} b />
           <Dash />
+          <div className="text-center font-bold">Turnover · endorsed to closing shift</div>
           <div>Endorsed to: {d.endorsed_to ?? '—'}</div>
           <L k="Change fund endorsed" v={d.endorsed_change_fund} /><L k="Petty cash endorsed" v={d.endorsed_petty_cash} />
           {d.notes && <div>Note: {d.notes}</div>}
@@ -99,6 +106,9 @@ export function CashEndorsement({ shiftId }: { shiftId: string }) {
     </div>
   )
 }
+
+/** SLIP-2: the shift's petty cash fund (₱1,000 at most); expenses come out of it. */
+export const pettyFund = (d: any) => Math.min(Number(d.petty_cash_fund) > 0 ? Number(d.petty_cash_fund) : 1000, 1000)
 
 /** The same form as an A4 PDF for JD (uses the report PDF layout). */
 export function endorsementDoc(d: any): ReportDoc {
@@ -213,6 +223,7 @@ export function DayEndorsement({ date }: { date: string }) {
   const toast = useToast()
   const bridge = useBridge()
   const r = useRpc<any>('get_day_endorsement', { p_branch: auth.branchId, p_date: date }, { enabled: !!auth.branchId && !!date })
+  const rep = useRpc<any>('get_day_shift_report', { p_branch: auth.branchId, p_date: date }, { enabled: !!auth.branchId && !!date })
   const d = r.data
   if (!d) return <ErrorBox error={r.error} />
   const shifts: any[] = d.shifts ?? [], tot = dayTotals(d)
@@ -240,6 +251,8 @@ export function DayEndorsement({ date }: { date: string }) {
       <div className="flex flex-wrap gap-2 mt-3">
         {bridge.installed && <Button variant="gold" onClick={() => mutate('enqueue_print', { p_token: auth.token, p_branch: auth.branchId, p_kind: 'day_summary', p_ref_id: uuid(),
           p_payload: daySummaryPayload(d, date, auth.branches.find((b: any) => b.id === auth.branchId)?.name ?? '', deviceNow()) }).then(() => toast('Day summary sent to the receipt printer', 'ok')).catch((e) => toast(e.message, 'error'))}>Print day summary</Button>}
+        {bridge.installed && rep.data?.cash_drawer && <Button variant="gold" onClick={() => mutate('enqueue_print', { p_token: auth.token, p_branch: auth.branchId, p_kind: 'shift_report', p_ref_id: rep.data.shifts[rep.data.shifts.length - 1]?.id,
+          p_payload: shiftReportPayload(rep.data) }).then(() => toast('Shift report sent to the receipt printer', 'ok')).catch((e) => toast(e.message, 'error'))}>Print shift report (whole day)</Button>}
         <Button onClick={async () => { try { const doc = dayEndorsementDoc(d); saveBlob(await toPdf(doc), fileName(doc, 'pdf')) } catch (e: any) { toast(e.message, 'error') } }}>A4 PDF (2 pages, like the paper form)</Button>
       </div>
     </div>

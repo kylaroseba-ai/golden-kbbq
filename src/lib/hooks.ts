@@ -28,12 +28,21 @@ export function useRpc<T = any>(name: string, args: Record<string, unknown>, opt
 }
 
 /** Refresh every query when the backend reports a change (Realtime, or another tab in the demo). */
+// PERF-2: screens that don't change with service (menu, setup, reports) are not reloaded on every change,
+// and a burst of changes (one order touches several tables) becomes one refresh 1.5 s later.
+const STATIC_RPCS = new Set(['get_bootstrap', 'list_people', 'list_devices', 'get_suppliers', 'get_first_serving', 'get_my_attendance',
+  'get_day_endorsement', 'get_bridge_status', 'list_counts', 'get_count_sheet', 'whoami'])
 export function useLiveRefresh() {
   const qc = useQueryClient()
   useEffect(() => {
     let off = () => {}
-    getBackend().then((b) => { off = b.onChange(() => qc.invalidateQueries()) })
-    return () => off()
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const flush = () => {
+      timer = null
+      qc.invalidateQueries({ predicate: (q) => { const n = String(q.queryKey[0] ?? ''); return !STATIC_RPCS.has(n) && !n.startsWith('report_') } })
+    }
+    getBackend().then((b) => { off = b.onChange(() => { if (!timer) timer = setTimeout(flush, 1500) }) })
+    return () => { off(); if (timer) clearTimeout(timer) }
   }, [qc])
 }
 

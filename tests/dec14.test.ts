@@ -151,3 +151,21 @@ describe('OPEN-RACE-1', () => {
       p_table_ids: [tid], p_package_id: ids.unliPork, p_pax: [{ discount_type_id: ids.regular, pax_count: 3 }], p_override: null }), 'TABLE_BUSY')
   })
 })
+
+describe('SLIP-2 and DAYREP-1', () => {
+  it('expenses stop at the ₱1,000 petty cash; the day shift report adds the shifts', async () => {
+    const carlo = await t.pin(ids.counter, ids.cashier)
+    await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: carlo, p_terminal_id: ids.terminal, p_opening_float: 0 })
+    const sh = await t.one<any>(`select id from cash_shifts where closed_at is null`)
+    await t.db.query(`insert into user_branch_roles(user_id, branch_id, role) values ($1, $2, 'supervisor')`, [ids.cashier.id, ids.candon])
+    const ov = async () => (await t.rpc(ids.counter.auth, 'verify_pin', { p_device_id: ids.counter.id, p_user_id: ids.cashier.id, p_pin: ids.cashier.pin, p_purpose: 'override' })).token
+    await t.rpc(ids.counter.auth, 'cash_move', { p_token: carlo, p_shift_id: sh.id, p_kind: 'expense', p_amount: 800, p_purpose: 'ice and water', p_override: await ov() })
+    await expectCode(t.rpc(ids.counter.auth, 'cash_move', { p_token: carlo, p_shift_id: sh.id, p_kind: 'expense', p_amount: 300, p_purpose: 'charcoal', p_override: await ov() }), 'PETTY_CASH_LIMIT')
+    await t.rpc(ids.counter.auth, 'cash_move', { p_token: carlo, p_shift_id: sh.id, p_kind: 'expense', p_amount: 200, p_purpose: 'charcoal', p_override: await ov() })
+    const day = await t.one<any>(`select app.business_date($1) d`, [ids.candon])
+    const rep = await t.rpc(ids.counter.auth, 'get_day_shift_report', { p_branch: ids.candon, p_date: day.d }, carlo)
+    expect(rep.shifts.length).toBe(1)
+    expect(rep.cash_drawer).toBeTruthy()
+    expect(Number(rep.open_shifts)).toBe(1)
+  })
+})

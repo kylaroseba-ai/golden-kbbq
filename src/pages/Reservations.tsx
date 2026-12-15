@@ -16,7 +16,7 @@ export function ReservationsPage() {
   const tomorrow = manilaDate(new Date(deviceNow().getTime() + 86400_000))
   const [from, setFrom] = useState(today)
   const [to, setTo] = useState(today)
-  const list = useRpc<any[]>('get_reservations', { p_branch: auth.branchId, p_from: from, p_to: to }, { refetchInterval: 15_000, cache: true })
+  const list = useRpc<any[]>('get_reservations', { p_branch: auth.branchId, p_from: from, p_to: to }, { refetchInterval: 30_000, cache: true })
   const [newOpen, setNewOpen] = useState(false)
   const [holding, setHolding] = useState<any>(null)
   // RES-BADGE-1: bookings whose date passed while still pending (never confirmed or declined)

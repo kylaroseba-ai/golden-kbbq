@@ -6,6 +6,8 @@ import { cacheGet, cacheSet, mutate, uuid } from '../lib/outbox'
 import { amount, dateTime, manilaDate, peso, qty } from '../lib/format'
 import { BackLink, Button, Card, CardTitle, Empty, ErrorBox, Field, LevelBar, Modal, PageHeader, StatusChip, inputCls, useToast } from '../components/ui'
 import { displayStatus } from './Manage'
+import { readXlsx, type Sheet } from '../lib/xlsx'
+import { dayTabs, readCountSheet } from '../lib/countImport'
 
 const useBoot = () => {
   const auth = useAuth()
@@ -23,7 +25,7 @@ export function StockPage() {
   const toast = useToast()
   const nav = useNavigate()
   const boot = useBoot()
-  const stock = useRpc<any[]>('get_live_stock', { p_branch: auth.branchId }, { cache: true, refetchInterval: 15_000 })
+  const stock = useRpc<any[]>('get_live_stock', { p_branch: auth.branchId }, { cache: true, refetchInterval: 30_000 })
   const expiry = useRpc<any[]>('get_near_expiry', { p_branch: auth.branchId }, { cache: true })
   const [cat, setCat] = useState('')
   const [search, setSearch] = useState('')
@@ -505,6 +507,7 @@ export function CountSheet() {
       <BackLink to="/counts" label="Counts" />
       <PageHeader title={`${type?.[0].toUpperCase()}${type?.slice(1)} count`}>
         <span className="text-sm text-silver self-center">Enter in count units. Weigh marinated meats with sauce. Draft saves on this device.</span>
+        {sheetMode && <ExcelImport items={items} entry={entry} onLoad={(v) => { const nv = { ...values, ...v }; setValues(nv); saveDraft(nv) }} />}
       </PageHeader>
       {cats.map((c) => {
         const list = items.filter((i) => i.category_id === c.id)
@@ -747,5 +750,56 @@ function ReorderDetail({ id, status, onClose }: { id: string; status: Record<str
         {['draft', 'submitted', 'manager_approved'].includes(d.status) && isMgr && <Button variant="danger" onClick={() => { const r = prompt('Reason for rejecting?'); if (r) act('reject_reorder', { p_reason: r }) }}>Reject</Button>}
       </div>
     </Modal>
+  )
+}
+
+// COUNT-IMPORT-1: fill the closing count from the kitchen's Excel inventory sheet (pick the file and the day's tab);
+// the kitchen still checks and submits it, and a manager approves it as usual.
+function ExcelImport({ items, entry, onLoad }: { items: any[]; entry: (i: any) => { f: number; u: string }; onLoad: (v: Record<string, string>) => void }) {
+  const toast = useToast()
+  const [sheets, setSheets] = useState<Sheet[] | null>(null)
+  const [tab, setTab] = useState('')
+  const [result, setResult] = useState<{ filled: number; blank: string[]; unmatched: string[]; missing: string[] } | null>(null)
+  const pick = async (f: File | undefined) => {
+    if (!f) return
+    try {
+      const all = await readXlsx(await f.arrayBuffer())
+      const days = dayTabs(all)
+      if (!days.length) { toast('No day tabs (like "DEC 15") in this file.', 'error'); return }
+      setSheets(days); setTab(days[0].name); setResult(null)
+    } catch (e: any) { toast(e.message ?? 'Could not read the file.', 'error') }
+  }
+  const load = () => {
+    const ws = sheets?.find((x) => x.name === tab)
+    if (!ws) return
+    const r = readCountSheet(ws)
+    const byName = new Map(items.map((i) => [i.name, i]))
+    const v: Record<string, string> = {}, missing: string[] = []
+    for (const [name, base] of r.counts) {
+      const it = byName.get(name)
+      if (!it) { missing.push(name); continue }
+      v[it.id] = String(Math.round((base / entry(it).f) * 1000) / 1000)
+    }
+    onLoad(v)
+    setResult({ filled: Object.keys(v).length, blank: r.blank, unmatched: r.unmatched, missing })
+    toast(`Filled ${Object.keys(v).length} items from ${tab}. Check them, then submit.`, 'ok')
+  }
+  return (
+    <div className="w-full rounded-xl border border-charcoal-700 p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold">Import from Excel</span>
+        <input type="file" accept=".xlsx" onChange={(e) => pick(e.target.files?.[0])} className="text-xs" />
+        {sheets && <select className={`${inputCls} !w-32 !min-h-10`} value={tab} onChange={(e) => setTab(e.target.value)}>
+          {sheets.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}</select>}
+        {sheets && <Button onClick={load}>Fill the count</Button>}
+      </div>
+      <p className="text-xs text-silver mt-1">Reads the CLOSING column (plus "(+) Dispatch"). Nothing is saved until you submit the count.</p>
+      {result && <div className="text-xs mt-2 space-y-1">
+        <div className="text-emerald-300">{result.filled} items filled.</div>
+        {result.blank.length > 0 && <div className="text-warn">Blank in the sheet (left empty here): {result.blank.join(', ')}</div>}
+        {result.unmatched.length > 0 && <div className="text-silver">Rows not in the system: {result.unmatched.join(', ')}</div>}
+        {result.missing.length > 0 && <div className="text-silver">Not active in the system: {result.missing.join(', ')}</div>}
+      </div>}
+    </div>
   )
 }

@@ -15,7 +15,7 @@ export function Floor() {
   const toast = useToast()
   const now = useNow()
   useWakeLock()
-  const floor = useRpc<any>('get_floor', { p_branch: auth.branchId }, { cache: true, refetchInterval: 15_000 })
+  const floor = useRpc<any>('get_floor', { p_branch: auth.branchId }, { cache: true, refetchInterval: 30_000 })
   const [openFor, setOpenFor] = useState<string | null>(null)
   const [heldFor, setHeldFor] = useState<{ reservation: string; tables: string[] } | null>(null)   // RES-TABLE-1
   const [selected, setSelected] = useState<string | null>(null)

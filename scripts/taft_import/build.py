@@ -39,7 +39,7 @@ MEAT = {"refill": True, "meat": True, "watch": True, "expiry": True, "shelf": 3}
 SIDE = {"refill": True, "gpp": 50}
 # Grams per plate = averages Kyla weighed at Taft on Dec 7 (4–8 plates each; dispatch has no scale, plates are eyeballed).
 GPP = {"Samgyupsal": 67, "Daepae": 70, "Moksal": 73, "Yangyum Samgyupsal": 108.3, "Gochujang Samgyupsal": 130,
-       "Woo Samgyupsal (beef)": 87.3, "Yangyum Woo Samgyupsal (beef)": 137.6, "Enoki": 52.2,
+       "Plain Beef": 87.3, "Yangyum Woo Samgyupsal (beef)": 137.6, "Enoki": 52.2,
        "Fishcake": 43.6, "Potato Marble": 81.6, "Japchae": 66, "Meatballs": 48.3, "Chicken Poppers": 54, "Kimchi": 43.7,
        "Radish": 10.8, "Korean Salad": 22.8, "Onion Leeks": 21.7, "Lettuce": 39.6, "Cheese": 52.5,
        # the 3 dips come on one plate that weighs 17.2 g in all
@@ -58,7 +58,7 @@ ITEMS = [
     ("MEATS", "MOKSAL", "Moksal", "Ready-to-Serve Meats", "prepared", G, {**MEAT, "gpp": 80}),
     ("MEATS", "Y SAM W SAUCE", "Yangyum Samgyupsal", "Ready-to-Serve Meats", "prepared", G, {**MEAT, "gpp": 120}),
     ("MEATS", "GOCHUJANG W SAUCE", "Gochujang Samgyupsal", "Ready-to-Serve Meats", "prepared", G, {**MEAT, "gpp": 120}),
-    ("MEATS", "PLAIN BEEF", "Woo Samgyupsal (beef)", "Ready-to-Serve Meats", "prepared", G, {**MEAT, "gpp": 80}),
+    ("MEATS", "PLAIN BEEF", "Plain Beef", "Ready-to-Serve Meats", "prepared", G, {**MEAT, "gpp": 80}),
     ("MEATS", "Y WOO BEEF W SAUCE", "Yangyum Woo Samgyupsal (beef)", "Ready-to-Serve Meats", "prepared", G, {**MEAT, "gpp": 120}),
     ("MEATS", "ENOKI", "Enoki", "Ready-to-Serve Meats", "prepared", G, {"refill": True, "gpp": 50, "expiry": True, "shelf": 3,
                                                                           "meat": True, "set_choice": False}),   # REFILL-3: a meat refill, not a set choice
@@ -157,7 +157,7 @@ COST_PER_G = {
     "Samgyupsal": 316.25 / 1000, "Daepae": 316.25 / 1000, "Moksal": 283.75 / 1000,
     "Yangyum Samgyupsal": 4 * 316.25 / 5.5 / 1000,        # 4 kg belly → 5.5 kg with sauce
     "Gochujang Samgyupsal": 6 * 283.75 / 8 / 1000,         # 6 kg shoulder → 8 kg with sauce
-    "Woo Samgyupsal (beef)": 539.75 / 1000,
+    "Plain Beef": 539.75 / 1000,
     "Yangyum Woo Samgyupsal (beef)": 8 * 539.75 / 12 / 1000,  # 8 kg beef → 12 kg with sauce
     "Chicken Poppers": 217.50 / 1000,
     "Rice": 1375 / 25000,                       # ~₱1,375 per 25 kg sack (YMOO, 2026 expenses)
@@ -187,7 +187,7 @@ RECIPES = [
     ("Samgyupsal", 1000, [("Pork Belly (frozen)", 1000)], "Slice from frozen belly (weigh what comes out)"),
     ("Daepae", 1000, [("Pork Belly (frozen)", 1000)], "Thin-slice from frozen belly"),
     ("Moksal", 1000, [("Pork Shoulder (frozen)", 1000)], "Slice from frozen shoulder"),
-    ("Woo Samgyupsal (beef)", 1000, [("Beef Shortplate (frozen)", 1000)], "Slice from frozen shortplate"),
+    ("Plain Beef", 1000, [("Beef Shortplate (frozen)", 1000)], "Slice from frozen shortplate"),
     ("Chicken Poppers", 800, [("Chicken (frozen)", 600), ("White Sugar", 20), ("Dashida", 10),
         ("Soy Sauce", 10)], "JD's batch: cut, bread and fry"),
     # LETTUCE-1 (Dec 4): bought lettuce becomes the served side dish; weigh what comes out, the rest is prep trim
@@ -298,13 +298,19 @@ def parse_inventory_sheet(ws):
             col = {"opening": 2,
                    "new": next((i for i, h in enumerate(heads) if h.startswith("NEW")), 3),
                    "closing": next((i for i, h in enumerate(heads) if h == "CLOSING"), 4),
-                   "usage": next((i for i, h in enumerate(heads) if "USAGE" in h), 5)}
+                   "usage": next((i for i, h in enumerate(heads) if "USAGE" in h), 5),
+                   # "(+) DISPATCH": meat the dispatch staff prepared, counted apart from the kitchen's; the two add up (Dec 15)
+                   "dispatch": next((i for i, h in enumerate(heads) if "DISPATCH" in h), None)}
             continue
         if a and all(v is None for v in row[1:8]):
             title = a
             continue
         if section and a:
-            out[(section, a)] = (norm(row[1]), num(row[col["opening"]]), num(row[col["new"]]), num(row[col["closing"]]), num(row[col["usage"]]))
+            closing = num(row[col["closing"]])
+            disp = num(row[col["dispatch"]]) if col.get("dispatch") is not None else None
+            if disp:
+                closing = (closing or 0) + disp
+            out[(section, a)] = (norm(row[1]), num(row[col["opening"]]), num(row[col["new"]]), closing, num(row[col["usage"]]))
     return out
 
 
@@ -392,14 +398,14 @@ MENU = [
     {"name": "Unlimited Korean Grill", "sort": 1, "items": [
         {"name": "Unlimited Korean Grill", "type": "unli_package", "price": 649, "solo": 749, "sort": 1,
          "meats": ["Samgyupsal", "Daepae", "Moksal", "Yangyum Samgyupsal", "Gochujang Samgyupsal",
-                   "Woo Samgyupsal (beef)", "Yangyum Woo Samgyupsal (beef)", "Enoki"],
+                   "Plain Beef", "Yangyum Woo Samgyupsal (beef)", "Enoki"],
          # First serving = ONE tray per table, whatever the headcount (Kyla, Dec 7): one plate of each of the 8 meats,
          # 11 sides and one 3-dip plate, at the weighed plate averages (GPP) → 1,227.2 g per table. Rice is served by
          # headcount but isn't weighed, so it isn't deducted. "Plain Beef" = Woo Samgyupsal (beef).
          "first_serving_basis": "per_table",
          "first_serving": [(n, GPP[n]) for n in [
              "Gochujang Samgyupsal", "Yangyum Samgyupsal", "Yangyum Woo Samgyupsal (beef)",
-             "Samgyupsal", "Daepae", "Enoki", "Moksal", "Woo Samgyupsal (beef)",
+             "Samgyupsal", "Daepae", "Enoki", "Moksal", "Plain Beef",
              "Kimchi", "Potato Marble", "Chicken Poppers", "Japchae", "Korean Salad", "Onion Leeks", "Meatballs",
              "Radish", "Lettuce", "Cheese", "Fishcake",
              "Ssamjang Dip Sauce", "Bulgogi Dip Sauce", "Hot Dip Sauce"]]
@@ -415,7 +421,7 @@ MENU = [
           for set_name, price, base, sides in [
               ("Solo Set", 350, 1, ["Kimchi", "Fishcake", "Meatballs", "Lettuce", "Steamed Egg", "Onion Leeks", "Japchae", "Ssamjang Dip Sauce"]),
               ("Bento Set", 270, 11, ["Kimchi", "Fishcake", "Meatballs", "Lettuce", "Ssamjang Dip Sauce"])]
-          for i, (label, meat) in enumerate([("Samgyupsal", "Samgyupsal"), ("Woo Samgyupsal", "Woo Samgyupsal (beef)"),
+          for i, (label, meat) in enumerate([("Samgyupsal", "Samgyupsal"), ("Woo Samgyupsal", "Plain Beef"),
                                              ("Yangyum Samgyupsal", "Yangyum Samgyupsal"), ("Yangyum Woo", "Yangyum Woo Samgyupsal (beef)")])],
         # older single buttons: kept (switched off below) so imported history still names them
         {"name": "Solo Set (150 g meat)", "type": "set_meal", "price": 350, "choice": 150, "kitchen": True, "sort": 98},
@@ -646,6 +652,8 @@ TEMPLATE_DIR = Path(__file__).parent
     (TEMPLATE_DIR / "opening_stock.sql").read_text()
     .replace(":DATA", dollar({"as_of": COUNT_DATE, "lines": opening_rows})), encoding="utf-8")
 _as_of = sheet_date(latest_ws.title)
+# COUNT-IMPORT-1: the app's Excel count import uses the same row → item mapping (section#n / NAME → item)
+(OUT / "excel_map.json").write_text(json.dumps({f"{sec}/{xn}": nm for sec, xn, nm, *_ in items}, ensure_ascii=False, indent=0), encoding="utf-8")
 (OUT / "taft_stock_refresh.sql").write_text(
     (TEMPLATE_DIR / "stock_refresh.sql").read_text()
     .replace(":DATA", dollar({"as_of": _as_of.isoformat() if _as_of else latest_ws.title.strip(), "column": STOCK_COL,
