@@ -177,7 +177,7 @@ export function endorsementPayload(d: any, denoms: number[]): Payload {
   if (other.length) { out.push(dash, c('Cash in / out', true)); for (const m of other) out.push(...lr(`${MOVE[m.kind] ?? m.kind}: ${m.purpose}`, money(m.amount))) }
   out.push(dash, c('Cash count', true))
   for (const k of denoms) { const q = Number(d.denominations?.[String(k)] ?? 0); if (q > 0) out.push(...lr(`${label(k)} x ${q}`, money(k * q))) }
-  out.push(...lr('Counted cash', money(d.counted_cash), WIDTH, true), ...lr('Less replenish petty cash', money(d.replenish_petty)),
+  out.push(...lr('Counted cash', money(d.counted_cash), WIDTH, true), ...lr(d.replenished_out ? 'Replenish petty (taken out)' : 'Replenish petty cash (sales)', money(d.replenish_petty)),
     ...lr('Cash sales to turn over', money(d.cash_to_turn_over), WIDTH, true), dash,
     c('Turnover - endorsed to closing shift', true), { t: `Endorsed to: ${d.endorsed_to ?? '-'}` }, ...lr('Change fund endorsed', money(d.endorsed_change_fund)), ...lr('Petty cash endorsed', money(d.endorsed_petty_cash)))
   if (d.notes) out.push({ t: `Note: ${d.notes}` })

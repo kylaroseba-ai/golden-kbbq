@@ -169,3 +169,18 @@ describe('SLIP-2 and DAYREP-1', () => {
     expect(Number(rep.open_shifts)).toBe(1)
   })
 })
+
+describe('REPLENISH-1', () => {
+  it('a replenish already taken out of the drawer is not a short', async () => {
+    const carlo = await t.pin(ids.counter, ids.cashier)
+    await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: carlo, p_terminal_id: ids.terminal, p_opening_float: 1000 })
+    const sh = await t.one<any>(`select id from cash_shifts where closed_at is null`)
+    await t.db.query(`insert into user_branch_roles(user_id, branch_id, role) values ($1, $2, 'supervisor')`, [ids.cashier.id, ids.candon])
+    const ov = (await t.rpc(ids.counter.auth, 'verify_pin', { p_device_id: ids.counter.id, p_user_id: ids.cashier.id, p_pin: ids.cashier.pin, p_purpose: 'override' })).token
+    await t.rpc(ids.counter.auth, 'cash_move', { p_token: carlo, p_shift_id: sh.id, p_kind: 'expense', p_amount: 394, p_purpose: 'ice and charcoal', p_override: ov })
+    // drawer had 1,000; 394 taken out to refill petty cash before counting → 606 counted
+    await t.rpc(ids.counter.auth, 'close_cash_shift', { p_token: carlo, p_shift_id: sh.id, p_counted_cash: 606, p_replenished: true })
+    const c = await t.one<any>(`select over_short, counted_cash, replenished_out from cash_shifts where id = $1`, [sh.id])
+    expect(Number(c.over_short)).toBe(0); expect(Number(c.counted_cash)).toBe(1000); expect(c.replenished_out).toBe(true)
+  })
+})

@@ -402,6 +402,7 @@ export function ShiftPage() {
   const [closing, setClosing] = useState(false)
   const [count, setCount] = useState<Record<string, string>>({})
   const [endorse, setEndorse] = useState({ to: '', change: '', petty: '', notes: '' })
+  const [replenished, setReplenished] = useState(false)
   const [reportId, setReportId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [drawerReason, setDrawerReason] = useState('')
@@ -444,7 +445,7 @@ export function ShiftPage() {
       const den = Object.fromEntries(Object.entries(count).filter(([, q]) => Number(q) > 0))
       const r = await mutate('close_cash_shift', { p_token: auth.token, p_shift_id: shift.data.id, p_denominations: den,
         p_endorsed_to: endorse.to || null, p_endorsed_change_fund: num(endorse.change), p_endorsed_petty_cash: num(endorse.petty),
-        p_notes: endorse.notes || null })
+        p_notes: endorse.notes || null, p_replenished: replenished })
       setReportId(r.result.shift_id ?? shift.data.id)
       setClosing(false); setCount({}); setEndorse({ to: '', change: '', petty: '', notes: '' })
       shift.refetch(); recent.refetch()
@@ -537,6 +538,11 @@ export function ShiftPage() {
                         {(people.data ?? []).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
                       </select></Field>
                     <Field label="Note"><input className={inputCls} value={endorse.notes} onChange={(e) => setEndorse({ ...endorse, notes: e.target.value })} /></Field>
+                    {/* REPLENISH-1: count first; if the petty cash was already refilled from the drawer, tick this so it isn't a "short" */}
+                    {(() => { const exp = (shift.data?.moves ?? []).filter((m: any) => m.kind === 'expense').reduce((t: number, m: any) => t + Number(m.amount), 0)
+                      return exp > 0 ? <label className="flex items-center gap-2 text-sm mt-2">
+                        <input type="checkbox" className="size-5" checked={replenished} onChange={(e) => setReplenished(e.target.checked)} />
+                        I already took {peso(exp)} out of the drawer to refill petty cash (it still counts as sales)</label> : null })()}
                     <Field label="Change fund endorsed"><input className={inputCls} inputMode="decimal" value={endorse.change} onChange={(e) => setEndorse({ ...endorse, change: e.target.value })} /></Field>
                     <Field label="Petty cash endorsed"><input className={inputCls} inputMode="decimal" value={endorse.petty} onChange={(e) => setEndorse({ ...endorse, petty: e.target.value })} /></Field>
                   </div>
