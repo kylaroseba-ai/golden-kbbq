@@ -40,10 +40,10 @@ export function Kitchen() {
     : auth.roles.includes('dispatch') && !auth.roles.includes('kitchen') ? 'dispatch' : 'kitchen'
   const [station, setStationState] = useState<'kitchen' | 'dispatch'>((localStorage.getItem('gkb-station') as 'kitchen' | 'dispatch') ?? defaultStation)
   const setStation = (v: 'kitchen' | 'dispatch') => { setStationState(v); localStorage.setItem('gkb-station', v) }
-  const q = useRpc<any>('get_station_queue', { p_branch: auth.branchId, p_station: station }, { refetchInterval: 3000, cache: true })
+  const q = useRpc<any>('get_station_queue', { p_branch: auth.branchId, p_station: station }, { refetchInterval: 15_000, cache: true })   // PERF-2: new orders arrive by push; this is the fallback
   // STATION-2: one tablet can serve both stations — the other station's waiting tickets are counted and chime too
   const other: 'kitchen' | 'dispatch' = station === 'kitchen' ? 'dispatch' : 'kitchen'
-  const oq = useRpc<any>('get_station_queue', { p_branch: auth.branchId, p_station: other }, { refetchInterval: 5000, cache: true })
+  const oq = useRpc<any>('get_station_queue', { p_branch: auth.branchId, p_station: other }, { refetchInterval: 20_000, cache: true })
   const otherSeen = useRef<{ station: string; ids: Set<string> } | null>(null)
   const [otherNew, setOtherNew] = useState(false)
   const boot = useRpc<any>('get_bootstrap', { p_branch: auth.branchId }, { cache: true, staleTime: 60_000 })

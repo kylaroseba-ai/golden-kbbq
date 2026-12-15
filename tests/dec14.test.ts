@@ -142,3 +142,45 @@ describe('TAKEOUT-DISC-1 discount per item', () => {
     await expectCode(t.rpc(ids.phone1.auth, 'set_line_discount', { p_client_uuid: uuid(), p_token: ben, p_line_id: pkg.id, p_discount_type_id: ids.senior }), 'BAD_INPUT')
   })
 })
+
+describe('OPEN-RACE-1', () => {
+  it('a second open on the same table is refused', async () => {
+    const { ben } = await openTable('5')
+    const tid = (await t.one<{ id: string }>(`select id from dining_tables where branch_id = $1 and label = '5'`, [ids.candon])).id
+    await expectCode(t.rpc(ids.phone1.auth, 'open_session', { p_client_uuid: uuid(), p_token: ben, p_branch: ids.candon, p_session_id: uuid(),
+      p_table_ids: [tid], p_package_id: ids.unliPork, p_pax: [{ discount_type_id: ids.regular, pax_count: 3 }], p_override: null }), 'TABLE_BUSY')
+  })
+})
+
+describe('SLIP-2 and DAYREP-1', () => {
+  it('expenses stop at the ₱1,000 petty cash; the day shift report adds the shifts', async () => {
+    const carlo = await t.pin(ids.counter, ids.cashier)
+    await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: carlo, p_terminal_id: ids.terminal, p_opening_float: 0 })
+    const sh = await t.one<any>(`select id from cash_shifts where closed_at is null`)
+    await t.db.query(`insert into user_branch_roles(user_id, branch_id, role) values ($1, $2, 'supervisor')`, [ids.cashier.id, ids.candon])
+    const ov = async () => (await t.rpc(ids.counter.auth, 'verify_pin', { p_device_id: ids.counter.id, p_user_id: ids.cashier.id, p_pin: ids.cashier.pin, p_purpose: 'override' })).token
+    await t.rpc(ids.counter.auth, 'cash_move', { p_token: carlo, p_shift_id: sh.id, p_kind: 'expense', p_amount: 800, p_purpose: 'ice and water', p_override: await ov() })
+    await expectCode(t.rpc(ids.counter.auth, 'cash_move', { p_token: carlo, p_shift_id: sh.id, p_kind: 'expense', p_amount: 300, p_purpose: 'charcoal', p_override: await ov() }), 'PETTY_CASH_LIMIT')
+    await t.rpc(ids.counter.auth, 'cash_move', { p_token: carlo, p_shift_id: sh.id, p_kind: 'expense', p_amount: 200, p_purpose: 'charcoal', p_override: await ov() })
+    const day = await t.one<any>(`select app.business_date($1) d`, [ids.candon])
+    const rep = await t.rpc(ids.counter.auth, 'get_day_shift_report', { p_branch: ids.candon, p_date: day.d }, carlo)
+    expect(rep.shifts.length).toBe(1)
+    expect(rep.cash_drawer).toBeTruthy()
+    expect(Number(rep.open_shifts)).toBe(1)
+  })
+})
+
+describe('REPLENISH-1', () => {
+  it('a replenish already taken out of the drawer is not a short', async () => {
+    const carlo = await t.pin(ids.counter, ids.cashier)
+    await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: carlo, p_terminal_id: ids.terminal, p_opening_float: 1000 })
+    const sh = await t.one<any>(`select id from cash_shifts where closed_at is null`)
+    await t.db.query(`insert into user_branch_roles(user_id, branch_id, role) values ($1, $2, 'supervisor')`, [ids.cashier.id, ids.candon])
+    const ov = (await t.rpc(ids.counter.auth, 'verify_pin', { p_device_id: ids.counter.id, p_user_id: ids.cashier.id, p_pin: ids.cashier.pin, p_purpose: 'override' })).token
+    await t.rpc(ids.counter.auth, 'cash_move', { p_token: carlo, p_shift_id: sh.id, p_kind: 'expense', p_amount: 394, p_purpose: 'ice and charcoal', p_override: ov })
+    // drawer had 1,000; 394 taken out to refill petty cash before counting → 606 counted
+    await t.rpc(ids.counter.auth, 'close_cash_shift', { p_token: carlo, p_shift_id: sh.id, p_counted_cash: 606, p_replenished: true })
+    const c = await t.one<any>(`select over_short, counted_cash, replenished_out from cash_shifts where id = $1`, [sh.id])
+    expect(Number(c.over_short)).toBe(0); expect(Number(c.counted_cash)).toBe(1000); expect(c.replenished_out).toBe(true)
+  })
+})

@@ -44,9 +44,9 @@ export function Layout() {
   const pending = useLiveQuery(() => localDb.outbox.where('status').equals('pending').count(), [], 0)
   const failed = useLiveQuery(() => localDb.outbox.where('status').equals('failed').count(), [], 0)
   const boot = useRpc('get_bootstrap', { p_branch: auth.branchId }, { enabled: !!auth.branchId, cache: true, staleTime: 60_000 })
-  const counts = useRpc<Record<string, number>>('get_nav_counts', { p_branch: auth.branchId }, { enabled: !!auth.branchId, refetchInterval: 30_000 })
+  const counts = useRpc<Record<string, number>>('get_nav_counts', { p_branch: auth.branchId }, { enabled: !!auth.branchId, refetchInterval: 90_000, staleTime: 20_000 })   // PERF-2
   const notes = useRpc<any[]>('get_notifications', { p_token: auth.token, p_branch: auth.branchId, p_limit: 30 },
-    { enabled: !!auth.branchId && !!auth.role, refetchInterval: 20_000 })
+    { enabled: !!auth.branchId && !!auth.role, refetchInterval: 60_000 })
   const me = useRpc<any>('get_my_time', { p_token: auth.token, p_branch: auth.branchId },
     { enabled: !!auth.branchId && !!auth.role && auth.role !== 'owner' && auth.role !== 'admin', refetchInterval: 60_000 })
   const unread = (notes.data ?? []).filter((n) => !n.read).length
