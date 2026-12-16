@@ -184,3 +184,20 @@ describe('REPLENISH-1', () => {
     expect(Number(c.over_short)).toBe(0); expect(Number(c.counted_cash)).toBe(1000); expect(c.replenished_out).toBe(true)
   })
 })
+
+describe('ROUND-RULE-1 per-station rounds', () => {
+  it('a kitchen order still cooking does not block dispatch items; a second kitchen order waits', async () => {
+    const { ben, sid } = await openTable('5')
+    const [egg, side] = (await t.db.query<any>(`select id from items where branch_id = $1 and is_refillable and is_active and not is_meat order by name limit 2`, [ids.candon])).rows
+    await t.db.query(`update items set station = 'kitchen' where id = $1`, [egg.id])
+    await t.db.query(`update items set station = 'dispatch' where id = $1`, [side.id])
+    const send = (id: string) => t.rpc(ids.phone1.auth, 'post_refill_round', { p_client_uuid: uuid(), p_token: ben, p_session_id: sid, p_lines: [{ item_id: id, plates: 1 }] })
+    await send(egg.id)                                  // round 1 → kitchen, not served
+    const r2 = await send(side.id)                      // round 2 → dispatch: allowed
+    expect(r2.round_no).toBe(2)
+    await expectCode(send(egg.id), 'PREV_NOT_SERVED')   // another kitchen order waits
+    await expectCode(send(side.id), 'PREV_NOT_SERVED')  // dispatch now busy too
+    const sess = await t.rpc(ids.phone1.auth, 'get_session', { p_session_id: sid })
+    expect(sess.pending_stations.map((p: any) => p.station).sort()).toEqual(['dispatch', 'kitchen'])
+  })
+})
