@@ -398,6 +398,13 @@ export function ShiftPage() {
   const [float, setFloat] = useState('0')
   const [changeFund, setChangeFund] = useState('')
   const [pettyFund, setPettyFund] = useState('')
+  // FUNDS-1: the branch's usual change fund and petty cash are filled in (they can still be changed)
+  useEffect(() => {
+    const st = boot.data?.settings
+    if (!st) return
+    if (changeFund === '' && st.default_change_fund != null) setChangeFund(String(st.default_change_fund))
+    if (pettyFund === '' && st.default_petty_cash_fund != null) setPettyFund(String(st.default_petty_cash_fund))
+  }, [boot.data?.settings]) // eslint-disable-line react-hooks/exhaustive-deps
   const [move, setMove] = useState<{ kind: string; amount: string; purpose: string } | null>(null)
   const [closing, setClosing] = useState(false)
   const [count, setCount] = useState<Record<string, string>>({})
