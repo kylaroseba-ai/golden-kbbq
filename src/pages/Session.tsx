@@ -104,6 +104,14 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
   const waitingMin = waiting ? (now.getTime() - new Date(last.requested_at).getTime()) / 60000 : 0
   const stuck = waiting && waitingMin >= Number(settings.stuck_round_minutes ?? 10)
   const chosen = Object.entries(plates).filter(([, n]) => n > 0)
+  // ROUND-RULE-1: a station that hasn't served this table's last order holds new orders for that station only
+  const pendingSt: { station: string; items: string; since: string }[] = s.pending_stations ?? []
+  const busySt = new Set(pendingSt.map((p) => p.station))
+  const stationOf = (k: string) => k.startsWith('label:')
+    ? ((firstServing.data ?? []).find((f: any) => !f.item_id && f.label === k.slice(6))?.station ?? 'kitchen')
+    : (items.find((i: any) => i.id === k)?.station ?? 'dispatch')
+  const blockedSt = [...new Set(chosen.map(([k]) => stationOf(k)).filter((st) => busySt.has(st)))]
+  const stName = (st: string) => (st === 'kitchen' ? 'Kitchen' : 'Dispatch')
 
   const submit = async (override?: string | null) => {
     const lines = chosen.map(([k, n]) => (k.startsWith('label:') ? { label: k.slice(6), plates: n } : { item_id: k, plates: n }))
@@ -148,7 +156,10 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
         {!cutoffPassed && !lastCall && <p className="text-xs text-silver mb-3">{cutoffOn ? `${t('refill_closes_in')} ${mmss(cutoffMs)} · ` : ''}each plate is deducted live at its own weight{limit > 0 ? ` · ${t('limit_per_round', { n: limit })}` : ''}</p>}
         {waiting && (
           <div className={`rounded-xl p-3 mb-3 text-sm flex flex-wrap items-center gap-3 ${stuck ? 'bg-bad-bg text-bad' : 'bg-warn-bg text-warn'}`}>
-            <span className="flex-1">{t('round')} {last.round_no} {stuck ? `— ${t('waiting_on_dispatch')}` : `is not served yet (${Math.floor(waitingMin)} min).`}</span>
+            <span className="flex-1">{pendingSt.length
+              ? pendingSt.map((p) => `${stName(p.station)}: ${p.items} not served yet`).join(' · ') + `${stuck ? '' : ` (${Math.floor(waitingMin)} min)`}.`
+                + (pendingSt.length === 1 ? ` ${stName(pendingSt[0].station === 'kitchen' ? 'dispatch' : 'kitchen')} items can still be sent.` : '')
+              : `${t('round')} ${last.round_no} ${stuck ? `— ${t('waiting_on_dispatch')}` : `is not served yet (${Math.floor(waitingMin)} min).`}`}</span>
             {stuck && <Button className="!min-h-9" onClick={async () => {
               const tok = isManager(auth.role) ? null : await askPin('Mark this stuck round as served?')
               if (!tok && !isManager(auth.role)) return
@@ -195,8 +206,8 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
             .filter((x) => x.n > 0).map((x) => `${x.n} ${x.name}${meatItems.some((i: any) => i.name === x.name && i.refill_unit === 'pc') ? ' pcs' : ''}`).join(', ')}</div>}
         <div className="grid grid-cols-[auto_1fr] gap-2">
           <Button big onClick={() => setPlates({})} disabled={!chosen.length}>Undo</Button>
-          <Button variant="gold" big disabled={busy || s.status !== 'open' || !chosen.length || (waiting && online) || offlineBlocked} onClick={() => submit()}>
-            {waiting ? `Waiting for round ${last.round_no}` : `Send round ${nextNo} to kitchen`}
+          <Button variant="gold" big disabled={busy || s.status !== 'open' || !chosen.length || (online && (pendingSt.length ? blockedSt.length > 0 : waiting)) || offlineBlocked} onClick={() => submit()}>
+            {blockedSt.length ? `${blockedSt.map(stName).join(' & ')} still busy with this table` : !pendingSt.length && waiting && !chosen.length ? `Waiting for round ${last.round_no}` : `Send round ${nextNo}`}
           </Button>
         </div>
       </div>
