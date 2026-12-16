@@ -7,7 +7,7 @@ import { amount, dateTime, manilaDate, peso, qty } from '../lib/format'
 import { BackLink, Button, Card, CardTitle, Empty, ErrorBox, Field, LevelBar, Modal, PageHeader, StatusChip, inputCls, useToast } from '../components/ui'
 import { displayStatus } from './Manage'
 import { readXlsx, type Sheet } from '../lib/xlsx'
-import { dayTabs, readCountSheet } from '../lib/countImport'
+import { countTabs, isAreaSheet, readAreaSheet, readCountSheet } from '../lib/countImport'
 
 const useBoot = () => {
   const auth = useAuth()
@@ -460,6 +460,9 @@ export function CountsPage() {
   )
 }
 
+const AREAS: [string, string][] = [['kitchen', 'Kitchen'], ['dispatch', 'Dispatch'], ['cashier', 'Cashier / Assistant manager']]
+const AREA_NAME: Record<string, string> = { kitchen: 'Kitchen', dispatch: 'Dispatch', cashier: 'Cashier' }
+
 export function CountSheet() {
   const { type } = useParams()
   const auth = useAuth()
@@ -478,7 +481,7 @@ export function CountSheet() {
   const sheetRow = new Map<string, any>((sheet.data?.items ?? []).map((x: any) => [x.item_id, x]))
   const entry = (i: any) => sheetMode && ['kg', 'L'].includes(i.count_unit) ? { f: 1, u: i.base_unit } : { f: Number(i.count_unit_factor), u: i.count_unit }
   const fmt = (v: number) => v.toLocaleString('en-PH', { maximumFractionDigits: 2 })
-  const draftKey = `count-draft-${auth.branchId}-${type}${sheetMode ? '-sheet' : ''}`
+  const draftKey = `count-draft-${auth.branchId}-${type}${sheetMode ? '-areas' : ''}`
   const [values, setValues] = useState<Record<string, string>>({})
   const [reasons, setReasons] = useState<Record<string, string>>({})
   const [err, setErr] = useState<unknown>(null)
@@ -489,9 +492,15 @@ export function CountSheet() {
   const prevCounted = new Map<string, number>((prev.data?.lines ?? []).map((l: any) => [l.item_id, Number(l.counted_qty)]))
   const saveDraft = (v = values, r = reasons) => cacheSet(draftKey, { values: v, reasons: r })
 
+  // INV-SHEET4-1: counted by area like Taft's sheet; an item in two areas (dips, ready meats) has a box in each, added up
+  const areasOf = (i: any): string[] => (Array.isArray(i.count_areas) && i.count_areas.length ? i.count_areas : ['kitchen'])
+  const boxes = (i: any) => areasOf(i).map((a) => values[`${i.id}@${a}`]).filter((v) => v !== undefined && v !== '')
+  const total = (i: any) => { const b = boxes(i); return b.length ? b.reduce((t, v) => t + Number(v), 0) : null }
   const submit = async () => {
     setErr(null)
-    const lines = items.filter((i) => values[i.id] !== undefined && values[i.id] !== '')
+    const lines = sheetMode
+      ? items.filter((i) => total(i) !== null).map((i) => ({ item_id: i.id, counted: total(i)! * entry(i).f / Number(i.count_unit_factor), reason: reasons[i.id] || null }))
+      : items.filter((i) => values[i.id] !== undefined && values[i.id] !== '')
       .map((i) => ({ item_id: i.id, counted: Number(values[i.id]) * entry(i).f / Number(i.count_unit_factor), reason: reasons[i.id] || null }))
     try {
       const r = await mutate('submit_count', { p_client_uuid: uuid(), p_token: auth.token, p_branch: auth.branchId, p_count_type: type, p_lines: lines,
@@ -507,35 +516,46 @@ export function CountSheet() {
       <BackLink to="/counts" label="Counts" />
       <PageHeader title={`${type?.[0].toUpperCase()}${type?.slice(1)} count`}>
         <span className="text-sm text-silver self-center">Enter in count units. Weigh marinated meats with sauce. Draft saves on this device.</span>
-        {sheetMode && <ExcelImport items={items} entry={entry} onLoad={(v) => { const nv = { ...values, ...v }; setValues(nv); saveDraft(nv) }} />}
+        {sheetMode && <ExcelImport items={items} entry={entry} areasOf={areasOf} onLoad={(v) => { const nv = { ...values, ...v }; setValues(nv); saveDraft(nv) }} />}
       </PageHeader>
-      {cats.map((c) => {
+      {sheetMode && AREAS.map(([ak, an]) => {
+        const list = items.filter((i) => areasOf(i).includes(ak)).sort((x, y) => Number(x.sort_order) - Number(y.sort_order))
+        if (!list.length) return null
+        return (
+          <Card key={ak} className="mb-3">
+            <h3 className="font-bold mb-2">{an}</h3>
+            <div className="hidden sm:grid grid-cols-[1fr_90px_90px_130px_90px_1fr] gap-2 text-xs text-silver pb-1 border-b border-charcoal-700">
+              <span>Item</span><span className="text-right">Opening</span><span className="text-right">New delivery / prep</span><span>Closing (here)</span><span className="text-right">Daily usage</span><span /></div>
+            {list.map((i) => {
+              const { f, u } = entry(i), r = sheetRow.get(i.id), ars = areasOf(i), first = ars[0] === ak, key = `${i.id}@${ak}`
+              const open = Number(r?.opening ?? 0) / f, added = Number(r?.new ?? 0) / f
+              const tot = total(i)
+              const used = tot !== null ? open + added - tot : null
+              const other = ars.filter((a) => a !== ak).map((a) => AREA_NAME[a]).join(' + ')
+              return (
+                <div key={key} className="grid grid-cols-[1fr_120px] sm:grid-cols-[1fr_90px_90px_130px_90px_1fr] gap-2 items-center py-2 border-b border-charcoal-800">
+                  <span>{i.name} <span className="text-xs text-silver">({u})</span>
+                    {other && <span className="block text-xs text-gold-300">adds to {other}{tot !== null ? ` · total ${fmt(tot)}` : ''}</span>}
+                    {first && <span className="block sm:hidden text-xs text-silver">opening {fmt(open)} · new {fmt(added)}{used !== null ? ` · used ${fmt(used)}` : ''}</span>}</span>
+                  <span className="hidden sm:block text-right tabular-nums">{first ? fmt(open) : ''}</span>
+                  <span className="hidden sm:block text-right tabular-nums">{first ? (added ? fmt(added) : '—') : ''}</span>
+                  <input className={inputCls} inputMode="decimal" placeholder={u} value={values[key] ?? ''}
+                    onChange={(e) => { const nv = { ...values, [key]: e.target.value }; setValues(nv); saveDraft(nv) }} />
+                  <span className={`hidden sm:block text-right tabular-nums ${used !== null && used < 0 ? 'text-red-300' : ''}`}>{first && used !== null ? fmt(used) : ''}</span>
+                  {first ? <input className={`${inputCls} col-span-2 sm:col-span-1`} placeholder="Note (if needed)" value={reasons[i.id] ?? ''}
+                    onChange={(e) => { const nr = { ...reasons, [i.id]: e.target.value }; setReasons(nr); saveDraft(values, nr) }} /> : <span className="hidden sm:block" />}
+                </div>
+              )
+            })}
+          </Card>
+        )
+      })}
+      {!sheetMode && cats.map((c) => {
         const list = items.filter((i) => i.category_id === c.id)
         if (!list.length) return null
         return (
           <Card key={c.id} className="mb-3">
             <h3 className="font-bold mb-2">{c.name}</h3>
-            {sheetMode && <div className="hidden sm:grid grid-cols-[1fr_90px_90px_130px_90px_1fr] gap-2 text-xs text-silver pb-1 border-b border-charcoal-700">
-              <span>Item</span><span className="text-right">Opening</span><span className="text-right">New delivery / prep</span><span>Closing</span><span className="text-right">Daily usage</span><span /></div>}
-            {sheetMode && list.map((i) => {
-              const { f, u } = entry(i), r = sheetRow.get(i.id)
-              const open = Number(r?.opening ?? 0) / f, added = Number(r?.new ?? 0) / f
-              const v = values[i.id]
-              const used = v !== undefined && v !== '' ? open + added - Number(v) : null
-              return (
-                <div key={i.id} className="grid grid-cols-[1fr_120px] sm:grid-cols-[1fr_90px_90px_130px_90px_1fr] gap-2 items-center py-2 border-b border-charcoal-800">
-                  <span>{i.name} <span className="text-xs text-silver">({u})</span>
-                    <span className="block sm:hidden text-xs text-silver">opening {fmt(open)} · new {fmt(added)}{used !== null ? ` · used ${fmt(used)}` : ''}</span></span>
-                  <span className="hidden sm:block text-right tabular-nums">{fmt(open)}</span>
-                  <span className="hidden sm:block text-right tabular-nums">{added ? fmt(added) : '—'}</span>
-                  <input className={inputCls} inputMode="decimal" placeholder={u} value={v ?? ''}
-                    onChange={(e) => { const nv = { ...values, [i.id]: e.target.value }; setValues(nv); saveDraft(nv) }} />
-                  <span className={`hidden sm:block text-right tabular-nums ${used !== null && used < 0 ? 'text-red-300' : ''}`}>{used !== null ? fmt(used) : ''}</span>
-                  <input className={`${inputCls} col-span-2 sm:col-span-1`} placeholder="Note (if needed)" value={reasons[i.id] ?? ''}
-                    onChange={(e) => { const nr = { ...reasons, [i.id]: e.target.value }; setReasons(nr); saveDraft(values, nr) }} />
-                </div>
-              )
-            })}
             {!sheetMode && list.map((i) => {
               const exp = (expected.get(i.id) ?? 0) / Number(i.count_unit_factor)
               const pre = prevCounted.has(i.id) ? prevCounted.get(i.id)! / Number(i.count_unit_factor) : null
@@ -755,7 +775,7 @@ function ReorderDetail({ id, status, onClose }: { id: string; status: Record<str
 
 // COUNT-IMPORT-1: fill the closing count from the kitchen's Excel inventory sheet (pick the file and the day's tab);
 // the kitchen still checks and submits it, and a manager approves it as usual.
-function ExcelImport({ items, entry, onLoad }: { items: any[]; entry: (i: any) => { f: number; u: string }; onLoad: (v: Record<string, string>) => void }) {
+function ExcelImport({ items, entry, areasOf, onLoad }: { items: any[]; entry: (i: any) => { f: number; u: string }; areasOf: (i: any) => string[]; onLoad: (v: Record<string, string>) => void }) {
   const toast = useToast()
   const [sheets, setSheets] = useState<Sheet[] | null>(null)
   const [tab, setTab] = useState('')
@@ -764,21 +784,27 @@ function ExcelImport({ items, entry, onLoad }: { items: any[]; entry: (i: any) =
     if (!f) return
     try {
       const all = await readXlsx(await f.arrayBuffer())
-      const days = dayTabs(all)
-      if (!days.length) { toast('No day tabs (like "DEC 15") in this file.', 'error'); return }
+      const days = countTabs(all)
+      if (!days.length) { toast('No count tabs (like "DEC 15" or the area sheet) in this file.', 'error'); return }
       setSheets(days); setTab(days[0].name); setResult(null)
     } catch (e: any) { toast(e.message ?? 'Could not read the file.', 'error') }
   }
   const load = () => {
     const ws = sheets?.find((x) => x.name === tab)
     if (!ws) return
-    const r = readCountSheet(ws)
+    // area sheets give a count per area; old day tabs give one total (it goes in the item's first area box)
+    const r = isAreaSheet(ws) ? readAreaSheet(ws) : (() => { const o = readCountSheet(ws); return { ...o, counts: new Map([...o.counts].map(([k, n]) => [k, new Map([['', n]])])) } })()
     const byName = new Map(items.map((i) => [i.name, i]))
     const v: Record<string, string> = {}, missing: string[] = []
-    for (const [name, base] of r.counts) {
+    for (const [name, byArea] of r.counts) {
       const it = byName.get(name)
       if (!it) { missing.push(name); continue }
-      v[it.id] = String(Math.round((base / entry(it).f) * 1000) / 1000)
+      const ars = areasOf(it)
+      for (const [a, base] of byArea) {
+        const area = ars.includes(a) ? a : ars[0]
+        const prev = Number(v[`${it.id}@${area}`] ?? 0)
+        v[`${it.id}@${area}`] = String(Math.round((prev + base / entry(it).f) * 1000) / 1000)
+      }
     }
     onLoad(v)
     setResult({ filled: Object.keys(v).length, blank: r.blank, unmatched: r.unmatched, missing })
@@ -793,7 +819,7 @@ function ExcelImport({ items, entry, onLoad }: { items: any[]; entry: (i: any) =
           {sheets.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}</select>}
         {sheets && <Button onClick={load}>Fill the count</Button>}
       </div>
-      <p className="text-xs text-silver mt-1">Reads the CLOSING column (plus "(+) Dispatch"). Nothing is saved until you submit the count.</p>
+      <p className="text-xs text-silver mt-1">Reads the area sheet (Kitchen / Dispatch / Cashier) or a day tab: CLOSING plus "(+) Dispatch". Nothing is saved until you submit the count.</p>
       {result && <div className="text-xs mt-2 space-y-1">
         <div className="text-emerald-300">{result.filled} items filled.</div>
         {result.blank.length > 0 && <div className="text-warn">Blank in the sheet (left empty here): {result.blank.join(', ')}</div>}

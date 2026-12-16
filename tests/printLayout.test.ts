@@ -27,3 +27,32 @@ describe('80 mm print layout', () => {
     expect(text.some((t) => t.includes('VATable sales') && t.endsWith('1,158.93'))).toBe(true)
   })
 })
+
+import { readAreaSheet, isAreaSheet } from '../src/lib/countImport'
+describe('INV-SHEET4-1 area sheet', () => {
+  it('reads areas, adds (+DISPATCH) and the same item counted in two areas', () => {
+    const rows: any[][] = [
+      [null, ' ', 'Golden Baboy Taft Inventory Sheet'],
+      ['KITCHEN', 'FROZEN MEAT'],
+      ['KITCHEN', 'FROZEN MEATS ', 'GRAMS', 'OPENING ', 'NEW DELIVERY', null, 'CLOSING ', 'DAILY USAGE', 'TRIMMINGS'],
+      ['KITCHEN', 'PORK SHOULDER ', null, null, null, null, 39526, -39526, 1200],
+      [null, 'SAUCES'], [null, 'SAUCES ', null, 'OPENING ', 'NEW PRODUCE', null, 'CLOSING ', 'DAILY USAGE'],
+      ['KITCHEN', 'HOT DIP SAUCE', null, null, null, null, 5584, -5584],
+      [null, 'DISPATCH INVENTORY '], ['DISPATCH ', ' (READY FOR SERVING)'],
+      ['DISPATCH ', 'MEATS ', 'GRAMS', 'OPENING ', 'KITCHEN BACK UP', '(+DISPATCH)', 'CLOSING ', 'DAILY USAGE'],
+      ['DISPATCH ', 'SAMGYUPSAL ', null, null, null, 696, 2118, -2118],
+      [null, 'SAUCES'], [null, 'SAUCES ', null, 'OPENING ', 'NEW PRODUCE', null, 'CLOSING ', 'DAILY USAGE'],
+      ['DISPATCH ', 'HOT DIP SAUCE', null, null, null, null, 2254, -2254],
+      [null, "CASHIER'S / ASSITANT MANAGERS INVENTORY "], [null, 'BEVERAGE'], [null, null, null, 'OPENING ', 'NEW ARRIVAL/STOCK', null, 'CLOSING ', 'DAILY USAGE'],
+      [null, 'COKE CAN', null, null, null, null, 22, -22],
+    ]
+    const ws = { name: 'Sheet4', rows }
+    expect(isAreaSheet(ws)).toBe(true)
+    const r = readAreaSheet(ws)
+    expect(Object.fromEntries(r.counts.get('Pork Shoulder (frozen)')!)).toEqual({ kitchen: 39526 })
+    expect(Object.fromEntries(r.counts.get('Hot Dip Sauce')!)).toEqual({ kitchen: 5584, dispatch: 2254 })
+    expect(Object.fromEntries(r.counts.get('Samgyupsal')!)).toEqual({ kitchen: 2118, dispatch: 696 })
+    expect(Object.fromEntries(r.counts.get('Coke (can)')!)).toEqual({ cashier: 22 })
+    expect(r.unmatched).toEqual([])
+  })
+})
