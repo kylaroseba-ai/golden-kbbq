@@ -26,6 +26,7 @@ export function SessionView({ id, embedded, onClose }: { id: string; embedded?: 
   const pendingOpen = useLiveQuery(() => localDb.outbox.where('session_id').equals(id).toArray(), [id], [])
   const [tab, setTab] = useState<'refill' | 'order' | 'bill'>('refill')
   const [guests, setGuests] = useState(false)
+  const [fixTable, setFixTable] = useState<'move' | 'cancel' | null>(null)
   const s = session.data
 
   if (!s && pendingOpen.length) {
@@ -58,6 +59,13 @@ export function SessionView({ id, embedded, onClose }: { id: string; embedded?: 
       </div>
       {total && left !== null && <div className="h-1.5 rounded-full bg-charcoal-700 overflow-hidden mt-3 mb-4"><div className={`h-full ${left < 15 * 60_000 ? 'bg-warn' : 'bg-gold-400'}`} style={{ width: `${Math.max(0, Math.min(100, (1 - left / total) * 100))}%` }} /></div>}
       {s.status !== 'open' && <div className="rounded-xl bg-info-bg text-info p-3 mb-4 text-sm">This table is {s.status}.</div>}
+      {/* TABLE-FIX-1: a table opened by mistake can be moved to the right table or cancelled */}
+      {['open', 'billing'].includes(s.status) && !s.parent_session_id && !/^Take-out/.test(s.table_label ?? '') && (
+        <div className="flex flex-wrap gap-2 mb-2 text-sm">
+          <button className="text-gold-300 underline" onClick={() => setFixTable('move')}>Move table</button>
+          <button className="text-red-300 underline" onClick={() => setFixTable('cancel')}>Cancel table</button>
+        </div>)}
+      {fixTable && <FixTableDialog s={s} mode={fixTable} onClose={() => setFixTable(null)} onDone={(gone) => { setFixTable(null); if (gone) onClose(); else session.refetch() }} />}
       {!canBill && ['open', 'billing'].includes(s.status) && (s.lines ?? []).length > 0 && <div className="mb-3"><PrintBillButton s={s} /></div>}
       <div className="mb-4 mt-3"><Tabs value={current} onChange={setTab} items={[...(hasRefills ? [['refill', t('refill')]] : []), ['order', t('order')], ...(canBill ? [['bill', t('bill')]] : [])] as any} /></div>
       {guests && <GuestsDialog s={s} onClose={() => { setGuests(false); session.refetch() }} />}
@@ -449,6 +457,55 @@ function GuestsDialog({ s, onClose }: { s: any; onClose: () => void }) {
       <p className="text-xs text-silver mb-3">Saved with your name. Added guests get their first serving on the kitchen screen; Senior/PWD guests still need their ID at bill-out.</p>
       <Button variant="gold" className="w-full" disabled={busy || !changed.length || !reason.trim() || total < 1} onClick={save}>
         {changed.length ? `Save · ${total} guest${total === 1 ? '' : 's'}` : 'No change'}</Button>
+    </Modal>
+  )
+}
+
+// TABLE-FIX-1: move an open bill to another free table, or cancel a table opened by mistake
+function FixTableDialog({ s, mode, onClose, onDone }: { s: any; mode: 'move' | 'cancel'; onClose: () => void; onDone: (gone: boolean) => void }) {
+  const auth = useAuth()
+  const toast = useToast()
+  const askPin = useManagerPin()
+  const floor = useRpc<any>('get_floor', { p_branch: auth.branchId }, { enabled: mode === 'move' })
+  const [to, setTo] = useState('')
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const free = (floor.data?.tables ?? []).filter((t: any) => t.status === 'free' && !t.is_takeout && !(s.table_ids ?? []).includes(t.id))
+  const used = (s.lines ?? []).some((l: any) => l.status === 'active' && l.menu_item_id !== s.package_id) || (s.rounds ?? []).length > 0
+  const move = async () => {
+    setBusy(true)
+    try {
+      const r = await mutate('move_session', { p_token: auth.token, p_session_id: s.id, p_to_table: to })
+      toast(`Moved to table ${r.result?.table ?? ''}`, 'ok'); onDone(false)
+    } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+  const cancel = async (override?: string | null): Promise<void> => {
+    setBusy(true)
+    try {
+      await mutate('cancel_session', { p_client_uuid: uuid(), p_token: auth.token, p_session_id: s.id, p_reason: reason.trim(), p_override: override ?? null })
+      toast(`Table ${s.table_label} cancelled`, 'ok'); onDone(true)
+    } catch (e: any) {
+      if (e.code === 'NEEDS_MANAGER' && !override) { const tok = await askPin(e.message); if (tok) return cancel(tok) }
+      else toast(e.message, 'error')
+    } finally { setBusy(false) }
+  }
+  return (
+    <Modal open onClose={onClose} title={mode === 'move' ? `Move table ${s.table_label}` : `Cancel table ${s.table_label}`}>
+      {mode === 'move' ? <>
+        <p className="text-sm text-silver mb-3">The bill, its orders, kitchen tickets and timer move to the table you pick. Table {s.table_label} becomes free.</p>
+        <div className="flex flex-wrap gap-2 mb-4">
+          {free.map((t: any) => <button key={t.id} onClick={() => setTo(t.id)}
+            className={`min-h-12 min-w-12 rounded-xl border font-bold ${to === t.id ? 'border-gold-400 bg-gold-400/15 text-gold-200' : 'border-charcoal-700 bg-charcoal-800'}`}>T{t.label}</button>)}
+          {floor.data && !free.length && <p className="text-sm text-silver">No free table right now.</p>}
+        </div>
+        <Button variant="gold" className="w-full" disabled={busy || !to} onClick={move}>Move</Button>
+      </> : <>
+        <p className="text-sm text-silver mb-3">{used
+          ? 'This table already has orders. Cancelling takes them off the bill and puts their stock back — a manager PIN is needed.'
+          : 'Nothing is ordered yet. Cancelling frees the table.'}</p>
+        <Field label="Reason (required)"><input className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. opened the wrong table" /></Field>
+        <Button variant="gold" className="w-full" disabled={busy || reason.trim().length < 3} onClick={() => cancel()}>Cancel table {s.table_label}</Button>
+      </>}
     </Modal>
   )
 }
