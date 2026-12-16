@@ -14,7 +14,7 @@ export const DENOMS = [1000, 500, 200, 100, 50, 20, 10, 5, 1, 0.25]
 export const denomLabel = (d: number) => (d < 1 ? `${Math.round(d * 100)}¢` : `₱${d.toLocaleString('en-PH')}`)
 const money = (v: any) => (v == null ? '—' : '₱' + Number(v).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 export const METHOD: Record<string, string> = { cash: 'Cash', gcash: 'GCash', maya: 'Maya', card: 'Card', bank: 'Bank transfer' }
-export const MOVE: Record<string, string> = { cash_in: 'Cash in', cash_out: 'Cash out', expense: 'Expense (petty cash)' }
+export const MOVE: Record<string, string> = { cash_in: 'Cash in', cash_out: 'Cash out', expense: 'Expense' }
 
 export function CashEndorsement({ shiftId }: { shiftId: string }) {
   const auth = useAuth()
@@ -77,19 +77,23 @@ export function CashEndorsement({ shiftId }: { shiftId: string }) {
           <L k="Actual cash + online" v={d.actual_cash_plus_online} />
           <L k={Number(d.over_short) < 0 ? 'Short' : 'Over'} v={Math.abs(Number(d.over_short ?? 0))} b />
           <Dash />
-          <div className="text-center font-bold">Petty cash</div>
-          <L k="Petty cash fund" v={pettyFund(d)} />
+          {/* EXPENSE-2: all expenses (petty cash first, the rest from sales) are "less replenish", like the paper form */}
+          <div className="text-center font-bold">Expenses</div>
           {expenses.length === 0 && <div>No expenses</div>}
-          {expenses.map((m: any, i: number) => <div key={i} className="flex justify-between gap-2"><span>Less: {m.purpose}{m.approved_by ? ` · ok ${m.approved_by}` : ''}</span><span>-{money(m.amount)}</span></div>)}
+          {expenses.map((m: any, i: number) => <div key={i}><div className="flex justify-between gap-2"><span>{m.purpose}{m.approved_by ? ` · ok ${m.approved_by}` : ''}</span><span>{money(m.amount)}</span></div>
+            <div className="text-[10px] pl-2">{Number(m.from_sales) > 0 ? `${money(Number(m.amount) - Number(m.from_sales))} petty + ${money(m.from_sales)} sales` : 'petty cash'}</div></div>)}
           {expenses.length > 0 && <L k="Total expenses" v={d.expenses_total} />}
-          <L k="Petty cash left" v={pettyFund(d) - Number(d.expenses_total ?? 0)} b />
+          {Number(d.replenish_carry) > 0 && <L k="Petty cash spent last shift" v={d.replenish_carry} />}
+          <L k="LESS REPLENISH" v={d.replenish_petty} b />
+          <div className="flex justify-between"><span>Petty cash: start {money(d.petty_start)} · left</span><span>{money(d.petty_left)}</span></div>
+          <L k="Petty cash after replenish" v={1000} b />
           {others.length > 0 && <><Dash /><div className="text-center font-bold">Cash in / out</div>
             {others.map((m: any, i: number) => <div key={i} className="flex justify-between gap-2"><span>{MOVE[m.kind]}: {m.purpose}</span><span>{money(m.amount)}</span></div>)}</>}
           <Dash />
           <div className="text-center font-bold">Cash count</div>
           {denoms.map(([k, q]) => <div key={k} className="flex justify-between"><span>{denomLabel(k)} × {q}</span><span>{money(k * q)}</span></div>)}
           <L k="Counted cash" v={d.counted_cash} b />
-          <L k={d.replenished_out ? 'Replenish petty cash (already taken out)' : 'Replenish petty cash (from sales)'} v={d.replenish_petty} />
+          <L k={d.replenished_out ? 'Refill petty cash (already taken out)' : 'Less: refill petty cash from the drawer'} v={d.replenish_take} />
           <L k="Cash sales to turn over" v={d.cash_to_turn_over} b />
           <Dash />
           <div className="text-center font-bold">Turnover · endorsed to closing shift</div>
@@ -116,7 +120,7 @@ export function endorsementDoc(d: any): ReportDoc {
   const sales = [...Object.entries(d.by_method ?? {}).map(([m, v]) => peso(METHOD[m] ?? m, v)), peso('Total sales (POS)', d.pos_sales),
     peso('Actual cash + online', d.actual_cash_plus_online), peso(Number(d.over_short) < 0 ? 'Short' : 'Over', Math.abs(Number(d.over_short ?? 0)))]
   const funds = [peso('Change fund', d.change_fund), peso('Petty cash fund', d.petty_cash_fund), peso('Starting cash in drawer', d.cash_drawer?.starting_cash),
-    peso('Counted cash', d.counted_cash), peso(d.replenished_out ? 'Replenish petty cash (already taken out)' : 'Replenish petty cash (from sales)', d.replenish_petty), peso('Cash sales to turn over', d.cash_to_turn_over),
+    peso('Counted cash', d.counted_cash), peso('Less replenish (all expenses)', d.replenish_petty), peso(d.replenished_out ? 'Refill petty cash (already taken out)' : 'Refill petty cash from the drawer', d.replenish_take), peso('Cash sales to turn over', d.cash_to_turn_over),
     peso('Change fund endorsed', d.endorsed_change_fund), peso('Petty cash endorsed', d.endorsed_petty_cash)]
   const count = DENOMS.map((k) => ({ d: denomLabel(k), q: Number(d.denominations?.[String(k)] ?? 0), amt: k * Number(d.denominations?.[String(k)] ?? 0) })).filter((x) => x.q > 0)
   const moves = (d.moves ?? []).map((m: any) => ({ kind: MOVE[m.kind] ?? m.kind, purpose: m.purpose, by: m.by ?? '', ok: m.approved_by ?? '', amt: Number(m.amount) }))

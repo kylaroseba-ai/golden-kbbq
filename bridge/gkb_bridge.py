@@ -2,7 +2,7 @@
 
 * Prints receipts, shift reports and endorsement forms on the LogicOwl OJ-8030 (ESC/POS over LAN, port 9100) and kicks
   the cash drawer wired to it — only when the system says so (cash payments, or Open drawer with a manager PIN).
-* Pulls fingerprint scans from the ZKTeco WL20 (port 4370, Comm Key) every minute and sends them to the system,
+* Pulls fingerprint scans from the ZKTeco WL20 (port 4370, Comm Key) every 5 minutes, without pausing it, and sends them to the system,
   which applies the time-clock rules (duplicates, unknown numbers, admins, odd scans).
 * Says it's alive every 30 s so the app can warn the cashier when printing is down.
 
@@ -29,7 +29,7 @@ import sys
 import time
 from pathlib import Path
 
-VERSION = "1.0.4"
+VERSION = "1.0.5"
 HOME = Path(os.environ.get("GKB_BRIDGE_HOME", Path(__file__).resolve().parent))
 MANILA = dt.timezone(dt.timedelta(hours=8))
 log = logging.getLogger("gkb-bridge")
@@ -247,6 +247,7 @@ class TimeClock:
     def __init__(self, host: str, port: int, comm_key: int):
         self.host, self.port, self.comm_key = host, port, comm_key
         self.last_method = ""
+        self.direct_ok = False
 
     def _connect(self):
         from zk import ZK  # pyzk
@@ -313,26 +314,36 @@ class TimeClock:
                 pass
 
     def read(self):
+        # BRIDGE-2 (Dec 16): never pause the time clock while reading (staff couldn't check in while it was paused),
+        # read only the newest scans, and skip the library's full read once we know the direct read works.
         conn = self._connect()
         try:
-            records = conn.get_attendance()
-            self.last_method = "pyzk"
+            try:
+                conn.enable_device()   # in case an older Bridge left it paused
+            except Exception:  # noqa: BLE001
+                pass
+            records = []
+            if not self.direct_ok:
+                records = conn.get_attendance()
+                self.last_method = "pyzk"
             if not records:
-                try:
-                    conn.disable_device()
-                    raw, _rec, total = self._raw_attendance(conn)
-                finally:
-                    conn.enable_device()
-                users = {}
-                try:
-                    users = {u.uid: str(u.user_id) for u in conn.get_users()}
-                except Exception:  # noqa: BLE001 — user list is only needed for 8-byte records
-                    pass
-                records, size = parse_attlog(raw, 0, users, total)
+                raw, _rec, total = self._raw_attendance(conn)
+                records, size = parse_attlog(raw, 0, {}, total)
+                if size == 8:   # 8-byte records name users by their internal number: the user list is needed
+                    users = {}
+                    try:
+                        users = {u.uid: str(u.user_id) for u in conn.get_users()}
+                    except Exception:  # noqa: BLE001
+                        pass
+                    records, size = parse_attlog(raw, 0, users, total)
+                self.direct_ok = bool(records)
                 self.last_method = f"direct ({size}-byte records)" if records else "direct (nothing found)"
             device_time = conn.get_time()
         finally:
-            conn.disconnect()
+            try:
+                conn.disconnect()
+            except Exception:  # noqa: BLE001
+                pass
         return records, device_time
 
     def check(self) -> None:
@@ -351,11 +362,7 @@ class TimeClock:
                 print(f"read_sizes failed: {e}")
             a = conn.get_attendance()
             print(f"pyzk get_attendance: {len(a)} scans")
-            conn.disable_device()
-            try:
-                raw, rec, total = self._raw_attendance(conn)
-            finally:
-                conn.enable_device()
+            raw, rec, total = self._raw_attendance(conn)   # BRIDGE-2: no pause
             print(f"direct read: device holds {total} bytes ({total // rec if rec else '?'} scans of {rec or '?'} bytes); got the newest {len(raw)} bytes [{self.note}]")
             users = {}
             try:
@@ -442,7 +449,7 @@ class Bridge:
         log.info("GKB Bridge %s starting (printer %s%s, time clock %s)", VERSION, self.printer.host,
                  "" if self.printing else " — PRINTING PAUSED", self.clock.host if self.clock else "—")
         timers = {"beat": 0.0, "jobs": 0.0, "scans": 0.0}
-        every = {"jobs": self.cfg.getfloat("timing", "print_every_s", fallback=2), "beat": 30, "scans": self.cfg.getfloat("timing", "scan_every_s", fallback=60)}
+        every = {"jobs": self.cfg.getfloat("timing", "print_every_s", fallback=2), "beat": 30, "scans": max(300.0, self.cfg.getfloat("timing", "scan_every_s", fallback=300))}   # BRIDGE-2: at most every 5 minutes
         backoff = 1
         while True:
             try:

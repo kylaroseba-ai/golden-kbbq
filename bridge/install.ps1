@@ -67,7 +67,7 @@ comm_key = $ckTxt
 
 [timing]
 print_every_s = 2
-scan_every_s = 60
+scan_every_s = 300
 "@ | Set-Content -Encoding ASCII "$Home_\config.ini"
 # only administrators and the system can read the settings (they hold the Bridge key and the Comm Key)
 icacls "$Home_\config.ini" /inheritance:r /grant:r 'Administrators:F' 'SYSTEM:F' | Out-Null

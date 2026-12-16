@@ -227,3 +227,32 @@ class BridgeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NoPauseTests(unittest.TestCase):
+    """BRIDGE-2: reading the time clock never pauses it, and after the first direct read the library's full read is skipped."""
+    def test_read_never_disables(self):
+        calls = []
+
+        class FakeConn:
+            def enable_device(self): calls.append("enable")
+            def disable_device(self): calls.append("disable")
+            def get_attendance(self): calls.append("pyzk"); return []
+            def get_time(self): return dt.datetime(2026, 12, 16, 16, 0)
+            def disconnect(self): calls.append("bye")
+
+        clock = gb.TimeClock("192.168.1.17", 4370, 0)
+        clock._connect = lambda: FakeConn()
+        rec = types.SimpleNamespace(user_id="5", timestamp=dt.datetime(2026, 12, 16, 15, 5), punch=0)
+        clock._raw_attendance = lambda conn: (b"x", 22, 22)
+        orig = gb.parse_attlog
+        gb.parse_attlog = lambda raw, hint=0, users=None, total=0: ([rec], 22)
+        try:
+            r1, _ = clock.read()
+            r2, _ = clock.read()
+        finally:
+            gb.parse_attlog = orig
+        self.assertEqual(len(r1), 1); self.assertEqual(len(r2), 1)
+        self.assertNotIn("disable", calls)
+        self.assertEqual(calls.count("pyzk"), 1)          # only the first read tries the library
+        self.assertEqual(calls.count("enable"), 2)        # switched on at every read, in case it was left paused

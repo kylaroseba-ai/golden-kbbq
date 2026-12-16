@@ -432,12 +432,20 @@ export function ShiftPage() {
   }
   const num = (v: string) => (v.trim() === '' ? null : Number(v))
 
+  // EXPENSE-2: expenses come out of petty cash while it lasts; the rest comes out of the sales cash in the drawer
+  const pettyStart = Math.min(Number(shift.data?.petty_cash_fund) > 0 ? Number(shift.data?.petty_cash_fund) : 1000, 1000)
+  const expMoves = (shift.data?.moves ?? []).filter((m: any) => m.kind === 'expense')
+  const pettySpent = expMoves.reduce((t: number, m: any) => t + Number(m.amount) - Number(m.from_sales ?? 0), 0)
+  const pettyLeft = Math.max(0, pettyStart - pettySpent)
+  const replenishTake = pettySpent + Math.max(0, 1000 - pettyStart)   // brings petty cash back to ₱1,000
   const saveMove = async (override?: string | null): Promise<void> => {
     if (!move || !shift.data) return
     try {
-      await mutate('cash_move', { p_token: auth.token, p_shift_id: shift.data.id, p_kind: move.kind, p_amount: Number(move.amount),
+      const r: any = await mutate('cash_move', { p_token: auth.token, p_shift_id: shift.data.id, p_kind: move.kind, p_amount: Number(move.amount),
         p_purpose: move.purpose, p_override: override ?? null })
-      toast(`${MOVE[move.kind]} saved`, 'ok'); setMove(null); shift.refetch()
+      const sp = Number(r?.result?.from_sales ?? 0)
+      toast(move.kind === 'expense' && sp > 0 ? `Expense saved: ${peso(Number(r.result.from_petty))} from petty cash, ${peso(sp)} from sales` : `${MOVE[move.kind]} saved`, 'ok')
+      setMove(null); shift.refetch()
     } catch (e: any) {
       if (e.code === 'NEEDS_MANAGER' && !override) { const tok = await askPin(e.message); if (tok) return saveMove(tok) }
       else toast(e.message, 'error')
@@ -505,6 +513,8 @@ export function ShiftPage() {
                     <input className={inputCls} inputMode="decimal" placeholder="₱ amount" value={move.amount} onChange={(e) => setMove({ ...move, amount: e.target.value })} />
                     <input className={inputCls} placeholder={move.kind === 'expense' ? 'Purpose (e.g. staff meal)' : 'Reason'} value={move.purpose} onChange={(e) => setMove({ ...move, purpose: e.target.value })} />
                   </div>
+                  {move.kind === 'expense' && <p className="text-sm mt-2">Petty cash left: <b>{peso(pettyLeft)}</b>
+                    {Number(move.amount) > pettyLeft && <span className="block text-warn">{peso(pettyLeft)} from petty cash + {peso(Number(move.amount) - pettyLeft)} from sales (the drawer)</span>}</p>}
                   {move.kind !== 'cash_in' && <p className="text-xs text-silver mt-1">Needs a manager PIN.</p>}
                   <div className="flex gap-2 mt-2">
                     <Button variant="gold" disabled={!(Number(move.amount) > 0) || move.purpose.trim().length < 3} onClick={() => saveMove()}>Save</Button>
@@ -515,7 +525,7 @@ export function ShiftPage() {
                 <div className="flex flex-wrap gap-2 mb-4">
                   <Button onClick={() => setMove({ kind: 'cash_in', amount: '', purpose: '' })}>Cash in</Button>
                   <Button onClick={() => setMove({ kind: 'cash_out', amount: '', purpose: '' })}>Cash out</Button>
-                  <Button onClick={() => setMove({ kind: 'expense', amount: '', purpose: '' })}>Expense (petty cash)</Button>
+                  <Button onClick={() => setMove({ kind: 'expense', amount: '', purpose: '' })}>Expense</Button>
                   {bridge.installed && <Button onClick={() => openDrawer()}>Open drawer</Button>}
                 </div>
               )}
@@ -546,10 +556,9 @@ export function ShiftPage() {
                       </select></Field>
                     <Field label="Note"><input className={inputCls} value={endorse.notes} onChange={(e) => setEndorse({ ...endorse, notes: e.target.value })} /></Field>
                     {/* REPLENISH-1: count first; if the petty cash was already refilled from the drawer, tick this so it isn't a "short" */}
-                    {(() => { const exp = (shift.data?.moves ?? []).filter((m: any) => m.kind === 'expense').reduce((t: number, m: any) => t + Number(m.amount), 0)
-                      return exp > 0 ? <label className="flex items-center gap-2 text-sm mt-2">
+                    {replenishTake > 0 && <label className="flex items-center gap-2 text-sm mt-2">
                         <input type="checkbox" className="size-5" checked={replenished} onChange={(e) => setReplenished(e.target.checked)} />
-                        I already took {peso(exp)} out of the drawer to refill petty cash (it still counts as sales)</label> : null })()}
+                        I already took {peso(replenishTake)} out of the drawer to refill petty cash to ₱1,000 (it still counts as sales)</label>}
                     <Field label="Change fund endorsed"><input className={inputCls} inputMode="decimal" value={endorse.change} onChange={(e) => setEndorse({ ...endorse, change: e.target.value })} /></Field>
                     <Field label="Petty cash endorsed"><input className={inputCls} inputMode="decimal" value={endorse.petty} onChange={(e) => setEndorse({ ...endorse, petty: e.target.value })} /></Field>
                   </div>

@@ -165,19 +165,24 @@ export function endorsementPayload(d: any, denoms: number[]): Payload {
   for (const [m, v] of Object.entries(d.by_method ?? {})) out.push(...lr(M[m] ?? m, money(v)))
   const os = Number(d.over_short ?? 0)
   out.push(...lr('Total sales (POS)', money(d.pos_sales), WIDTH, true), ...lr('Actual cash + online', money(d.actual_cash_plus_online)),
-    ...lr(os < 0 ? 'Short' : 'Over', money(Math.abs(os)), WIDTH, true), dash, c('Petty cash', true))
-  // SLIP-2: the petty cash fund (P1,000 at most), each expense taken out of it, and what is left
-  const moves = d.moves ?? [], fund = Math.min(Number(d.petty_cash_fund) > 0 ? Number(d.petty_cash_fund) : 1000, 1000)
-  out.push(...lr('Petty cash fund', money(fund)))
+    ...lr(os < 0 ? 'Short' : 'Over', money(Math.abs(os)), WIDTH, true), dash, c('Expenses', true))
+  // EXPENSE-2: every expense (petty cash first, the rest from sales) is "less replenish"; petty cash goes back to P1,000
+  const moves = d.moves ?? []
   const exp = moves.filter((m: any) => m.kind === 'expense')
   if (!exp.length) out.push({ t: 'No expenses' })
-  for (const m of exp) out.push(...lr(`Less: ${m.purpose}${m.approved_by ? ' (ok ' + m.approved_by + ')' : ''}`, '-' + money(m.amount)))
-  out.push(...lr('Total expenses', money(d.expenses_total)), ...lr('Petty cash left', money(fund - Number(d.expenses_total ?? 0)), WIDTH, true))
+  for (const m of exp) {
+    out.push(...lr(`${m.purpose}${m.approved_by ? ' (ok ' + m.approved_by + ')' : ''}`, money(m.amount)))
+    if (Number(m.from_sales) > 0) out.push({ t: `  ${money(Number(m.amount) - Number(m.from_sales))} petty + ${money(m.from_sales)} sales` })
+  }
+  if (exp.length) out.push(...lr('Total expenses', money(d.expenses_total)))
+  if (Number(d.replenish_carry) > 0) out.push(...lr('Petty cash spent last shift', money(d.replenish_carry)))
+  out.push(...lr('LESS REPLENISH', money(d.replenish_petty), WIDTH, true), ...lr(`Petty cash left (from ${money(d.petty_start)})`, money(d.petty_left)),
+    ...lr('Petty cash after replenish', money(1000), WIDTH, true))
   const other = moves.filter((m: any) => m.kind !== 'expense')
   if (other.length) { out.push(dash, c('Cash in / out', true)); for (const m of other) out.push(...lr(`${MOVE[m.kind] ?? m.kind}: ${m.purpose}`, money(m.amount))) }
   out.push(dash, c('Cash count', true))
   for (const k of denoms) { const q = Number(d.denominations?.[String(k)] ?? 0); if (q > 0) out.push(...lr(`${label(k)} x ${q}`, money(k * q))) }
-  out.push(...lr('Counted cash', money(d.counted_cash), WIDTH, true), ...lr(d.replenished_out ? 'Replenish petty (taken out)' : 'Replenish petty cash (sales)', money(d.replenish_petty)),
+  out.push(...lr('Counted cash', money(d.counted_cash), WIDTH, true), ...lr(d.replenished_out ? 'Refill petty (already out)' : 'Less: refill petty cash', money(d.replenish_take)),
     ...lr('Cash sales to turn over', money(d.cash_to_turn_over), WIDTH, true), dash,
     c('Turnover - endorsed to closing shift', true), { t: `Endorsed to: ${d.endorsed_to ?? '-'}` }, ...lr('Change fund endorsed', money(d.endorsed_change_fund)), ...lr('Petty cash endorsed', money(d.endorsed_petty_cash)))
   if (d.notes) out.push({ t: `Note: ${d.notes}` })

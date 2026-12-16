@@ -153,15 +153,21 @@ describe('OPEN-RACE-1', () => {
 })
 
 describe('SLIP-2 and DAYREP-1', () => {
-  it('expenses stop at the ₱1,000 petty cash; the day shift report adds the shifts', async () => {
+  it('expenses past the ₱1,000 petty cash come from sales; the day shift report adds the shifts', async () => {
     const carlo = await t.pin(ids.counter, ids.cashier)
     await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: carlo, p_terminal_id: ids.terminal, p_opening_float: 0 })
     const sh = await t.one<any>(`select id from cash_shifts where closed_at is null`)
     await t.db.query(`insert into user_branch_roles(user_id, branch_id, role) values ($1, $2, 'supervisor')`, [ids.cashier.id, ids.candon])
     const ov = async () => (await t.rpc(ids.counter.auth, 'verify_pin', { p_device_id: ids.counter.id, p_user_id: ids.cashier.id, p_pin: ids.cashier.pin, p_purpose: 'override' })).token
     await t.rpc(ids.counter.auth, 'cash_move', { p_token: carlo, p_shift_id: sh.id, p_kind: 'expense', p_amount: 800, p_purpose: 'ice and water', p_override: await ov() })
-    await expectCode(t.rpc(ids.counter.auth, 'cash_move', { p_token: carlo, p_shift_id: sh.id, p_kind: 'expense', p_amount: 300, p_purpose: 'charcoal', p_override: await ov() }), 'PETTY_CASH_LIMIT')
-    await t.rpc(ids.counter.auth, 'cash_move', { p_token: carlo, p_shift_id: sh.id, p_kind: 'expense', p_amount: 200, p_purpose: 'charcoal', p_override: await ov() })
+    // EXPENSE-2: past the ₱1,000 petty cash, the rest comes out of sales (no block)
+    const x = await t.rpc(ids.counter.auth, 'cash_move', { p_token: carlo, p_shift_id: sh.id, p_kind: 'expense', p_amount: 300, p_purpose: 'charcoal', p_override: await ov() })
+    expect([Number(x.from_petty), Number(x.from_sales)]).toEqual([200, 100])
+    expect(Number((await t.one<any>(`select cash_out from cash_shifts where id = $1`, [sh.id])).cash_out)).toBe(100)
+    const e = await t.rpc(ids.counter.auth, 'get_cash_endorsement', { p_shift_id: sh.id }, carlo)
+    expect(Number(e.replenish_petty)).toBe(1100)   // less replenish = all expenses
+    expect(Number(e.replenish_take)).toBe(1000)    // taken from the drawer to refill petty cash
+    expect(Number(e.petty_left)).toBe(0)
     const day = await t.one<any>(`select app.business_date($1) d`, [ids.candon])
     const rep = await t.rpc(ids.counter.auth, 'get_day_shift_report', { p_branch: ids.candon, p_date: day.d }, carlo)
     expect(rep.shifts.length).toBe(1)
