@@ -223,3 +223,25 @@ describe('SETPAX-1', () => {
     expect(Number(s.pax_total)).toBe(3)
   })
 })
+
+describe('TABLE-FIX-1 move and cancel', () => {
+  it('moves an open bill to a free table; cancels an empty table freely and an ordered one only with a manager PIN', async () => {
+    const { ben, sid } = await openTable('3')
+    const t5 = (await t.one<any>(`select id from dining_tables where branch_id = $1 and label = '5'`, [ids.candon])).id
+    const r = await t.rpc(ids.phone1.auth, 'move_session', { p_token: ben, p_session_id: sid, p_to_table: t5 })
+    expect(r.table).toBe('5')
+    expect((await t.one<any>(`select table_ids from table_sessions where id = $1`, [sid])).table_ids).toEqual([t5])
+    // moving onto a busy table is refused
+    const { sid: sid2 } = await openTable('3')
+    await expectCode(t.rpc(ids.phone1.auth, 'move_session', { p_token: ben, p_session_id: sid2, p_to_table: t5 }), 'TABLE_BUSY')
+    // the first serving alone isn't "ordered": cancel without PIN, stock back
+    const stock0 = Number((await t.one<any>(`select coalesce(sum(qty_delta),0) s from stock_movements where branch_id = $1`, [ids.candon])).s)
+    await t.rpc(ids.phone1.auth, 'cancel_session', { p_client_uuid: uuid(), p_token: ben, p_session_id: sid2, p_reason: 'wrong table' })
+    expect((await t.one<any>(`select status from table_sessions where id = $1`, [sid2])).status).toBe('voided')
+    expect(Number((await t.one<any>(`select coalesce(sum(qty_delta),0) s from stock_movements where branch_id = $1`, [ids.candon])).s)).toBeGreaterThanOrEqual(stock0)
+    // with a refill round, a manager PIN is needed
+    const m = await meatItem()
+    await t.rpc(ids.phone1.auth, 'post_refill_round', { p_client_uuid: uuid(), p_token: ben, p_session_id: sid, p_lines: [{ item_id: m.id, plates: 1 }] })
+    await expectCode(t.rpc(ids.phone1.auth, 'cancel_session', { p_client_uuid: uuid(), p_token: ben, p_session_id: sid, p_reason: 'wrong table' }), 'NEEDS_MANAGER')
+  })
+})
