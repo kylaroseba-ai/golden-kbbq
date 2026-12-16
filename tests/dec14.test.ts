@@ -201,3 +201,19 @@ describe('ROUND-RULE-1 per-station rounds', () => {
     expect(sess.pending_stations.map((p: any) => p.station).sort()).toEqual(['dispatch', 'kitchen'])
   })
 })
+
+describe('SETPAX-1', () => {
+  it('a sets table opens with no headcount; its guests are the sets ordered', async () => {
+    const ben = await t.pin(ids.phone1, ids.server1)
+    const tid = (await t.one<{ id: string }>(`select id from dining_tables where branch_id = $1 and label = '5'`, [ids.candon])).id
+    const sid = uuid()
+    await t.clock(manila('2026-12-05 12:00'))
+    await t.rpc(ids.phone1.auth, 'open_session', { p_client_uuid: uuid(), p_token: ben, p_branch: ids.candon, p_session_id: sid,
+      p_table_ids: [tid], p_package_id: null, p_pax: [], p_override: null })
+    const set = await t.one<any>(`select id from menu_items where branch_id = $1 and item_type = 'set_meal' and is_active and coalesce(choice_grams, 0) = 0 limit 1`, [ids.candon]).catch(() => null)
+    if (!set) return
+    await t.rpc(ids.phone1.auth, 'post_order_lines', { p_client_uuid: uuid(), p_token: ben, p_session_id: sid, p_lines: [{ menu_item_id: set.id, qty: 3 }] })
+    const s = await t.rpc(ids.phone1.auth, 'get_session', { p_session_id: sid })
+    expect(Number(s.pax_total)).toBe(3)
+  })
+})
