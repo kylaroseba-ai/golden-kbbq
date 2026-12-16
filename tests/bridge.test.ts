@@ -342,3 +342,20 @@ describe('BILL-SLIP-1 bill slip before bill-out', () => {
     await expectCode(t.rpc(ids.phone1.auth, 'enqueue_print', { p_token: ben, p_branch: ids.candon, p_kind: 'test', p_ref_id: null, p_payload: receipt }), 'FORBIDDEN')
   })
 })
+
+describe('RCPT-3 store copy only', () => {
+  it('with receipt_store_only, a paid bill prints one STORE COPY that opens the drawer; a reprint is the normal receipt', async () => {
+    await t.db.query(`update branches set settings = settings || '{"receipt_store_only": true}'::jsonb where id = $1`, [ids.candon])
+    const carlo0 = await t.pin(ids.counter, ids.cashier)
+    await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: carlo0, p_terminal_id: ids.terminal, p_opening_float: 0 })
+    const { carlo, invoice } = await settle('cash', '3')
+    await t.rpc(ids.counter.auth, 'enqueue_print', { p_token: carlo, p_branch: ids.candon, p_kind: 'receipt', p_ref_id: invoice, p_payload: receipt })
+    const jobs = (await t.db.query<any>(`select kind, open_drawer, payload from print_jobs where ref_id = $1 order by created_at`, [invoice])).rows
+    expect(jobs.length).toBe(1)
+    expect(jobs[0].kind).toBe('receipt'); expect(jobs[0].open_drawer).toBe(true)
+    expect(jobs[0].payload.lines[0].t).toBe('*** STORE COPY ***')
+    await t.rpc(ids.counter.auth, 'enqueue_print', { p_token: carlo, p_branch: ids.candon, p_kind: 'receipt', p_ref_id: invoice, p_payload: receipt })
+    const re = await t.one<any>(`select payload, open_drawer from print_jobs where ref_id = $1 and is_reprint`, [invoice])
+    expect(re.payload.lines[0].t).not.toBe('*** STORE COPY ***'); expect(re.open_drawer).toBe(false)
+  })
+})
