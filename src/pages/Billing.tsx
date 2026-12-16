@@ -333,6 +333,7 @@ function OrderSummary({ d, invoiceId, reprint }: { d: any; invoiceId: string; re
   const branch = (d.branch.name ?? '').replace(/^Golden (Korean BBQ|Baboy) — /, '').toUpperCase()
   return (
     <div>
+      {d.invoice.status === 'issued' && <ReceiptFix d={d} invoiceId={invoiceId} />}
       {bridge.installed ? <ReceiptPrint d={d} invoiceId={invoiceId} /> : (
       <div className="no-print flex flex-wrap gap-2 mb-4">
         <Button onClick={() => nav('/floor')}>← Floor</Button>
@@ -859,5 +860,73 @@ function LineDiscountStep({ s, onClose, onDone, printing }: { s: any; onClose: (
         </div>))}
       <Button variant="gold" className="w-full mt-4" disabled={busy} onClick={go}>{changed.length ? (printing ? 'Save and print' : 'Save and continue') : (printing ? 'No discounts · Print' : 'No discounts · Continue')}</Button>
     </Modal>
+  )
+}
+
+// PAYFIX-1: fix a wrong paid receipt (manager PIN). Fix payment = right method/reference, prints a corrected store copy;
+// Void & re-bill = the receipt is voided and the table goes back to Bill out to be corrected and paid again.
+function ReceiptFix({ d, invoiceId }: { d: any; invoiceId: string }) {
+  const auth = useAuth()
+  const toast = useToast()
+  const askPin = useManagerPin()
+  const nav = useNavigate()
+  const qc = useQueryClient()
+  const [mode, setMode] = useState<'pay' | 'void' | null>(null)
+  const [pays, setPays] = useState<{ method: string; amount: string; reference_no: string }[]>([])
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const total = Number(d.invoice.total)
+  const sum = pays.reduce((t, p) => t + Number(p.amount || 0), 0)
+  const open = (m: 'pay' | 'void') => {
+    setMode(m); setReason('')
+    setPays((d.payments ?? []).map((p: any) => ({ method: p.method, amount: String(Number(p.amount)), reference_no: p.reference_no ?? '' })))
+  }
+  const run = async (override?: string | null): Promise<void> => {
+    setBusy(true)
+    try {
+      if (mode === 'pay') {
+        await mutate('fix_payment', { p_token: auth.token, p_invoice_id: invoiceId, p_reason: reason.trim(), p_override: override ?? null,
+          p_payments: pays.map((p) => ({ method: p.method, amount: Number(p.amount), reference_no: p.reference_no.trim() })) })
+        // a corrected store copy for the board (never opens the drawer: it is a reprint)
+        const fresh = await (await getBackend()).rpc<any>('get_invoice', { p_invoice_id: invoiceId, p_reprint: true })
+        const pl = receiptPayload(fresh, true)
+        await mutate('enqueue_print', { p_token: auth.token, p_branch: auth.branchId, p_kind: 'receipt', p_ref_id: invoiceId,
+          p_payload: { ...pl, lines: [{ t: '*** CORRECTED RECEIPT ***', a: 'c', b: true }, { t: '*** STORE COPY ***', a: 'c', b: true }, ...pl.lines] } }).catch(() => null)
+        toast('Payment fixed — corrected store copy sent to the printer', 'ok'); setMode(null); qc.invalidateQueries()
+      } else {
+        const r: any = await mutate('void_and_rebill', { p_token: auth.token, p_invoice_id: invoiceId, p_reason: reason.trim(), p_override: override ?? null })
+        toast('Receipt voided — fix the table and bill it out again', 'ok'); setMode(null); qc.invalidateQueries()
+        nav(`/session/${r.result.session_id}`)
+      }
+    } catch (e: any) {
+      if (e.code === 'NEEDS_MANAGER' && !override) { const tok = await askPin(e.message); if (tok) return run(tok) }
+      else toast(e.message, 'error')
+    } finally { setBusy(false) }
+  }
+  return (
+    <div className="no-print flex flex-wrap gap-2 mb-3 text-sm">
+      <button className="text-gold-300 underline" onClick={() => open('pay')}>Fix payment</button>
+      <button className="text-red-300 underline" onClick={() => open('void')}>Void &amp; re-bill</button>
+      {mode && <Modal open onClose={() => setMode(null)} title={mode === 'pay' ? `Fix payment · ${d.bill_no}` : `Void & re-bill · ${d.bill_no}`}>
+        {mode === 'pay' ? <>
+          <p className="text-sm text-silver mb-3">For a wrong payment method or reference. The total stays {peso(total)}; the shift's cash and GCash/Maya totals change to match. A corrected store copy prints.</p>
+          {pays.map((p, i) => (
+            <div key={i} className="grid grid-cols-[110px_1fr_1fr_auto] gap-2 mb-2">
+              <select className={inputCls} value={p.method} onChange={(e) => setPays(pays.map((x, j) => j === i ? { ...x, method: e.target.value } : x))}>
+                {['cash', 'gcash', 'maya', 'card', 'bank'].map((m) => <option key={m} value={m}>{m === 'maya' ? 'Maya' : m === 'gcash' ? 'GCash' : m[0].toUpperCase() + m.slice(1)}</option>)}</select>
+              <input className={inputCls} inputMode="decimal" value={p.amount} onChange={(e) => setPays(pays.map((x, j) => j === i ? { ...x, amount: e.target.value } : x))} />
+              <input className={inputCls} placeholder={p.method === 'cash' ? '—' : 'Ref. no. (last 4+)'} disabled={p.method === 'cash'} value={p.reference_no}
+                onChange={(e) => setPays(pays.map((x, j) => j === i ? { ...x, reference_no: e.target.value } : x))} />
+              <button className="px-2 text-red-300" disabled={pays.length < 2} onClick={() => setPays(pays.filter((_, j) => j !== i))}>✕</button>
+            </div>))}
+          <button className="text-sm text-gold-300 underline mb-2" onClick={() => setPays([...pays, { method: 'gcash', amount: '', reference_no: '' }])}>+ Split payment</button>
+          {Math.abs(sum - total) > 0.009 && <p className="text-sm text-warn mb-2">The payments add up to {peso(sum)}; the receipt is {peso(total)}.</p>}
+        </> : <p className="text-sm text-silver mb-3">For a wrong item or discount. The receipt is voided (its number stays in the records), its payment comes off the shift, and the table goes back to Bill out. Fix the order, then bill out and pay again — a new receipt number is issued.</p>}
+        <Field label="What was wrong (required)"><input className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={mode === 'pay' ? 'e.g. paid by GCash, not cash' : 'e.g. wrong discount'} /></Field>
+        <Button variant={mode === 'pay' ? 'gold' : 'danger'} className="w-full" disabled={busy || reason.trim().length < 3 || (mode === 'pay' && Math.abs(sum - total) > 0.009)} onClick={() => run()}>
+          {mode === 'pay' ? 'Save the right payment' : 'Void receipt and re-bill'}</Button>
+        <p className="text-xs text-silver mt-2">Needs a manager PIN. Only while that cashier shift is still open.</p>
+      </Modal>}
+    </div>
   )
 }

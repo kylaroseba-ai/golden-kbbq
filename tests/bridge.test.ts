@@ -359,3 +359,29 @@ describe('RCPT-3 store copy only', () => {
     expect(re.payload.lines[0].t).not.toBe('*** STORE COPY ***'); expect(re.open_drawer).toBe(false)
   })
 })
+
+describe('PAYFIX-1 fix payment and void & re-bill', () => {
+  it('cash → GCash moves the money between totals; void & re-bill reopens the table and a second payment gets a new receipt', async () => {
+    const carlo0 = await t.pin(ids.counter, ids.cashier)
+    await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: carlo0, p_terminal_id: ids.terminal, p_opening_float: 0 })
+    const { carlo, invoice } = await settle('cash', '3')
+    const inv = await t.one<any>(`select total, bill_id from invoices where id = $1`, [invoice])
+    await expect(t.rpc(ids.counter.auth, 'fix_payment', { p_token: carlo, p_invoice_id: invoice, p_reason: 'paid by gcash',
+      p_payments: [{ method: 'gcash', amount: Number(inv.total), reference_no: '5885' }] })).rejects.toMatchObject({ code: 'NEEDS_MANAGER' })
+    await t.db.query(`insert into user_branch_roles(user_id, branch_id, role) values ($1, $2, 'supervisor')`, [ids.cashier.id, ids.candon])
+    const ov = async () => (await t.rpc(ids.counter.auth, 'verify_pin', { p_device_id: ids.counter.id, p_user_id: ids.cashier.id, p_pin: ids.cashier.pin, p_purpose: 'override' })).token
+    await t.rpc(ids.counter.auth, 'fix_payment', { p_token: carlo, p_invoice_id: invoice, p_reason: 'paid by gcash', p_override: await ov(),
+      p_payments: [{ method: 'gcash', amount: Number(inv.total), reference_no: '5885' }] })
+    const p = await t.one<any>(`select method, reference_no from payments where bill_id = $1`, [inv.bill_id])
+    expect(p).toMatchObject({ method: 'gcash', reference_no: '5885' })
+    // void & re-bill
+    const r = await t.rpc(ids.counter.auth, 'void_and_rebill', { p_token: carlo, p_invoice_id: invoice, p_reason: 'wrong discount', p_override: await ov() })
+    expect((await t.one<any>(`select status from table_sessions where id = $1`, [r.session_id])).status).toBe('billing')
+    expect(Number((await t.one<any>(`select count(*) n from payments where bill_id = $1`, [inv.bill_id])).n)).toBe(0)
+    const again = await t.rpc(ids.counter.auth, 'settle_bill', { p_client_uuid: uuid(), p_token: carlo, p_session_id: r.session_id, p_terminal_id: ids.terminal,
+      p_payments: [{ method: 'cash', amount: 1000 }] })
+    expect(again.invoice_id).not.toBe(invoice)
+    expect((await t.one<any>(`select status from invoices where id = $1`, [invoice])).status).toBe('voided')
+    expect(Number((await t.one<any>(`select count(*) n from invoice_corrections`)).n)).toBe(2)
+  })
+})
