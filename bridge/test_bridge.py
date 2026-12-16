@@ -256,3 +256,27 @@ class NoPauseTests(unittest.TestCase):
         self.assertNotIn("disable", calls)
         self.assertEqual(calls.count("pyzk"), 1)          # only the first read tries the library
         self.assertEqual(calls.count("enable"), 2)        # switched on at every read, in case it was left paused
+
+
+class EmptyLogTests(unittest.TestCase):
+    """BRIDGE-2b: a time clock whose attendance log was just cleared refuses to prepare the list; that is 'no scans', not an error."""
+    def test_refused_prepare_is_empty(self):
+        clock = gb.TimeClock("192.168.1.17", 4370, 0)
+        conn = types.SimpleNamespace(_ZK__send_command=lambda *a, **k: {"status": False}, free_data=lambda: None)
+        self.assertEqual(clock._raw_attendance(conn), (b"", 0, 0))
+        self.assertIn("empty", clock.note)
+
+    def test_read_with_empty_log(self):
+        class FakeConn:
+            def enable_device(self): pass
+            def get_attendance(self): return []
+            def _ZK__send_command(self, *a, **k): return {"status": False}
+            def free_data(self): pass
+            def get_time(self): return dt.datetime(2026, 12, 16, 20, 40)
+            def disconnect(self): pass
+        clock = gb.TimeClock("192.168.1.17", 4370, 0)
+        clock._connect = lambda: FakeConn()
+        clock.direct_ok = True
+        recs, _ = clock.read()
+        self.assertEqual(recs, [])
+        self.assertTrue(clock.direct_ok)   # stays on the direct read for when scans come back
