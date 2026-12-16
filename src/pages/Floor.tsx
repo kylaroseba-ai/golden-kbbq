@@ -158,7 +158,7 @@ function OpenTableDialog({ tableId, tables, reservationId, initialTables, onClos
   const submit = async (override?: string | null) => {
     const sessionId = uuid()
     const args = { p_client_uuid: uuid(), p_token: auth.token, p_branch: auth.branchId, p_session_id: sessionId, p_table_ids: selected,
-      p_package_id: pkg || null, p_pax: Object.entries(pax).filter(([, n]) => n > 0).map(([discount_type_id, pax_count]) => ({ discount_type_id, pax_count })),
+      p_package_id: pkg || null, p_pax: pkg === '' ? [] : Object.entries(pax).filter(([, n]) => n > 0).map(([discount_type_id, pax_count]) => ({ discount_type_id, pax_count })),
       p_reservation_id: reservation || null, p_occurred_at: deviceNow().toISOString(), p_override: override ?? null }
     try {
       const r = await mutate('open_session', args, { queueable: true, label: `Open table ${tables.find((x) => x.id === tableId)?.label}`, session_id: sessionId, branch_id: auth.branchId! })
@@ -198,7 +198,9 @@ function OpenTableDialog({ tableId, tables, reservationId, initialTables, onClos
           </button>
         </div>
       </Field>
-      <Field label={`Headcount by type — total ${totalPax}`} hint="SC/PWD guests' name and ID are taken at billing.">
+      {/* SETPAX-1: a lunch / sets table has no headcount — its guests are the sets ordered */}
+      {pkg === '' && <p className="text-sm text-silver mb-3">No headcount for sets: the guests are counted from the sets you order.</p>}
+      {pkg !== '' && <Field label={`Headcount by type — total ${totalPax}`} hint="SC/PWD guests' name and ID are taken at billing.">
         <div className="grid sm:grid-cols-2 gap-2">
           {discounts.map((d) => (
             <div key={d.id} className="flex items-center justify-between rounded-xl bg-charcoal-800 border border-charcoal-700 px-3 py-2">
@@ -211,7 +213,7 @@ function OpenTableDialog({ tableId, tables, reservationId, initialTables, onClos
             </div>
           ))}
         </div>
-      </Field>
+      </Field>}
       <Field label="Reservation (optional)">
         <select className={inputCls} value={reservation} onChange={(e) => {
           setReservation(e.target.value)
