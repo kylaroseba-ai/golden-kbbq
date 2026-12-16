@@ -1,0 +1,47 @@
+# INV-SHEET4-1 (Dec 16): Taft's new count layout ("Sheet4"): area → section → row name → item in the system.
+# Order = the sheet's order (also the count screen's order). One item may appear in two areas (dip sauces, ready meats
+# with a kitchen backup); its closing count is the sum.
+K, D, C = "kitchen", "dispatch", "cashier"
+SHEET4 = [
+  (K, "FROZEN MEATS", [("PORK BELLY", "Pork Belly (frozen)"), ("PORK SHOULDER", "Pork Shoulder (frozen)"), ("BEEF SHORTPLATE", "Beef Shortplate (frozen)"),
+                       ("CHICKEN", "Chicken (frozen)"), ("TRIMMINGS (MEATBALLS)", "Trimmings (Meatballs)")]),
+  (K, "READY TO COOK", [("CHICKEN MARINATED", "Chicken Marinated"), ("MEATBALLS", "Meatballs (ready to cook)"), ("STEAM EGG", "Steamed Egg")]),
+  (K, "VEGGIES", [("LETTUCE", "Lettuce (fresh)"), ("LETTUCE SMALL LEAVES", "Lettuce Small Leaves"), ("WHITE ONION", "White Onion"), ("PEELED GARLIC", "Peeled Garlic"),
+                  ("GINGER", "Ginger"), ("CABBAGE", "Cabbage"), ("CARROTS", "Carrots"), ("ONION LEEKS", "Onion Leeks"), ("POTATO MARBLE", "Potato Marble (raw)"),
+                  ("RADDISH", "Radish (fresh)"), ("CUCUMBER", "Cucumber"), ("ENOKI MUSHROOM", "Enoki Mushroom"), ("EGGS", "Eggs")]),
+  (K, "SAUCES", [("YANGYUM MEAT SAUCE", "Yangyum Meat Sauce"), ("GOCHUJANG MEAT SAUCE", "Gochujang Meat Sauce"), ("SAMJANG DIP SAUCE", "Ssamjang Dip Sauce"),
+                 ("BULGOGI DIP SAUCE", "Bulgogi Dip Sauce"), ("HOT DIP SAUCE", "Hot Dip Sauce")]),
+  (K, "LOCAL INGREDIENT", [("COKE 1.5", "Coke 1.5 L"), ("SPRITE", "Sprite 1.5 L"), ("ROYAL 1.5", "Royal 1.5 L"), ("APPLE JUICE", "Apple Juice (1 L)"),
+                           ("PINEAPPLE JUICE L", "Pineapple Juice (1 L)"), ("SOY SAUCE", "Soy Sauce"), ("VINEGAR", "Vinegar"), ("WHITE SUGAR", "White Sugar"),
+                           ("SEASONING SALT", "Seasoning Salt"), ("SESAME OIL", "Sesame Oil"), ("COOKING OIL", "Cooking Oil"), ("KOREAN FISHCAKE", "Korean Fishcake (raw)"),
+                           ("ICE CREAM CONE", "Ice Cream Cone"), ("ICE CREAM POWDER", "Ice Cream Powder"), ("ICE TEA POWDER", "Iced Tea Powder"),
+                           ("MELTED CHEESE", "Melted Cheese"), ("CORNSTARCH", "Cornstarch"), ("RICE", "Rice"), ("BUTTER", "Butter"), ("KETCHUP", "Ketchup")]),
+  (K, "KOREAN INGREDIENTS", [("PEAR JUICE", "Pear Juice"), ("ROCK SALT", "Rock Salt"), ("MULYOT", "Mulyeot (corn syrup)"), ("DASHIDA", "Dashida"), ("MSG", "MSG"),
+                             ("COOKING ALCOHOL", "Cooking Alcohol"), ("BLACK PEPPER", "Black Pepper"), ("FRYING POWDER", "Frying Powder"),
+                             ("THICK CHILI POWDER", "Thick Chili Powder"), ("CHILI POWDER", "Chili Powder"), ("CHILI PASTE", "Chili Paste (gochujang)"),
+                             ("SSAMJANG", "Ssamjang"), ("KIMCHI", "Kimchi (bulk)"), ("GLASS NOODLES", "Glass Noodles")]),
+  (D, "MEATS", [("SAMGYUPSAL", "Samgyupsal"), ("DAEPAE", "Daepae"), ("ENOKI", "Enoki"), ("GOCHUJANG W SAUCE", "Gochujang Samgyupsal"),
+                ("Y SAM W SAUCE", "Yangyum Samgyupsal"), ("MOKSAL", "Moksal"), ("PLAIN BEEF", "Plain Beef"), ("Y WOO BEEF W SAUCE", "Yangyum Woo Samgyupsal (beef)")]),
+  (D, "SIDE DISH", [("CHICKEN", "Chicken Poppers"), ("MEAT BALLS", "Meatballs"), ("POTATO MARBLES", "Potato Marble"), ("FISHCAKE", "Fishcake"), ("JAPCHAE", "Japchae"),
+                    ("KIMCHI", "Kimchi"), ("RADDISH", "Radish"), ("KOREAN SALAD", "Korean Salad"), ("SLICED CHEESE", "Cheese"), ("SALAD", "Salad")]),
+  (D, "SAUCES", [("THOUSAND ISLAND DRESSING", "Thousand Island Dressing"), ("SAMJANG DIP SAUCE", "Ssamjang Dip Sauce"), ("BULGOGI DIP SAUCE", "Bulgogi Dip Sauce"),
+                 ("HOT DIP SAUCE", "Hot Dip Sauce")]),
+  (D, "DELIVERY MATERIALS", [("4 DIVISION BENTO", "4 Division Bento"), ("5 DIVISION SOLO", "5 Division Solo"), ("MEAT BOX", "Meat Box (C201 clamshell)"),
+                             ("1000ML CONTAINER", "1000 ml Container"), ("390CC PAPER BOWL", "390 cc Paper Bowl"), ("30ML SAUCE CUP", "30 ml Sauce Cup"),
+                             ("PAPER BAG #45", "Paper Bag #45"), ("PAPER BAG #20", "Paper Bag #20"), ("PLASTIC SPOON", "Plastic Spoon"), ("PLASTIC FORK", "Plastic Fork"),
+                             ("MEAT STICKER", "Meat Sticker"), ("ICE CREAM CUP", "Ice Cream Cup"), ("ICE CREAM SPOON", "Ice Cream Spoon"),
+                             ("10*14 KIMCHI POUCH", "Kimchi Pouch 10×14"), ("8*12 LETTUCE POUCH", "Lettuce Pouch 8×12")]),
+  (C, "BEVERAGE", [("PINEAPPLE JUICE", "Pineapple Juice (can)"), ("COKE CAN", "Coke (can)"), ("COKE ZERO", "Coke Zero (can)"), ("SPRITE CAN", "Sprite (can)"),
+                   ("ROYAL CAN", "Royal (can)"), ("WATER BOTTLE", "Bottled Water")]),
+  (C, "JANITORIAL", [("ORDER SLIP", "Order Slip"), ("VOUCHER", "Voucher"), ("DISHWASHING LIQUID", "Dishwashing Liquid"), ("DETERGENT POWDER", "Detergent Powder"),
+                     ("ALCOHOL 70%", "Alcohol 70%"), ("WOODEN CHOPSTICK", "Wooden Chopstick"), ("GARBAGE BAG XXL", "Garbage Bag XXL"), ("GARBAGE BAG XL", "Garbage Bag XL"),
+                     ("GARBAGE BAG SMALL", "Garbage Bag Small"), ("PRECUT NAPKIN", "Precut Napkin"), ("PAPER TOWEL", "Paper Towel"), ("ROLL TISSUE", "Roll Tissue"),
+                     ("SPONGE SCRUBBER", "Sponge Scrubber"), ("STEEL SCRUBBER", "Steel Scrubber"), ("BLACK GLOVES", "Black Gloves"), ("PLASTIC GLOVES", "Plastic Gloves"),
+                     ("MOP HANDLE", "Mop Handle"), ("MOP HEAD", "Mop Head"), ("THERMAL ROLL", "Thermal Roll"), ("SANITARY CAP", "Sanitary Cap"),
+                     ("SPIT GUARD MASK", "Spit Guard Mask"), ("BUTANE GAS", "Butane Gas"), ("VINYL GLOVES", "Vinyl Gloves"), ("FACE MASK", "Face Mask")]),
+  (C, "CHARCOAL", [("PREMIUM CHARCOAL", "Premium Charcoal"), ("LOCAL CHARCOAL", "Local Charcoal"), ("LPG", "LPG (50 kg tank)"), ("WATER BOTTLE", "Drinking Water (gallon)"),
+                   ("ICE TEA BOTTLE", "Iced Tea Bottle"), ("TUBE ICE", "Tube Ice"), ("IGNITER", "Igniter"), ("ALUMINUM FOIL", "Aluminum Foil"), ("TOOTHPICK", "Toothpick"),
+                   ("DOWNY", "Downy (fabric softener)"), ("SPRAY BOTTLE", "Spray Bottle"), ("BLUE BALDE", "Blue Pail")]),
+]
+# ready meats: the kitchen keeps a backup the dispatch adds to ("KITCHEN BACK UP" / "(+DISPATCH)")
+EXTRA_AREAS = {n: [K] for _, sec, rows in SHEET4 if sec == "MEATS" for _, n in rows}
