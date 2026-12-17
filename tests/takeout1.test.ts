@@ -9,11 +9,15 @@ beforeEach(async () => {
 })
 
 describe('TAKEOUT-1', () => {
-  it('opens a take-out with the container, bills it, frees the slot, and reports it as take-out', async () => {
+  it('opens a take-out (no automatic container), bills it, frees the slot, and reports it as take-out', async () => {
     const ben = await t.pin(ids.phone1, ids.server1)
     const sid = uuid()
     const r = await t.rpc(ids.phone1.auth, 'open_takeout', { p_client_uuid: uuid(), p_token: ben, p_branch: ids.candon, p_session_id: sid, p_name: 'Ana' })
     expect(r.label).toBe('Take-out 1')
+    // TAKEOUT-2: nothing is added automatically; staff add the container when it's needed
+    expect(Number((await t.one<any>(`select count(*) n from order_lines where session_id = $1`, [sid])).n)).toBe(0)
+    const cont = (await t.one<{ id: string }>(`select id from menu_items where branch_id = $1 and name = 'Take-out container'`, [ids.candon])).id
+    await t.rpc(ids.phone1.auth, 'post_order_lines', { p_client_uuid: uuid(), p_token: ben, p_session_id: sid, p_lines: [{ menu_item_id: cont, qty: 1 }] })
     const lines = await t.one<any>(`select string_agg(m.name, ',') n, sum(o.net_amount) amt from order_lines o join menu_items m on m.id = o.menu_item_id where o.session_id = $1`, [sid])
     expect(lines).toMatchObject({ n: 'Take-out container' }); expect(Number(lines.amt)).toBe(15)
     const floor = await t.rpc(ids.phone1.auth, 'get_floor', { p_branch: ids.candon })

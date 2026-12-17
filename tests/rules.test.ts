@@ -25,24 +25,25 @@ describe('pricing rules', () => {
     expect(Number((await t.rpc(ids.phone1.auth, 'preview_bill', { p_session_id: two })).total)).toBe(1198)
   })
 
-  it('birthday 50% needs 3 full-paying adults; free needs 7; one celebrant per table', async () => {
+  it('BDAY-FLEX-1: birthday promo rules warn instead of blocking; the exception and reason are saved on the table', async () => {
     const ben = await t.pin(ids.phone1, ids.server1)
-    await expectCode(open(ben, '3', '2026-12-05 18:00', ids.unliPork,
-      [{ discount_type_id: ids.regular, pax_count: 2 }, { discount_type_id: birthday50, pax_count: 1 }]), 'PAX_RULE')
     const ok = await open(ben, '4', '2026-12-05 18:00', ids.unliPork,
       [{ discount_type_id: ids.regular, pax_count: 3 }, { discount_type_id: birthday50, pax_count: 1 }])
     expect(Number((await t.rpc(ids.phone1.auth, 'preview_bill', { p_session_id: ok })).total)).toBe(3 * 499 + 249.5)
-    await expectCode(open(ben, '5', '2026-12-05 18:00', ids.unliPork,
-      [{ discount_type_id: ids.regular, pax_count: 6 }, { discount_type_id: birthdayFree, pax_count: 1 }]), 'PAX_RULE')
-    const free = await open(ben, '10', '2026-12-05 18:00', ids.unliPork,
-      [{ discount_type_id: ids.regular, pax_count: 7 }, { discount_type_id: birthdayFree, pax_count: 1 }])
-    expect(Number((await t.rpc(ids.phone1.auth, 'preview_bill', { p_session_id: free })).total)).toBe(7 * 499)
-    await expectCode(open(ben, '11', '2026-12-05 18:00', ids.unliPork,
-      [{ discount_type_id: ids.regular, pax_count: 5 }, { discount_type_id: birthday50, pax_count: 2 }]), 'PAX_RULE')
-    // a manager can override
-    const mgr = await t.pin(ids.phone1, ids.manager, 'override')
-    await open(ben, '12', '2026-12-05 18:00', ids.unliPork,
-      [{ discount_type_id: ids.regular, pax_count: 2 }, { discount_type_id: birthday50, pax_count: 1 }], mgr)
+    expect((await t.one<any>(`select promo_exception from table_sessions where id = $1`, [ok])).promo_exception).toBeNull()
+    // two free celebrants + one 50% (Dec 17: 18 paying) — opens, priced, flagged
+    const big = await open(ben, '10', '2026-12-05 18:00', ids.unliPork,
+      [{ discount_type_id: ids.regular, pax_count: 18 }, { discount_type_id: birthdayFree, pax_count: 2 }, { discount_type_id: birthday50, pax_count: 1 }])
+    expect(Number((await t.rpc(ids.phone1.auth, 'preview_bill', { p_session_id: big })).total)).toBe(18 * 499 + 249.5)
+    const ex = (await t.one<any>(`select promo_exception from table_sessions where id = $1`, [big])).promo_exception
+    expect(ex.rules).toEqual([expect.stringContaining('Promo allows 1 Birthday')])
+    await expectCode(t.rpc(ids.phone1.auth, 'note_promo_exception', { p_token: ben, p_session_id: big, p_reason: ' ' }), 'BAD_INPUT')
+    await t.rpc(ids.phone1.auth, 'note_promo_exception', { p_token: ben, p_session_id: big, p_reason: '2 celebrants, 18 paying' })
+    expect((await t.one<any>(`select promo_exception from table_sessions where id = $1`, [big])).promo_exception).toMatchObject({ reason: '2 celebrants, 18 paying' })
+    // too few full-paying adults also opens, flagged
+    const few = await open(ben, '3', '2026-12-05 18:00', ids.unliPork,
+      [{ discount_type_id: ids.regular, pax_count: 2 }, { discount_type_id: birthday50, pax_count: 1 }])
+    expect((await t.one<any>(`select promo_exception from table_sessions where id = $1`, [few])).promo_exception.rules[0]).toContain('needs 3 full-paying adults')
   })
 })
 
