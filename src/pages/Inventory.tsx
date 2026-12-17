@@ -502,6 +502,9 @@ export function CountSheet() {
   const [reasons, setReasons] = useState<Record<string, string>>({})
   const [err, setErr] = useState<unknown>(null)
   const [allReason, setAllReason] = useState('')
+  // COUNT-DBL-1: one request id per count screen (a repeat tap is ignored by the server) and Submit locks while sending
+  const [countUuid] = useState(() => uuid())
+  const [sending, setSending] = useState(false)
   useEffect(() => { cacheGet<any>(draftKey).then((d) => { if (d) { setValues(d.values ?? {}); setReasons(d.reasons ?? {}) } }) }, [draftKey])
   const cats: any[] = boot.data?.categories ?? []
   const items: any[] = (boot.data?.items ?? []).filter((i: any) => i.is_active)
@@ -514,18 +517,20 @@ export function CountSheet() {
   const boxes = (i: any) => areasOf(i).map((a) => values[`${i.id}@${a}`]).filter((v) => v !== undefined && v !== '')
   const total = (i: any) => { const b = boxes(i); return b.length ? b.reduce((t, v) => t + Number(v), 0) : null }
   const submit = async () => {
+    if (sending) return
     setErr(null)
     const lines = sheetMode
       ? items.filter((i) => total(i) !== null).map((i) => ({ item_id: i.id, counted: total(i)! * entry(i).f / Number(i.count_unit_factor), reason: reasons[i.id]?.trim() || allReason.trim() || null }))
       : items.filter((i) => values[i.id] !== undefined && values[i.id] !== '')
       .map((i) => ({ item_id: i.id, counted: Number(values[i.id]) * entry(i).f / Number(i.count_unit_factor), reason: reasons[i.id]?.trim() || allReason.trim() || null }))
+    setSending(true)
     try {
-      const r = await mutate('submit_count', { p_client_uuid: uuid(), p_token: auth.token, p_branch: auth.branchId, p_count_type: type, p_lines: lines,
+      const r = await mutate('submit_count', { p_client_uuid: countUuid, p_token: auth.token, p_branch: auth.branchId, p_count_type: type, p_lines: lines,
         p_occurred_at: deviceNow().toISOString() }, { queueable: true, label: `${type} count`, branch_id: auth.branchId! })
       await cacheSet(draftKey, null)
       toast(r.queued ? 'Count saved offline — will submit when online' : 'Count submitted for approval', 'ok')
       nav(r.queued ? '/counts' : `/counts/${r.result.id}`)
-    } catch (e) { setErr(e) }
+    } catch (e) { setErr(e); setSending(false) }
   }
 
   return (
@@ -611,7 +616,7 @@ export function CountSheet() {
       <ErrorBox error={err} />
       <div className="flex gap-2">
         {type === 'opening' && prev.data && <Button onClick={() => { const v: Record<string, string> = {}; prevCounted.forEach((q, id) => { const it = items.find((x) => x.id === id); if (it) v[id] = String(q / Number(it.count_unit_factor)) }); setValues(v); saveDraft(v) }}>Pre-fill from last closing</Button>}
-        <Button variant="gold" big onClick={submit}>Submit count</Button>
+        <Button variant="gold" big disabled={sending} onClick={submit}>{sending ? 'Submitting…' : 'Submit count'}</Button>
       </div>
     </div>
   )
