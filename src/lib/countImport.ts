@@ -10,6 +10,11 @@ export const EXCEL_ITEM: Record<string, string> = {
  "FROZEN MEATS/PORK SHOULDER": "Pork Shoulder (frozen)",
  "FROZEN MEATS/BEEF SHORTPLATE": "Beef Shortplate (frozen)",
  "FROZEN MEATS/CHICKEN": "Chicken (frozen)",
+ "FROZEN MEATS/TRIMMINGS": "Trimmings (Meatballs)",
+ "FROZEN MEATS/TRIMMINGS (MEATBALLS)": "Trimmings (Meatballs)",
+ "LOCAL INGREDIENT/ICE CREAM CONE": "Ice Cream Cone",
+ "LOCAL INGREDIENT/CORNSTARCH": "Cornstarch",
+ "LOCAL INGREDIENT/KETCHUP": "Ketchup",
  "MEATS/SAMGYUPSAL": "Samgyupsal",
  "MEATS/DAEPAE": "Daepae",
  "MEATS/MOKSAL": "Moksal",
@@ -90,7 +95,7 @@ export const EXCEL_ITEM: Record<string, string> = {
  "JANITORIAL/ALCOHOL 70%": "Alcohol 70%",
  "JANITORIAL/WOODEN CHOPSTICK": "Wooden Chopstick",
  "JANITORIAL/GARBAGE BAG XXL": "Garbage Bag XXL",
- "JANITORIAL/GARBAGE BAG L": "Garbage Bag L",
+ "JANITORIAL/GARBAGE BAG L": "Garbage Bag XL",
  "JANITORIAL/GARBAGE BAG SMALL": "Garbage Bag Small",
  "JANITORIAL/PRECUT NAPKIN": "Precut Napkin",
  "JANITORIAL/PAPER TOWEL": "Paper Towel",
@@ -98,7 +103,7 @@ export const EXCEL_ITEM: Record<string, string> = {
  "JANITORIAL/SPONGE SCRUBBER": "Sponge Scrubber",
  "JANITORIAL/NET SPONGE": "Net Sponge",
  "JANITORIAL/STEEL SCRUBBER": "Steel Scrubber",
- "JANITORIAL/BLUE GLOVES": "Blue Gloves",
+ "JANITORIAL/BLUE GLOVES": "Black Gloves",
  "JANITORIAL/PLASTIC GLOVES": "Plastic Gloves",
  "JANITORIAL/MOP HANDLE": "Mop Handle",
  "JANITORIAL/MOP HEAD": "Mop Head",
@@ -151,7 +156,7 @@ export function readCountSheet(ws: Sheet): ExcelCount {
   const counts = new Map<string, number>(), blank: string[] = [], unmatched: string[] = []
   const seen = new Map<string, number>()
   let section: string | null = null, title: string | null = null
-  let col = { closing: 4, dispatch: -1 }
+  let col = { closing: 4, dispatch: -1, kitchen: -1 }
   for (const raw of ws.rows) {
     const row = [...raw, ...Array(10).fill(null)]
     const a = norm(row[0]), c = norm(row[2])
@@ -160,7 +165,8 @@ export function readCountSheet(ws: Sheet): ExcelCount {
       seen.set(base, (seen.get(base) ?? 0) + 1)
       section = seen.get(base) === 1 ? base : `${base}#${seen.get(base)}`
       const heads = row.map(norm)
-      col = { closing: heads.findIndex((h) => h === 'CLOSING'), dispatch: heads.findIndex((h) => h.includes('DISPATCH')) }
+      col = { closing: heads.findIndex((h) => h === 'CLOSING'), dispatch: heads.findIndex((h) => h.includes('DISPATCH')),
+              kitchen: heads.findIndex((h) => h === 'KITCHEN') }
       if (col.closing < 0) col.closing = 4
       continue
     }
@@ -169,6 +175,13 @@ export function readCountSheet(ws: Sheet): ExcelCount {
     const item = EXCEL_ITEM[`${section}/${a}`]
     if (!item) { if (!RETIRED.has(a)) unmatched.push(`${section.split('#')[0]} / ${a}`); continue }
     const closing = num(row[col.closing]), disp = col.dispatch >= 0 ? num(row[col.dispatch]) : null
+    if (col.kitchen >= 0) {
+      // Dec 16 layout: DISPATCH and KITCHEN columns, and CLOSING is already their total (don't add dispatch twice)
+      const kit = num(row[col.kitchen])
+      if (closing === null && disp === null && kit === null) { blank.push(item); continue }
+      counts.set(item, closing ?? (disp ?? 0) + (kit ?? 0))
+      continue
+    }
     if (closing === null && !disp) { blank.push(item); continue }
     counts.set(item, (closing ?? 0) + (disp ?? 0))
   }
