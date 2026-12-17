@@ -68,6 +68,15 @@ describe('DAYSUM-1 and COUNT-2', () => {
     await t.rpc(ids.counter.auth, 'log_waste', { p_client_uuid: uuid(), p_token: k, p_branch: ids.candon, p_item_id: m.id, p_qty: 25, p_reason: 'dropped_damaged' })
     const s2 = await t.rpc(ids.counter.auth, 'get_count_sheet', { p_branch: ids.candon })
     expect(Number(s2.items.find((x: any) => x.item_id === m.id).waste)).toBe(25)
+    // COUNT-OPEN-1: a count approved during the day becomes the starting point (Opening = counted − today's other movements)
+    const before = s2.items.find((x: any) => x.item_id === m.id)
+    const used = Number(before.opening) - Number(before.now)     // refill + waste so far
+    const c = await t.rpc(ids.manager.auth, 'submit_count', { p_client_uuid: uuid(), p_branch: ids.candon, p_count_type: 'closing',
+      p_lines: [{ item_id: m.id, counted: 9, reason: 'Last night count' }] })
+    await t.rpc(ids.manager.auth, 'approve_count', { p_count_id: c.id })
+    const s3 = (await t.rpc(ids.counter.auth, 'get_count_sheet', { p_branch: ids.candon })).items.find((x: any) => x.item_id === m.id)
+    expect(Number(s3.now)).toBe(9000)
+    expect(Number(s3.opening)).toBeCloseTo(9000 + used, 3)
   })
 })
 
