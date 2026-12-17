@@ -144,3 +144,40 @@ export function ActivityFeed({ items }: { items: any[] }) {
     </div>
   )
 }
+
+/** PAY-METHOD-1: payments by method — one stacked bar (2px gaps between segments) plus a legend of
+ *  method · receipts · amount · share. Colour follows the method, never its rank. */
+const METHOD_STYLE: Record<string, { name: string; color: string }> = {
+  cash: { name: 'Cash', color: GOLD }, gcash: { name: 'GCash', color: BLUE }, maya: { name: 'Maya', color: MAGENTA },
+  card: { name: 'Card', color: VIOLET }, bank: { name: 'Bank transfer', color: MUTED },
+}
+export function PaymentsByMethod({ rows }: { rows: { method: string; amount: number; receipts: number }[] }) {
+  const [hover, setHover] = useState<string | null>(null)
+  const list = rows.filter((r) => r.amount > 0).sort((a, b) => b.amount - a.amount)
+  const total = list.reduce((a, r) => a + r.amount, 0)
+  const pct = (v: number) => (total ? Math.round((v / total) * 100) : 0)
+  const st = (m: string) => METHOD_STYLE[m] ?? { name: m, color: MUTED }
+  return (
+    <div className="rounded-2xl border border-charcoal-700 bg-charcoal-900 p-4">
+      <div className="font-bold">Payments by method</div>
+      <div className="text-sm text-silver">{peso(total)} collected</div>
+      {total > 0 ? <>
+        <div className="flex h-5 rounded-full overflow-hidden gap-[2px] mt-3" role="img"
+          aria-label={list.map((r) => `${st(r.method).name} ${peso(r.amount)} (${pct(r.amount)}%)`).join(', ')}>
+          {list.map((r) => <div key={r.method} title={`${st(r.method).name}: ${peso(r.amount)} · ${r.receipts} receipt${r.receipts === 1 ? '' : 's'} · ${pct(r.amount)}%`}
+            onMouseEnter={() => setHover(r.method)} onMouseLeave={() => setHover(null)}
+            style={{ width: `${(r.amount / total) * 100}%`, background: st(r.method).color, opacity: hover == null || hover === r.method ? 1 : 0.5 }} />)}
+        </div>
+        <div className="mt-3 space-y-2">
+          {list.map((r) => <div key={r.method} className={`flex items-center gap-2 text-sm ${hover && hover !== r.method ? 'opacity-60' : ''}`}
+            onMouseEnter={() => setHover(r.method)} onMouseLeave={() => setHover(null)}>
+            <span className="h-3 w-3 rounded-sm shrink-0" style={{ background: st(r.method).color }} aria-hidden />
+            <span className="text-silver">{st(r.method).name} · {r.receipts} receipt{r.receipts === 1 ? '' : 's'}</span>
+            <span className="ml-auto font-bold tabular-nums">{peso(r.amount)}</span>
+            <span className="w-10 text-right text-silver tabular-nums">{pct(r.amount)}%</span>
+          </div>)}
+        </div>
+      </> : <p className="text-sm text-silver mt-3">No payments on this day.</p>}
+    </div>
+  )
+}
