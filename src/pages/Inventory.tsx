@@ -370,6 +370,13 @@ export function WastePage() {
   const [reason, setReason] = useState('spoilage')
   const [note, setNote] = useState('')
   const it = items.find((x) => x.id === item)
+  // TRIM-1 (Dec 17): meat cut off a frozen meat is Trimmings (it goes into the meatballs), not waste.
+  // The "Trimmings from <meat>" prep recipe moves the grams from the meat into Trimmings (Meatballs), 1:1.
+  const trimRecipe = (boot.data?.prep_recipes ?? []).find((r: any) => r.is_active !== false
+    && items.find((x) => x.id === r.output_item_id)?.name === 'Trimmings (Meatballs)'
+    && r.inputs?.length === 1 && r.inputs[0].item_id === item)
+  const [toTrim, setToTrim] = useState(true)
+  const trimming = !!trimRecipe && toTrim
   const today = new Date(deviceNow().getTime() + 8 * 3600_000).toISOString().slice(0, 10)
   const [from, setFrom] = useState(new Date(deviceNow().getTime() + 8 * 3600_000 - 6 * 86400_000).toISOString().slice(0, 10))
   const [to, setTo] = useState(today)
@@ -380,14 +387,23 @@ export function WastePage() {
       <Card className="max-w-xl">
         <Field label="Item"><select className={inputCls} value={item} onChange={(e) => setItem(e.target.value)}><option value="">—</option>{items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
         <Field label={`Quantity (${it?.count_unit ?? ''})`}><input className={inputCls} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
-        <Field label="Reason"><div className="grid grid-cols-2 gap-2">{REASONS.map(([v, l]) => (
+        {trimRecipe && <Field label="Where does it go?"><div className="grid grid-cols-2 gap-2">
+          <button onClick={() => setToTrim(true)} className={`min-h-12 rounded-xl border text-sm ${trimming ? 'border-gold-400 bg-gold-400/10 text-gold-200' : 'border-charcoal-700 bg-charcoal-800'}`}>Trimmings → meatballs</button>
+          <button onClick={() => setToTrim(false)} className={`min-h-12 rounded-xl border text-sm ${!trimming ? 'border-gold-400 bg-gold-400/10 text-gold-200' : 'border-charcoal-700 bg-charcoal-800'}`}>Thrown away (waste)</button>
+        </div><p className="text-xs text-silver mt-1">{trimming ? 'Not waste: the grams move from this meat into Trimmings (Meatballs).' : 'Real waste: spoiled, dropped or thrown out.'}</p></Field>}
+        {!trimming && <><Field label="Reason"><div className="grid grid-cols-2 gap-2">{REASONS.map(([v, l]) => (
           <button key={v} onClick={() => setReason(v)} className={`min-h-12 rounded-xl border text-sm ${reason === v ? 'border-gold-400 bg-gold-400/10 text-gold-200' : 'border-charcoal-700 bg-charcoal-800'}`}>{l}</button>))}</div></Field>
-        <Field label="Note"><input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-        <Button variant="gold" className="w-full" disabled={!item || !Number(amount)} onClick={() =>
+        <Field label="Note"><input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} /></Field></>}
+        {trimming ? <Button variant="gold" className="w-full" disabled={!Number(amount)} onClick={() =>
+          mutate('run_production', { p_client_uuid: uuid(), p_token: auth.token, p_branch: auth.branchId, p_recipe_id: trimRecipe.id,
+            p_output_qty: Number(amount) * Number(it.count_unit_factor), p_occurred_at: deviceNow().toISOString() }, { queueable: true, label: 'Trimmings', branch_id: auth.branchId! })
+            .then((r) => { toast(r.queued ? 'Saved offline' : `Moved to Trimmings (Meatballs)`, 'ok'); setAmount('') })
+            .catch((e) => toast(e.message, 'error'))}>Move to Trimmings</Button>
+        : <Button variant="gold" className="w-full" disabled={!item || !Number(amount)} onClick={() =>
           mutate('log_waste', { p_client_uuid: uuid(), p_token: auth.token, p_branch: auth.branchId, p_item_id: item, p_qty: Number(amount) * Number(it.count_unit_factor),
             p_reason: reason, p_note: note || null, p_occurred_at: deviceNow().toISOString() }, { queueable: true, label: 'Waste', branch_id: auth.branchId! })
             .then((r) => { toast(r.queued ? 'Saved offline' : `Waste logged · ${peso(r.result.value)}`, 'ok'); setAmount(''); setNote(''); log.refetch() })
-            .catch((e) => toast(e.message, 'error'))}>Log waste</Button>
+            .catch((e) => toast(e.message, 'error'))}>Log waste</Button>}
       </Card>
       <WasteList log={log} from={from} to={to} setFrom={setFrom} setTo={setTo} />
     </div>
