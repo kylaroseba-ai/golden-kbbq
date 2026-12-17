@@ -29,7 +29,7 @@ import sys
 import time
 from pathlib import Path
 
-VERSION = "1.0.5"
+VERSION = "1.0.6"
 HOME = Path(os.environ.get("GKB_BRIDGE_HOME", Path(__file__).resolve().parent))
 MANILA = dt.timezone(dt.timedelta(hours=8))
 log = logging.getLogger("gkb-bridge")
@@ -274,7 +274,10 @@ class TimeClock:
         self.note = ""
         resp = conn._ZK__send_command(1503, struct.pack("<bhii", 1, const.CMD_ATTLOG_RRQ, 0, 0), 1024)   # prepare buffer
         if not resp.get("status"):
-            raise RuntimeError("The time clock refused to prepare its attendance list.")
+            # BRIDGE-2b (Dec 16): a WL20 with an empty attendance log (just cleared) refuses to prepare the list.
+            # Treat it as "no scans stored": nothing is lost, because the next read takes the newest scans again.
+            self.note = "the time clock has no scans stored (log empty)"
+            return b"", 0, 0
         try:
             if resp["code"] == const.CMD_DATA:
                 # The WL20 answers at once but sends only the first 32 KB; take what came, then ask for the rest.
@@ -336,8 +339,8 @@ class TimeClock:
                     except Exception:  # noqa: BLE001
                         pass
                     records, size = parse_attlog(raw, 0, users, total)
-                self.direct_ok = bool(records)
-                self.last_method = f"direct ({size}-byte records)" if records else "direct (nothing found)"
+                self.direct_ok = self.direct_ok or bool(records)
+                self.last_method = f"direct ({size}-byte records)" if records else "direct (no scans stored)"
             device_time = conn.get_time()
         finally:
             try:

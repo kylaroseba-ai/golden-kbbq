@@ -28,7 +28,7 @@ describe('80 mm print layout', () => {
   })
 })
 
-import { readAreaSheet, isAreaSheet } from '../src/lib/countImport'
+import { readAreaSheet, isAreaSheet, readCountSheet } from '../src/lib/countImport'
 describe('INV-SHEET4-1 area sheet', () => {
   it('reads areas, adds (+DISPATCH) and the same item counted in two areas', () => {
     const rows: any[][] = [
@@ -54,5 +54,30 @@ describe('INV-SHEET4-1 area sheet', () => {
     expect(Object.fromEntries(r.counts.get('Samgyupsal')!)).toEqual({ kitchen: 2118, dispatch: 696 })
     expect(Object.fromEntries(r.counts.get('Coke (can)')!)).toEqual({ cashier: 22 })
     expect(r.unmatched).toEqual([])
+  })
+})
+
+
+describe('day tab with DISPATCH and KITCHEN columns (Dec 16)', () => {
+  it('takes CLOSING as the total, matches Trimmings, Cornstarch, Ketchup, Ice Cream Cone', () => {
+    const r = readCountSheet({ name: 'DEC 16', rows: [
+      ['FROZEN MEATS ', 'GRAMS', 'OPENING ', 'NEW DELIVERY', null, null, 'CLOSING '],
+      ['PORK BELLY', null, '2720', 45940, null, null, 40185],
+      ['TRIMMINGS', null, 0, null, null, null, 1200],
+      ['MEATS ', 'GRAMS', 'OPENING ', 'NEW PREP/MARINATED', ' DISPATCH ', 'KITCHEN', 'CLOSING '],
+      ['SAMGYUPSAL ', null, '2814', 2660, 744, 2660, 3404],
+      ['ENOKI ', null, '2994', 2028, 864, null, 864],
+      ['LOCAL INGREDIENT', null, null, null, null, null, null],
+      [null, null, 'OPENING ', 'NEW ARRIVAL/STOCK', null, null, 'CLOSING '],
+      ['ICE CREAM CONE', null, '0', null, null, null, 0],
+      ['CORNSTARCH', null, '1588', null, null, null, 1588],
+      ['KETCHUP', null, '3728', null, null, null, 1786],
+    ] } as any)
+    expect(r.unmatched).toEqual([])
+    expect(r.counts.get('Samgyupsal')).toBe(3404)
+    expect(r.counts.get('Enoki')).toBe(864)
+    expect(r.counts.get('Trimmings (Meatballs)')).toBe(1200)
+    expect(r.counts.get('Ketchup')).toBe(1786)
+    expect(r.counts.get('Ice Cream Cone')).toBe(0)
   })
 })
