@@ -117,7 +117,7 @@ function TakeoutDialog({ onClose, onOpened }: { onClose: () => void; onOpened: (
   return (
     <Modal open onClose={onClose} title="New take-out">
       <Field label="Customer name or note (optional)"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Ana · pick-up 7 PM" /></Field>
-      <p className="text-xs text-silver mb-3">No table is used. The ₱15 take-out container is added automatically — void it if the customer brings their own. Order sets, 1 kg Kimchi, Raw meat take-out 500 g or Additional meat 100 g, then bill out as usual.</p>
+      <p className="text-xs text-silver mb-3">No table is used. Order sets, 1 kg Kimchi, Raw meat take-out 500 g or Additional meat 100 g, then bill out as usual.</p>
       <Button variant="gold" className="w-full" disabled={busy} onClick={open}>Open take-out</Button>
     </Modal>
   )
@@ -147,6 +147,15 @@ function OpenTableDialog({ tableId, tables, reservationId, initialTables, onClos
   const regular = discounts.find((d) => d.kind === 'none')
   const totalPax = Object.values(pax).reduce((a, b) => a + b, 0)
   const free = tables.filter((x) => x.status === 'free')
+  // BDAY-FLEX-1: promo rules (celebrants per table, full-paying adults) warn instead of blocking; the server saves the exception
+  const fullPaying = discounts.filter((d) => d.kind === 'none').reduce((a, d) => a + (pax[d.id] ?? 0), 0)
+  const promoBreaks: string[] = !pkg ? [] : discounts.flatMap((d) => {
+    const n = pax[d.id] ?? 0, out: string[] = []
+    if (!n) return out
+    if (d.max_per_session != null && n > d.max_per_session) out.push(`Promo allows ${d.max_per_session} ${d.name} per table (you have ${n}).`)
+    if (d.min_full_paying != null && fullPaying < d.min_full_paying) out.push(`${d.name} needs ${d.min_full_paying} full-paying adults (you have ${fullPaying}).`)
+    return out
+  })
   useEffect(() => {
     // default to what the time window allows: lunch sets before 3 PM, unli after
     const hour = Number(new Date(deviceNow().getTime() + 8 * 3600_000).toISOString().slice(11, 13))
@@ -226,8 +235,14 @@ function OpenTableDialog({ tableId, tables, reservationId, initialTables, onClos
           ))}
         </select>
       </Field>
+      {promoBreaks.length > 0 && <div className="rounded-xl border border-amber-500/60 bg-amber-500/10 p-3 mb-3 text-sm">
+        <div className="font-semibold text-amber-200 mb-1">⚠️ Outside the birthday promo</div>
+        {promoBreaks.map((m) => <div key={m}>{m}</div>)}
+        <div className="text-xs text-silver mt-1">You can still open it — the exception is saved with this table.</div>
+      </div>}
       <ErrorBox error={err} />
-      <Button variant="gold" big className="w-full" disabled={totalPax === 0 && !!pkg} onClick={() => submit()}>{t('open_table')}</Button>
+      <Button variant="gold" big className="w-full" disabled={totalPax === 0 && !!pkg} onClick={() => submit()}>
+        {promoBreaks.length ? 'Open anyway' : t('open_table')}</Button>
     </Modal>
   )
 }
