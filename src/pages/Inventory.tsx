@@ -476,7 +476,8 @@ export function CountsPage() {
   )
 }
 
-const AREA_NAME: Record<string, string> = { kitchen: 'Kitchen', dispatch: 'Dispatch', cashier: 'Cashier' }
+const NEW_LABEL: Record<string, string> = { 'Frozen Meats': 'New delivery', Vegetables: 'New delivery', 'Ready-to-Serve Meats': 'New prep / marinated',
+  'Side Dishes': 'New produce', Sauces: 'New produce' }
 
 export function CountSheet() {
   const { type } = useParams()
@@ -500,6 +501,7 @@ export function CountSheet() {
   const [values, setValues] = useState<Record<string, string>>({})
   const [reasons, setReasons] = useState<Record<string, string>>({})
   const [err, setErr] = useState<unknown>(null)
+  const [allReason, setAllReason] = useState('')
   useEffect(() => { cacheGet<any>(draftKey).then((d) => { if (d) { setValues(d.values ?? {}); setReasons(d.reasons ?? {}) } }) }, [draftKey])
   const cats: any[] = boot.data?.categories ?? []
   const items: any[] = (boot.data?.items ?? []).filter((i: any) => i.is_active)
@@ -514,9 +516,9 @@ export function CountSheet() {
   const submit = async () => {
     setErr(null)
     const lines = sheetMode
-      ? items.filter((i) => total(i) !== null).map((i) => ({ item_id: i.id, counted: total(i)! * entry(i).f / Number(i.count_unit_factor), reason: reasons[i.id] || null }))
+      ? items.filter((i) => total(i) !== null).map((i) => ({ item_id: i.id, counted: total(i)! * entry(i).f / Number(i.count_unit_factor), reason: reasons[i.id]?.trim() || allReason.trim() || null }))
       : items.filter((i) => values[i.id] !== undefined && values[i.id] !== '')
-      .map((i) => ({ item_id: i.id, counted: Number(values[i.id]) * entry(i).f / Number(i.count_unit_factor), reason: reasons[i.id] || null }))
+      .map((i) => ({ item_id: i.id, counted: Number(values[i.id]) * entry(i).f / Number(i.count_unit_factor), reason: reasons[i.id]?.trim() || allReason.trim() || null }))
     try {
       const r = await mutate('submit_count', { p_client_uuid: uuid(), p_token: auth.token, p_branch: auth.branchId, p_count_type: type, p_lines: lines,
         p_occurred_at: deviceNow().toISOString() }, { queueable: true, label: `${type} count`, branch_id: auth.branchId! })
@@ -536,33 +538,42 @@ export function CountSheet() {
       {sheetMode && [...cats].sort((x, y) => Number(x.sort_order) - Number(y.sort_order)).map((c) => {
         const list = items.filter((i) => i.category_id === c.id).sort((x, y) => Number(x.sort_order) - Number(y.sort_order))
         if (!list.length) return null
+        // COUNT-LAYOUT-1: the same columns as the Excel sheet. Ready meats: DISPATCH + KITCHEN, CLOSING is their total.
+        const split = list.some((i) => areasOf(i).length > 1)
+        const newLabel = NEW_LABEL[c.name] ?? 'New arrival / stock'
+        const cols = split ? 'grid-cols-[minmax(150px,1.4fr)_85px_95px_100px_100px_90px_90px_80px_minmax(120px,1fr)]'
+          : 'grid-cols-[minmax(150px,1.4fr)_85px_95px_110px_90px_80px_minmax(120px,1fr)]'
         return (
-          <Card key={c.id} className="mb-3">
-            <h3 className="font-bold mb-2">{c.name}</h3>
-            <div className="hidden sm:grid grid-cols-[1fr_90px_90px_130px_90px_1fr] gap-2 text-xs text-silver pb-1 border-b border-charcoal-700">
-              <span>Item</span><span className="text-right">Opening</span><span className="text-right">New delivery / prep</span><span>Closing</span><span className="text-right">Daily usage</span><span /></div>
-            {list.map((i) => {
-              const { f, u } = entry(i), r = sheetRow.get(i.id), ars = areasOf(i), first = true, key = i.id
-              const open = Number(r?.opening ?? 0) / f, added = Number(r?.new ?? 0) / f
-              const tot = total(i)
-              const used = tot !== null ? open + added - tot : null
-              const other = ars.length > 1 ? ars.map((a) => AREA_NAME[a]).join(' + ') : ''
-              return (
-                <div key={key} className="grid grid-cols-[1fr_160px] sm:grid-cols-[1fr_90px_90px_180px_90px_1fr] gap-2 items-center py-2 border-b border-charcoal-800">
-                  <span>{i.name} <span className="text-xs text-silver">({u})</span>
-                    {other && <span className="block text-xs text-gold-300">{other}{tot !== null ? ` · closing ${fmt(tot)}` : ''}</span>}
-                    {first && <span className="block sm:hidden text-xs text-silver">opening {fmt(open)} · new {fmt(added)}{used !== null ? ` · used ${fmt(used)}` : ''}</span>}</span>
-                  <span className="hidden sm:block text-right tabular-nums">{first ? fmt(open) : ''}</span>
-                  <span className="hidden sm:block text-right tabular-nums">{first ? (added ? fmt(added) : '—') : ''}</span>
-                  <div className="flex gap-1">{ars.map((a) => (
-                    <input key={a} className={inputCls} inputMode="decimal" placeholder={ars.length > 1 ? AREA_NAME[a] : u} value={values[`${i.id}@${a}`] ?? ''}
-                      onChange={(e) => { const nv = { ...values, [`${i.id}@${a}`]: e.target.value }; setValues(nv); saveDraft(nv) }} />))}</div>
-                  <span className={`hidden sm:block text-right tabular-nums ${used !== null && used < 0 ? 'text-red-300' : ''}`}>{first && used !== null ? fmt(used) : ''}</span>
-                  {first ? <input className={`${inputCls} col-span-2 sm:col-span-1`} placeholder="Note (if needed)" value={reasons[i.id] ?? ''}
-                    onChange={(e) => { const nr = { ...reasons, [i.id]: e.target.value }; setReasons(nr); saveDraft(values, nr) }} /> : <span className="hidden sm:block" />}
-                </div>
-              )
-            })}
+          <Card key={c.id} className="mb-3 overflow-x-auto">
+            <div className={split ? 'min-w-[960px]' : 'min-w-[760px]'}>
+              <div className={`grid ${cols} gap-2 items-end text-xs font-bold uppercase tracking-wide text-silver pb-2 border-b border-charcoal-700`}>
+                <span className="text-gold-200 normal-case text-base">{c.name}</span><span className="text-right">Opening</span><span className="text-right">{newLabel}</span>
+                {split ? <><span>Dispatch</span><span>Kitchen</span><span className="text-right">Closing</span></> : <span>Closing</span>}
+                <span className="text-right">Daily usage</span><span className="text-right">Waste</span><span>Note</span>
+              </div>
+              {list.map((i) => {
+                const { f, u } = entry(i), r = sheetRow.get(i.id), ars = areasOf(i)
+                const open = Number(r?.opening ?? 0) / f, added = Number(r?.new ?? 0) / f, waste = Number(r?.waste ?? 0) / f
+                const tot = total(i)
+                const used = tot !== null ? open + added - tot : null
+                const box = (a: string, ph: string) => (
+                  <input key={a} className={inputCls} inputMode="decimal" placeholder={ph} value={values[`${i.id}@${a}`] ?? ''}
+                    onChange={(e) => { const nv = { ...values, [`${i.id}@${a}`]: e.target.value }; setValues(nv); saveDraft(nv) }} />)
+                return (
+                  <div key={i.id} className={`grid ${cols} gap-2 items-center py-1.5 border-b border-charcoal-800`}>
+                    <span>{i.name} <span className="text-xs text-silver">({u})</span></span>
+                    <span className="text-right tabular-nums">{fmt(open)}</span>
+                    <span className="text-right tabular-nums">{added ? fmt(added) : '—'}</span>
+                    {split ? (ars.length > 1 ? <>{box('dispatch', 'Dispatch')}{box('kitchen', 'Kitchen')}<span className="text-right tabular-nums font-bold">{tot !== null ? fmt(tot) : ''}</span></>
+                      : <><span /><span />{box(ars[0], u)}</>) : box(ars[0], u)}
+                    <span className={`text-right tabular-nums ${used !== null && used < 0 ? 'text-red-300' : ''}`}>{used !== null ? fmt(used) : ''}</span>
+                    <span className="text-right tabular-nums text-silver">{waste ? fmt(waste) : '—'}</span>
+                    <input className={inputCls} placeholder="Note (if needed)" value={reasons[i.id] ?? ''}
+                      onChange={(e) => { const nr = { ...reasons, [i.id]: e.target.value }; setReasons(nr); saveDraft(values, nr) }} />
+                  </div>
+                )
+              })}
+            </div>
           </Card>
         )
       })}
@@ -592,6 +603,11 @@ export function CountSheet() {
           </Card>
         )
       })}
+      {type === 'closing' && <Card className="mb-3">
+        <Field label="Reason for all differences (optional)">
+          <input className={inputCls} value={allReason} onChange={(e) => setAllReason(e.target.value)} placeholder="e.g. Reset to Excel count Dec 16" /></Field>
+        <p className="text-xs text-silver">Used for every item that needs a reason and has no note of its own. A manager sees it when approving.</p>
+      </Card>}
       <ErrorBox error={err} />
       <div className="flex gap-2">
         {type === 'opening' && prev.data && <Button onClick={() => { const v: Record<string, string> = {}; prevCounted.forEach((q, id) => { const it = items.find((x) => x.id === id); if (it) v[id] = String(q / Number(it.count_unit_factor)) }); setValues(v); saveDraft(v) }}>Pre-fill from last closing</Button>}
