@@ -21,6 +21,9 @@ describe('REFILL-3', () => {
     const l = await t.one<any>(`select l.label, l.station, l.qty from kitchen_ticket_lines l join kitchen_tickets k on k.id = l.ticket_id where k.source = 'refill_round'`)
     expect(l).toMatchObject({ label: 'Kimchi Soup', station: 'kitchen' })
     expect(Number((await t.one<any>(`select count(*) n from stock_movements`)).n)).toBe(before)
+    // ROUND-LINES-1: the table screen lists the soup on that round instead of an empty round
+    const s = await t.rpc(ids.manager.auth, 'get_session', { p_session_id: sid })
+    expect(s.rounds[0].lines).toEqual([expect.objectContaining({ name: 'Kimchi Soup', plates: 1 })])
   })
 })
 
