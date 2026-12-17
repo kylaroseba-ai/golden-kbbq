@@ -476,7 +476,6 @@ export function CountsPage() {
   )
 }
 
-const AREAS: [string, string][] = [['kitchen', 'Kitchen'], ['dispatch', 'Dispatch'], ['cashier', 'Cashier / Assistant manager']]
 const AREA_NAME: Record<string, string> = { kitchen: 'Kitchen', dispatch: 'Dispatch', cashier: 'Cashier' }
 
 export function CountSheet() {
@@ -534,29 +533,30 @@ export function CountSheet() {
         <span className="text-sm text-silver self-center">Enter in count units. Weigh marinated meats with sauce. Draft saves on this device.</span>
         {sheetMode && <ExcelImport items={items} entry={entry} areasOf={areasOf} onLoad={(v) => { const nv = { ...values, ...v }; setValues(nv); saveDraft(nv) }} />}
       </PageHeader>
-      {sheetMode && AREAS.map(([ak, an]) => {
-        const list = items.filter((i) => areasOf(i).includes(ak)).sort((x, y) => Number(x.sort_order) - Number(y.sort_order))
+      {sheetMode && [...cats].sort((x, y) => Number(x.sort_order) - Number(y.sort_order)).map((c) => {
+        const list = items.filter((i) => i.category_id === c.id).sort((x, y) => Number(x.sort_order) - Number(y.sort_order))
         if (!list.length) return null
         return (
-          <Card key={ak} className="mb-3">
-            <h3 className="font-bold mb-2">{an}</h3>
+          <Card key={c.id} className="mb-3">
+            <h3 className="font-bold mb-2">{c.name}</h3>
             <div className="hidden sm:grid grid-cols-[1fr_90px_90px_130px_90px_1fr] gap-2 text-xs text-silver pb-1 border-b border-charcoal-700">
-              <span>Item</span><span className="text-right">Opening</span><span className="text-right">New delivery / prep</span><span>Closing (here)</span><span className="text-right">Daily usage</span><span /></div>
+              <span>Item</span><span className="text-right">Opening</span><span className="text-right">New delivery / prep</span><span>Closing</span><span className="text-right">Daily usage</span><span /></div>
             {list.map((i) => {
-              const { f, u } = entry(i), r = sheetRow.get(i.id), ars = areasOf(i), first = ars[0] === ak, key = `${i.id}@${ak}`
+              const { f, u } = entry(i), r = sheetRow.get(i.id), ars = areasOf(i), first = true, key = i.id
               const open = Number(r?.opening ?? 0) / f, added = Number(r?.new ?? 0) / f
               const tot = total(i)
               const used = tot !== null ? open + added - tot : null
-              const other = ars.filter((a) => a !== ak).map((a) => AREA_NAME[a]).join(' + ')
+              const other = ars.length > 1 ? ars.map((a) => AREA_NAME[a]).join(' + ') : ''
               return (
-                <div key={key} className="grid grid-cols-[1fr_120px] sm:grid-cols-[1fr_90px_90px_130px_90px_1fr] gap-2 items-center py-2 border-b border-charcoal-800">
+                <div key={key} className="grid grid-cols-[1fr_160px] sm:grid-cols-[1fr_90px_90px_180px_90px_1fr] gap-2 items-center py-2 border-b border-charcoal-800">
                   <span>{i.name} <span className="text-xs text-silver">({u})</span>
-                    {other && <span className="block text-xs text-gold-300">adds to {other}{tot !== null ? ` · total ${fmt(tot)}` : ''}</span>}
+                    {other && <span className="block text-xs text-gold-300">{other}{tot !== null ? ` · closing ${fmt(tot)}` : ''}</span>}
                     {first && <span className="block sm:hidden text-xs text-silver">opening {fmt(open)} · new {fmt(added)}{used !== null ? ` · used ${fmt(used)}` : ''}</span>}</span>
                   <span className="hidden sm:block text-right tabular-nums">{first ? fmt(open) : ''}</span>
                   <span className="hidden sm:block text-right tabular-nums">{first ? (added ? fmt(added) : '—') : ''}</span>
-                  <input className={inputCls} inputMode="decimal" placeholder={u} value={values[key] ?? ''}
-                    onChange={(e) => { const nv = { ...values, [key]: e.target.value }; setValues(nv); saveDraft(nv) }} />
+                  <div className="flex gap-1">{ars.map((a) => (
+                    <input key={a} className={inputCls} inputMode="decimal" placeholder={ars.length > 1 ? AREA_NAME[a] : u} value={values[`${i.id}@${a}`] ?? ''}
+                      onChange={(e) => { const nv = { ...values, [`${i.id}@${a}`]: e.target.value }; setValues(nv); saveDraft(nv) }} />))}</div>
                   <span className={`hidden sm:block text-right tabular-nums ${used !== null && used < 0 ? 'text-red-300' : ''}`}>{first && used !== null ? fmt(used) : ''}</span>
                   {first ? <input className={`${inputCls} col-span-2 sm:col-span-1`} placeholder="Note (if needed)" value={reasons[i.id] ?? ''}
                     onChange={(e) => { const nr = { ...reasons, [i.id]: e.target.value }; setReasons(nr); saveDraft(values, nr) }} /> : <span className="hidden sm:block" />}
@@ -809,7 +809,7 @@ function ExcelImport({ items, entry, areasOf, onLoad }: { items: any[]; entry: (
     const ws = sheets?.find((x) => x.name === tab)
     if (!ws) return
     // area sheets give a count per area; old day tabs give one total (it goes in the item's first area box)
-    const r = isAreaSheet(ws) ? readAreaSheet(ws) : (() => { const o = readCountSheet(ws); return { ...o, counts: new Map([...o.counts].map(([k, n]) => [k, new Map([['', n]])])) } })()
+    const r = isAreaSheet(ws) ? readAreaSheet(ws) : (() => { const o = readCountSheet(ws); return { ...o, counts: new Map([...o.counts].map(([k, n]) => [k, o.areas.get(k) ?? new Map([['', n]])])) } })()
     const byName = new Map(items.map((i) => [i.name, i]))
     const v: Record<string, string> = {}, missing: string[] = []
     for (const [name, byArea] of r.counts) {
