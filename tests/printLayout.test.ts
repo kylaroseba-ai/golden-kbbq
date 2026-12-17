@@ -79,5 +79,7 @@ describe('day tab with DISPATCH and KITCHEN columns (Dec 16)', () => {
     expect(r.counts.get('Trimmings (Meatballs)')).toBe(1200)
     expect(r.counts.get('Ketchup')).toBe(1786)
     expect(r.counts.get('Ice Cream Cone')).toBe(0)
+    expect(r.areas.get('Samgyupsal')).toEqual(new Map([['dispatch', 744], ['kitchen', 2660]]))
+    expect(r.areas.get('Enoki')).toEqual(new Map([['dispatch', 864], ['kitchen', 0]]))
   })
 })

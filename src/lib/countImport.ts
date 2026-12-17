@@ -150,10 +150,11 @@ const RETIRED = new Set(['7 UP', 'MOUNTAIN DEW', 'PEPSI BLUE', 'PEPSI ZERO', 'MU
 const norm = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim().toUpperCase()
 const num = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null)
 
-export type ExcelCount = { counts: Map<string, number>; blank: string[]; unmatched: string[] }
+export type ExcelCount = { counts: Map<string, number>; blank: string[]; unmatched: string[]; areas: Map<string, Map<string, number>> }
 
 export function readCountSheet(ws: Sheet): ExcelCount {
   const counts = new Map<string, number>(), blank: string[] = [], unmatched: string[] = []
+  const areas = new Map<string, Map<string, number>>()
   const seen = new Map<string, number>()
   let section: string | null = null, title: string | null = null
   let col = { closing: 4, dispatch: -1, kitchen: -1 }
@@ -180,12 +181,15 @@ export function readCountSheet(ws: Sheet): ExcelCount {
       const kit = num(row[col.kitchen])
       if (closing === null && disp === null && kit === null) { blank.push(item); continue }
       counts.set(item, closing ?? (disp ?? 0) + (kit ?? 0))
+      // the two columns go in the Dispatch and Kitchen boxes (when CLOSING is their total)
+      if ((disp !== null || kit !== null) && (closing === null || Math.abs((disp ?? 0) + (kit ?? 0) - closing) < 0.001))
+        areas.set(item, new Map([['dispatch', disp ?? 0], ['kitchen', kit ?? 0]]))
       continue
     }
     if (closing === null && !disp) { blank.push(item); continue }
     counts.set(item, (closing ?? 0) + (disp ?? 0))
   }
-  return { counts, blank, unmatched }
+  return { counts, blank, unmatched, areas }
 }
 
 /** The day tabs ("DEC 15"), newest first as they are in the workbook. */
