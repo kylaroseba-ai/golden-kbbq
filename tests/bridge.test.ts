@@ -385,3 +385,25 @@ describe('PAYFIX-1 fix payment and void & re-bill', () => {
     expect(Number((await t.one<any>(`select count(*) n from invoice_corrections`)).n)).toBe(2)
   })
 })
+
+describe('Dec 17: VAT on the bill, receipts list, expenses from the drawer', () => {
+  it('VAT is 12/112 of the bill; the day list has the receipt; a drawer expense is not Paid out', async () => {
+    const carlo0 = await t.pin(ids.counter, ids.cashier)
+    const sh = await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: carlo0, p_terminal_id: ids.terminal, p_opening_float: 0 })
+    const { invoice } = await settle('cash', '3')
+    const inv = await t.one<any>(`select total, vat_amount, vatable_sales, business_date from invoices where id = $1`, [invoice])
+    expect(Number(inv.vat_amount)).toBeCloseTo(Math.round(Number(inv.total) * 12 / 112 * 100) / 100, 2)
+    expect(Number(inv.vat_amount) + Number(inv.vatable_sales)).toBeCloseTo(Number(inv.total), 2)
+    const day = new Date(inv.business_date).toISOString().slice(0, 10)
+    const list = await t.rpc(ids.counter.auth, 'list_receipts', { p_branch: ids.candon, p_date: day }, carlo0)
+    expect(list.receipts.map((r: any) => r.id)).toContain(invoice)
+    expect(Number(list.by_method.cash)).toBeGreaterThan(0)
+    const shiftId = sh.shift_id ?? sh.id ?? (await t.one<any>(`select id from cash_shifts where closed_at is null order by opened_at desc limit 1`)).id
+    await t.db.query(`insert into user_branch_roles(user_id, branch_id, role) values ($1, $2, 'supervisor') on conflict do nothing`, [ids.cashier.id, ids.candon])
+    const ov = (await t.rpc(ids.counter.auth, 'verify_pin', { p_device_id: ids.counter.id, p_user_id: ids.cashier.id, p_pin: ids.cashier.pin, p_purpose: 'override' })).token
+    await t.rpc(ids.counter.auth, 'cash_move', { p_token: carlo0, p_shift_id: shiftId, p_kind: 'expense', p_amount: 1004, p_purpose: 'Water refill', p_override: ov })
+    const rep = await t.rpc(ids.counter.auth, 'get_shift_report', { p_shift_id: shiftId }, carlo0)
+    expect(Number(rep.cash_drawer.paid_out)).toBe(0)
+    expect(Number(rep.cash_drawer.expenses_from_drawer)).toBe(4)
+  })
+})

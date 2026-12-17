@@ -410,7 +410,7 @@ export function ShiftPage() {
   const [closing, setClosing] = useState(false)
   const [count, setCount] = useState<Record<string, string>>({})
   const [endorse, setEndorse] = useState({ to: '', change: '', petty: '', notes: '' })
-  const [replenished, setReplenished] = useState(false)
+  const replenished = false   // CASH-3: the whole drawer is always counted first, then the refill comes out
   const [reportId, setReportId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [drawerReason, setDrawerReason] = useState('')
@@ -438,7 +438,6 @@ export function ShiftPage() {
   const expMoves = (shift.data?.moves ?? []).filter((m: any) => m.kind === 'expense')
   const pettySpent = expMoves.reduce((t: number, m: any) => t + Number(m.amount) - Number(m.from_sales ?? 0), 0)
   const pettyLeft = Math.max(0, pettyStart - pettySpent)
-  const replenishTake = pettySpent + Math.max(0, 1000 - pettyStart)   // brings petty cash back to ₱1,000
   const saveMove = async (override?: string | null): Promise<void> => {
     if (!move || !shift.data) return
     try {
@@ -524,8 +523,6 @@ export function ShiftPage() {
                 </div>
               ) : !closing && (
                 <div className="flex flex-wrap gap-2 mb-4">
-                  <Button onClick={() => setMove({ kind: 'cash_in', amount: '', purpose: '' })}>Cash in</Button>
-                  <Button onClick={() => setMove({ kind: 'cash_out', amount: '', purpose: '' })}>Cash out</Button>
                   <Button onClick={() => setMove({ kind: 'expense', amount: '', purpose: '' })}>Expense</Button>
                   {bridge.installed && <Button onClick={() => openDrawer()}>Open drawer</Button>}
                 </div>
@@ -538,7 +535,7 @@ export function ShiftPage() {
               }}>Close shift…</Button> : (
                 <div className="rounded-xl border border-gold-400/50 p-3">
                   <div className="font-semibold">Count the cash in the drawer</div>
-                  <p className="text-xs text-silver mb-2">Count first. The expected amount and any over/short show after you close.</p>
+                  <p className="text-xs text-silver mb-2">Count the whole drawer first, before refilling petty cash. The slip then shows the refill and the cash sales to turn over.</p>
                   <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
                     {DENOMS.map((k) => (
                       <label key={k} className="flex items-center gap-2 text-sm">
@@ -556,10 +553,6 @@ export function ShiftPage() {
                         {(people.data ?? []).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
                       </select></Field>
                     <Field label="Note"><input className={inputCls} value={endorse.notes} onChange={(e) => setEndorse({ ...endorse, notes: e.target.value })} /></Field>
-                    {/* REPLENISH-1: count first; if the petty cash was already refilled from the drawer, tick this so it isn't a "short" */}
-                    {replenishTake > 0 && <label className="flex items-center gap-2 text-sm mt-2">
-                        <input type="checkbox" className="size-5" checked={replenished} onChange={(e) => setReplenished(e.target.checked)} />
-                        I already took {peso(replenishTake)} out of the drawer to refill petty cash to ₱1,000 (it still counts as sales)</label>}
                     <Field label="Change fund endorsed"><input className={inputCls} inputMode="decimal" value={endorse.change} onChange={(e) => setEndorse({ ...endorse, change: e.target.value })} /></Field>
                     <Field label="Petty cash endorsed"><input className={inputCls} inputMode="decimal" value={endorse.petty} onChange={(e) => setEndorse({ ...endorse, petty: e.target.value })} /></Field>
                   </div>
@@ -637,6 +630,7 @@ function ShiftReport({ shiftId }: { shiftId: string }) {
           <div className="text-center font-bold">Cash drawer</div>
           <L k="Starting cash" v={d.cash_drawer.starting_cash} /><L k="Cash payments" v={d.cash_drawer.cash_payments} />
           <L k="Cash refunds" v={d.cash_drawer.cash_refunds} /><L k="Paid in" v={d.cash_drawer.paid_in} /><L k="Paid out" v={d.cash_drawer.paid_out} />
+          {Number(d.cash_drawer.expenses_from_drawer) > 0 && <L k="Expenses paid from the drawer" v={d.cash_drawer.expenses_from_drawer} />}
           <L k="Expected cash amount" v={d.cash_drawer.expected_cash} />
           {d.cash_drawer.actual_cash != null && <><L k="Actual cash amount" v={d.cash_drawer.actual_cash} /><L k="Difference" v={d.cash_drawer.difference} b /></>}
           <Dash />
@@ -927,6 +921,51 @@ function ReceiptFix({ d, invoiceId }: { d: any; invoiceId: string }) {
           {mode === 'pay' ? 'Save the right payment' : 'Void receipt and re-bill'}</Button>
         <p className="text-xs text-silver mt-2">Needs a manager PIN. Only while that cashier shift is still open.</p>
       </Modal>}
+    </div>
+  )
+}
+
+// RCPT-HIST-1: every receipt of a day (newest first) and that day's payments by method
+const METHOD_NAME: Record<string, string> = { cash: 'Cash', gcash: 'GCash', maya: 'Maya', card: 'Card', bank: 'Bank' }
+export function ReceiptsPage() {
+  const auth = useAuth()
+  const nav = useNavigate()
+  const [day, setDay] = useState(manilaDate(deviceNow()))
+  const [q, setQ] = useState('')
+  const r = useRpc<any>('list_receipts', { p_branch: auth.branchId, p_date: day })
+  const rows: any[] = (r.data?.receipts ?? []).filter((x: any) => !q.trim() || `${x.bill_no} ${x.table_label}`.toLowerCase().includes(q.trim().toLowerCase()))
+  const by: Record<string, number> = r.data?.by_method ?? {}
+  return (
+    <div>
+      <PageHeader eyebrow="Service" title="Receipts" />
+      <Card className="mb-3">
+        <div className="flex flex-wrap gap-3 items-end">
+          <Field label="Day"><input type="date" className={inputCls} value={day} onChange={(e) => setDay(e.target.value)} /></Field>
+          <Field label="Find"><input className={inputCls} placeholder="Receipt no. or table" value={q} onChange={(e) => setQ(e.target.value)} /></Field>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 mt-3">
+          {['cash', 'gcash', 'maya', 'card', 'bank'].filter((m) => by[m] != null || m === 'cash' || m === 'gcash').map((m) => (
+            <div key={m} className="rounded-xl border border-charcoal-700 p-2"><div className="text-xs text-silver">{METHOD_NAME[m]}</div><div className="font-bold">{peso(by[m] ?? 0)}</div></div>))}
+          <div className="rounded-xl border border-gold-400/60 p-2"><div className="text-xs text-silver">Total sales</div><div className="font-bold text-gold-200">{peso(r.data?.total ?? 0)}</div></div>
+          <div className="rounded-xl border border-charcoal-700 p-2"><div className="text-xs text-silver">Receipts</div><div className="font-bold">{r.data?.count ?? 0}{r.data?.voided ? <span className="text-xs text-red-300"> · {r.data.voided} void</span> : ''}</div></div>
+        </div>
+      </Card>
+      <Card className="overflow-x-auto">
+        <div className="min-w-[640px]">
+          <div className="grid grid-cols-[110px_70px_1fr_60px_1fr_100px] gap-2 text-xs text-silver pb-1 border-b border-charcoal-700">
+            <span>Receipt</span><span>Time</span><span>Table</span><span className="text-right">Guests</span><span>Paid by</span><span className="text-right">Total</span></div>
+          {r.isLoading && <p className="text-silver text-sm py-2">Loading…</p>}
+          {!r.isLoading && !rows.length && <p className="text-silver text-sm py-2">No receipts on this day.</p>}
+          {rows.map((x) => (
+            <button key={x.id} onClick={() => nav(`/invoice/${x.id}`)}
+              className={`w-full text-left grid grid-cols-[110px_70px_1fr_60px_1fr_100px] gap-2 py-2 border-b border-charcoal-800 hover:bg-charcoal-800 ${x.status === 'voided' ? 'text-silver line-through' : ''}`}>
+              <span className="font-semibold">{x.bill_no}</span><span>{time(x.issued_at)}</span><span>{x.table_label}</span>
+              <span className="text-right">{Number(x.guests) || '—'}</span>
+              <span className="text-sm">{(x.payments ?? []).map((p: any) => `${METHOD_NAME[p.method] ?? p.method} ${peso(p.amount)}${p.reference_no ? ` (${p.reference_no})` : ''}`).join(' + ') || (x.status === 'voided' ? `VOID${x.void_reason ? `: ${x.void_reason}` : ''}` : '—')}</span>
+              <span className="text-right font-bold tabular-nums">{peso(x.total)}</span>
+            </button>))}
+        </div>
+      </Card>
     </div>
   )
 }

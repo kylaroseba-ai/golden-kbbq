@@ -133,6 +133,7 @@ export function shiftReportPayload(d: any): Payload {
   const cd = d.cash_drawer ?? {}
   out.push(dash, c('Cash drawer', true), ...lr('Starting cash', money(cd.starting_cash)), ...lr('Cash payments', money(cd.cash_payments)),
     ...lr('Cash refunds', money(cd.cash_refunds)), ...lr('Paid in', money(cd.paid_in)), ...lr('Paid out', money(cd.paid_out)),
+    ...(Number(cd.expenses_from_drawer) > 0 ? lr('Expenses from drawer', money(cd.expenses_from_drawer)) : []),
     ...lr('Expected cash amount', money(cd.expected_cash)))
   if (cd.actual_cash != null) out.push(...lr('Actual cash amount', money(cd.actual_cash)), ...lr('Difference', money(cd.difference), WIDTH, true))
   const ss = d.sales_summary ?? {}
