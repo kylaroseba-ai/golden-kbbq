@@ -14,7 +14,7 @@ const floor = () => import('./pages/Floor'), session = () => import('./pages/Ses
 const kitchen = () => import('./pages/Kitchen'), inv = () => import('./pages/Inventory'), res = () => import('./pages/Reservations')
 const manage = () => import('./pages/Manage'), team = () => import('./pages/Team')
 const Floor = named(floor, 'Floor'), SessionPage = named(session, 'SessionPage')
-const InvoicePage = named(billing, 'InvoicePage'), ShiftPage = named(billing, 'ShiftPage'), Kitchen = named(kitchen, 'Kitchen')
+const InvoicePage = named(billing, 'InvoicePage'), ShiftPage = named(billing, 'ShiftPage'), ReceiptsPage = named(billing, 'ReceiptsPage'), Kitchen = named(kitchen, 'Kitchen')
 const CountDetail = named(inv, 'CountDetail'), CountSheet = named(inv, 'CountSheet'), CountsPage = named(inv, 'CountsPage')
 const DeliveryPage = named(inv, 'DeliveryPage'), PrepPage = named(inv, 'PrepPage'), ReorderPage = named(inv, 'ReorderPage')
 const StockLogPage = named(inv, 'StockLogPage'), StockPage = named(inv, 'StockPage'), SuppliersPage = named(inv, 'SuppliersPage'), WastePage = named(inv, 'WastePage')
@@ -51,6 +51,7 @@ export default function App() {
             <Route path="session/:id" element={<Gate roles={['server', 'cashier', 'manager']}><SessionPage /></Gate>} />
             <Route path="invoice/:id" element={<Gate roles={['cashier', 'manager']}><InvoicePage /></Gate>} />
             <Route path="shift" element={<Gate roles={['cashier', 'manager']}><ShiftPage /></Gate>} />
+            <Route path="receipts" element={<Gate roles={['cashier', 'manager']}><ReceiptsPage /></Gate>} />
             <Route path="kitchen" element={<Gate roles={['kitchen', 'manager']}><Kitchen /></Gate>} />
             <Route path="reservations" element={<Gate roles={['cashier', 'manager']}><ReservationsPage /></Gate>} />
             <Route path="stock" element={<Gate roles={['kitchen', 'manager']}><StockPage /></Gate>} />

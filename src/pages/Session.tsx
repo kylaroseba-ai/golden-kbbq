@@ -268,6 +268,18 @@ function OrderPanel({ s, compact }: { s: any; compact?: boolean }) {
   // MENU-2: EXTRA items and the damaged-pot fee have no fixed price — the cashier types it
   const isOpen = (id: string) => !!menu.find((m: any) => m.id === id)?.open_price
   const missingPrice = cart.some((c) => isOpen(c.menu_item_id) && !(Number(c.price) >= 0 && (c.price ?? '').trim() !== ''))
+  // ORDER-UX-1: tapping an item already in the order adds 1 to it (− / + on each line); the order bar stays in view
+  const add = (m: any) => {
+    const j = cart.findIndex((c) => c.menu_item_id === m.id && !m.open_price && !c.discount_type_id && (m.choice_grams == null || !c.choice_item_id))
+    const next = j >= 0 ? cart.map((c, k) => k === j ? { ...c, qty: c.qty + 1 } : c)
+      : [...cart, { menu_item_id: m.id, qty: 1, discount_type_id: null, choice_item_id: m.choice_grams != null ? null : undefined, price: m.open_price ? '' : undefined }]
+    setCart(next)
+    toast(`Added ${m.name} (×${next.filter((c) => c.menu_item_id === m.id).reduce((t, c) => t + c.qty, 0)})`, 'ok')
+  }
+  const bump = (i: number, d: number) => setCart(cart.flatMap((c, k) => k !== i ? [c] : c.qty + d < 1 ? [] : [{ ...c, qty: c.qty + d }]))
+  const inCart = (id: string) => cart.filter((c) => c.menu_item_id === id).reduce((t, c) => t + c.qty, 0)
+  const cartCount = cart.reduce((t, c) => t + c.qty, 0)
+  const cartTotal = cart.reduce((t, c) => { const m = menu.find((x: any) => x.id === c.menu_item_id); return t + c.qty * Number(m?.open_price ? c.price || 0 : m?.price ?? 0) }, 0)
   const settings = boot.data?.settings ?? {}
   const hour = new Date(deviceNow().getTime() + 8 * 3600_000).toISOString().slice(11, 16)
   const lunchOpen = hour >= settings.lunch_from && hour < settings.lunch_to
@@ -302,9 +314,10 @@ function OrderPanel({ s, compact }: { s: any; compact?: boolean }) {
                 {list.map((m: any) => {
                   const blocked = !!m.lunch_only && !lunchOpen   // only items marked "Lunch only" (LUNCH-1)
                   return (
-                    <button key={m.id} onClick={() => setCart([...cart, { menu_item_id: m.id, qty: 1, discount_type_id: null, choice_item_id: m.choice_grams != null ? null : undefined, price: m.open_price ? '' : undefined }])}
-                      className={`rounded-xl border p-3 text-left min-h-16 ${blocked ? 'border-charcoal-700 opacity-40' : 'border-charcoal-600 bg-charcoal-800 hover:border-gold-400'}`}>
-                      <div className="font-semibold leading-tight">{m.name}</div>
+                    <button key={m.id} onClick={() => add(m)}
+                      className={`relative rounded-xl border p-3 text-left min-h-16 ${blocked ? 'border-charcoal-700 opacity-40' : inCart(m.id) ? 'border-gold-400 bg-gold-400/10' : 'border-charcoal-600 bg-charcoal-800 hover:border-gold-400'}`}>
+                      {inCart(m.id) > 0 && <span className="absolute top-1.5 right-1.5 rounded-full bg-gold-400 text-charcoal-900 text-xs font-bold px-2 py-0.5">×{inCart(m.id)}</span>}
+                      <div className="font-semibold leading-tight pr-8">{m.name}</div>
                       <div className="text-sm text-silver">{m.open_price ? 'Type price' : peso(m.price)}{blocked ? ` · ${settings.lunch_from}–${settings.lunch_to} only` : ''}</div>
                     </button>
                   )
@@ -315,7 +328,7 @@ function OrderPanel({ s, compact }: { s: any; compact?: boolean }) {
         })}
       </Card>
       <div className="space-y-4">
-        <Card>
+        <div id="new-order" className="scroll-mt-4 mb-16 lg:mb-0"><Card>
           <h3 className="font-bold mb-2">New order</h3>
           {cart.length === 0 && <p className="text-silver text-sm">Tap items to add.</p>}
           {cart.map((c, i) => {
@@ -332,8 +345,11 @@ function OrderPanel({ s, compact }: { s: any; compact?: boolean }) {
                 {m?.open_price && (
                   <input className={`${inputCls} !w-24 !min-h-10 ${c.price?.trim() ? '' : '!border-warn'}`} inputMode="decimal" placeholder="₱ price"
                     value={c.price ?? ''} onChange={(e) => setCart(cart.map((x, j) => j === i ? { ...x, price: e.target.value } : x))} />)}
-                <input type="number" min={1} className={`${inputCls} !w-16 !min-h-10`} value={c.qty}
-                  onChange={(e) => setCart(cart.map((x, j) => j === i ? { ...x, qty: Math.max(1, Number(e.target.value)) } : x))} />
+                <div className="flex items-center gap-1">
+                  <button className="size-10 rounded-lg border border-charcoal-600 bg-charcoal-800 text-lg" onClick={() => bump(i, -1)} aria-label="One less">−</button>
+                  <span className="w-8 text-center font-bold tabular-nums">{c.qty}</span>
+                  <button className="size-10 rounded-lg border border-charcoal-600 bg-charcoal-800 text-lg" onClick={() => bump(i, 1)} aria-label="One more">+</button>
+                </div>
                 {m?.item_type === 'set_meal' && (
                   <select className={`${inputCls} !w-36 !min-h-10 text-sm`} value={c.discount_type_id ?? ''}
                     onChange={(e) => setCart(cart.map((x, j) => j === i ? { ...x, discount_type_id: e.target.value || null } : x))}>
@@ -346,7 +362,7 @@ function OrderPanel({ s, compact }: { s: any; compact?: boolean }) {
             )
           })}
           <Button variant="gold" className="w-full mt-3" disabled={!cart.length || s.status !== 'open' || missingChoice || missingPrice} onClick={() => submit()}>{missingChoice ? 'Pick the meat first' : missingPrice ? 'Type the price first' : 'Send order'}</Button>
-        </Card>
+        </Card></div>
         <Card>
           <h3 className="font-bold mb-2">On this table</h3>
           {(s.lines ?? []).map((l: any) => (
@@ -370,6 +386,12 @@ function OrderPanel({ s, compact }: { s: any; compact?: boolean }) {
         </Card>
       </div>
       {wasteFor && <PlateWasteDialog sessionId={s.id} onClose={() => setWasteFor(false)} />}
+      {cartCount > 0 && <div className="lg:hidden fixed inset-x-0 bottom-0 z-30 border-t border-gold-400/60 bg-charcoal-900/95 backdrop-blur px-3 py-2 flex items-center gap-3">
+        <button className="flex-1 text-left" onClick={() => document.getElementById('new-order')?.scrollIntoView({ behavior: 'smooth' })}>
+          <div className="font-bold">{cartCount} item{cartCount === 1 ? '' : 's'} · {peso(cartTotal)}</div>
+          <div className="text-xs text-silver">Tap to see the order</div></button>
+        <Button variant="gold" disabled={s.status !== 'open' || missingChoice || missingPrice} onClick={() => submit()}>{missingChoice ? 'Pick the meat' : missingPrice ? 'Type the price' : 'Send order'}</Button>
+      </div>}
     </div>
   )
 }
