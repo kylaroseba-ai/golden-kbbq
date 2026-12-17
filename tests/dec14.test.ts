@@ -62,6 +62,12 @@ describe('DAYSUM-1 and COUNT-2', () => {
     const row = sheet.items.find((x: any) => x.item_id === m.id)
     expect(Number(row.opening) - Number(row.now)).toBeGreaterThan(0)   // used today
     expect(Number(row.new)).toBe(0)
+    expect(Number(row.waste)).toBe(0)
+    // COUNT-LAYOUT-1: waste logged today shows in the WASTE column
+    const k = await t.pin(ids.counter, ids.cashier)
+    await t.rpc(ids.counter.auth, 'log_waste', { p_client_uuid: uuid(), p_token: k, p_branch: ids.candon, p_item_id: m.id, p_qty: 25, p_reason: 'dropped_damaged' })
+    const s2 = await t.rpc(ids.counter.auth, 'get_count_sheet', { p_branch: ids.candon })
+    expect(Number(s2.items.find((x: any) => x.item_id === m.id).waste)).toBe(25)
   })
 })
 
