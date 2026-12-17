@@ -10,6 +10,7 @@ import { BackLink, Button, Card, ErrorBox, Field, Modal, PageHeader, inputCls, u
 import { CashEndorsement, DENOMS, DayEndorsement, MOVE, denomLabel } from './CashEndorsement'
 import { RECEIPT_FOOTER, billPayload, receiptPayload, shiftReportPayload } from '../lib/printLayout'
 import { BridgeBanner, useBridge } from './Bridge'
+import { PaymentsByMethod } from '../components/DashCharts'
 
 const METHODS = [['cash', 'Cash'], ['gcash', 'GCash'], ['maya', 'Maya'], ['card', 'Card'], ['bank', 'Bank transfer']] as const
 
@@ -935,6 +936,10 @@ export function ReceiptsPage() {
   const r = useRpc<any>('list_receipts', { p_branch: auth.branchId, p_date: day })
   const rows: any[] = (r.data?.receipts ?? []).filter((x: any) => !q.trim() || `${x.bill_no} ${x.table_label}`.toLowerCase().includes(q.trim().toLowerCase()))
   const by: Record<string, number> = r.data?.by_method ?? {}
+  // receipts per method: a split receipt counts once for each method it used; voided receipts don't count
+  const counts: Record<string, number> = {}
+  for (const x of r.data?.receipts ?? []) if (x.status !== 'voided') for (const m of new Set<string>((x.payments ?? []).map((p: any) => p.method))) counts[m] = (counts[m] ?? 0) + 1
+  const methodRows = Object.entries(by).map(([method, v]) => ({ method, amount: Number(v), receipts: counts[method] ?? 0 }))
   return (
     <div>
       <PageHeader eyebrow="Service" title="Receipts" />
@@ -943,11 +948,12 @@ export function ReceiptsPage() {
           <Field label="Day"><input type="date" className={inputCls} value={day} onChange={(e) => setDay(e.target.value)} /></Field>
           <Field label="Find"><input className={inputCls} placeholder="Receipt no. or table" value={q} onChange={(e) => setQ(e.target.value)} /></Field>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 mt-3">
-          {['cash', 'gcash', 'maya', 'card', 'bank'].filter((m) => by[m] != null || m === 'cash' || m === 'gcash').map((m) => (
-            <div key={m} className="rounded-xl border border-charcoal-700 p-2"><div className="text-xs text-silver">{METHOD_NAME[m]}</div><div className="font-bold">{peso(by[m] ?? 0)}</div></div>))}
-          <div className="rounded-xl border border-gold-400/60 p-2"><div className="text-xs text-silver">Total sales</div><div className="font-bold text-gold-200">{peso(r.data?.total ?? 0)}</div></div>
-          <div className="rounded-xl border border-charcoal-700 p-2"><div className="text-xs text-silver">Receipts</div><div className="font-bold">{r.data?.count ?? 0}{r.data?.voided ? <span className="text-xs text-red-300"> · {r.data.voided} void</span> : ''}</div></div>
+        <div className="grid md:grid-cols-[1fr_200px] gap-3 mt-3 items-start">
+          <PaymentsByMethod rows={methodRows} />
+          <div className="grid grid-cols-2 md:grid-cols-1 gap-2">
+            <div className="rounded-xl border border-gold-400/60 p-2"><div className="text-xs text-silver">Total sales</div><div className="font-bold text-gold-200">{peso(r.data?.total ?? 0)}</div></div>
+            <div className="rounded-xl border border-charcoal-700 p-2"><div className="text-xs text-silver">Receipts</div><div className="font-bold">{r.data?.count ?? 0}{r.data?.voided ? <span className="text-xs text-red-300"> · {r.data.voided} void</span> : ''}</div></div>
+          </div>
         </div>
       </Card>
       <Card className="overflow-x-auto">
