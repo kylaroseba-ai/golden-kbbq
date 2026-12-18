@@ -4,6 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { isManager, useAuth } from '../lib/auth'
 import { DevicesAdmin, PeopleAdmin } from './SetupPeople'
 import { BridgeAdmin } from './Bridge'
+import { PushAlerts } from '../components/PushAlerts'
 import { ActivityChart, ActivityFeed, Delta, OccupancyDonut, Tile, WeekSales } from '../components/DashCharts'
 import { deviceNow, useRpc } from '../lib/hooks'
 import { flushOutbox, localDb, mutate } from '../lib/outbox'
@@ -228,6 +229,7 @@ export function AlertsPage() {
   return (
     <div>
       <PageHeader title="Alerts">{unread.length > 0 && <Button onClick={() => markRead(unread)}>Mark all read</Button>}</PageHeader>
+      <PushAlerts />
       {(n.data ?? []).length === 0 && <Empty>No alerts.</Empty>}
       {(n.data ?? []).map((x) => {
         const to = target(x)
