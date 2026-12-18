@@ -22,3 +22,15 @@ describe('PUSH-1', () => {
     expect(Number((await t.one<any>(`select count(*) n from push_subscriptions`)).n)).toBe(0)
   })
 })
+
+describe('ALERT-ROLES-1', () => {
+  it('alerts use every role a person has, and dispatch counts as kitchen', async () => {
+    await t.db.query(`select app.notify($1, array['manager','kitchen'], 'stock_out', 'OUT: Samgyupsal', null, null, null, 'high')`, [ids.candon])
+    await t.db.query(`select app.notify($1, array['cashier','manager'], 'reservation_new', 'New booking', null, null, null, 'normal')`, [ids.candon])
+    const ben = await t.pin(ids.phone1, ids.server1)
+    const titles = async () => (await t.rpc(ids.phone1.auth, 'get_notifications', { p_token: ben, p_branch: ids.candon })).map((n: any) => n.title).sort()
+    expect(await titles()).toEqual([])                                  // server only: nothing
+    await t.db.query(`insert into user_branch_roles(user_id, branch_id, role) values ($1, $2, 'dispatch'), ($1, $2, 'cashier')`, [ids.server1.id, ids.candon])
+    expect(await titles()).toEqual(['New booking', 'OUT: Samgyupsal'])  // dispatch → kitchen alert; second role cashier → booking
+  })
+})

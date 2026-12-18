@@ -23,7 +23,10 @@ Deno.serve(async (req) => {
   let n = 0
   for (const note of fresh ?? []) {
     const { data: roles } = await sb.from('user_branch_roles').select('user_id, role').eq('branch_id', note.branch_id)
-    const users = (roles ?? []).filter((r) => note.target_roles.includes(r.role) || ['owner', 'admin'].includes(r.role)).map((r) => r.user_id)
+    // ALERT-ROLES-1: any of the person's roles counts, and dispatch counts as kitchen (same rule as app.sees_alert)
+    const sees = (role: string) => note.target_roles.includes(role) || ['owner', 'admin'].includes(role)
+      || (role === 'dispatch' && note.target_roles.includes('kitchen'))
+    const users = [...new Set((roles ?? []).filter((r) => sees(r.role)).map((r) => r.user_id))]
     const { data: subs } = await sb.from('push_subscriptions').select('*').eq('branch_id', note.branch_id).in('user_id', users)
     for (const s of (subs ?? []).filter((x) => !x.kinds || x.kinds.includes(note.kind))) {
       try {
