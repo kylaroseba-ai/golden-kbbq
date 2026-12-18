@@ -1,6 +1,7 @@
 // Developer-only preview of the redesigned report screens with SAMPLE data (not real Taft numbers).
 // Reached at /dev/reports on the local dev server only; App.tsx removes it from production builds.
 import { useState } from 'react'
+import { ExpensesMonth } from './Expenses'
 import { AvgCostView, RefillsView, SalesView, UsageView, VarianceView, WasteView } from './ReportViews'
 
 const D = (i: number) => `2026-12-${String(7 + i).padStart(2, '0')}`
@@ -40,20 +41,27 @@ const refillsX = { rounds: 171, grams: 57900, by_day: [[1, 1.7], [2, 1.9], [5, 2
   per_table: [...Array(57)].map((_, i) => ({ date: '2026-12-12', table: String((i % 12) + 1), plates: i < 12 ? 1 + (i % 2) : i < 34 ? 3 + (i % 2) : i < 48 ? 5 + (i % 2) : i < 54 ? 7 + (i % 2) : 9 + (i % 3) })) }
 
 const sales30 = { ...sales, days: [14, 15, 16, 17].map((d, k) => ({ business_date: `2026-12-${d}`, sessions: 10, pax: 40, gross: [25600, 21500, 33300, 29600][k], discounts: 0, net: [25600, 21500, 33300, 29600][k], vat: 0 })) }
-const TABS = ['Sales (30 days, go-live Dec 14)', 'Sales summary', 'Average ingredient cost', 'Weekly usage tracker', 'Waste summary', 'Variance report', 'Refill analytics']
+const expSample = [
+  ['2026-12-01', 'Wooden chopsticks (10 packs)', 'Shopee', '43444', 'cash', 'supplies', 490, null, null, false], ['2026-12-01', 'Staff meal', 'Monumento', '43445', 'cash', 'meal_allowance', 245, null, null, true],
+  ['2026-12-02', 'Grocery', 'Cash & Carry', '43449', 'gcash', 'supplies', 4720.26, 410.83, '16479840', false], ['2026-12-03', 'Electric bill Oct 16 – Nov 15', 'Meralco', '43448', 'gcash', 'other', 74703.87, null, null, false],
+  ['2026-12-03', 'Corn kernels', 'Chibi Variety', '43451', 'cash', 'ingredients', 135, 14.46, 'PR2612', false], ['2026-12-08', 'Meat delivery', 'PJC Meat Trading', '43465', 'bank', 'ingredients', 40300, null, null, false],
+  ['2026-12-08', 'Delivery fee', null, null, 'unknown', 'other', 200, null, null, false]].map(([d, p, w, v, pm, c, a, vat, inv, shift], i) => ({
+    id: String(i), business_date: d, particulars: p, place: w, voucher_no: v, pay_method: pm, category: c, amount: a, vat, invoice_no: inv, shift, source: i < 5 ? 'import' : 'app' }))
+const TABS = ['Expenses (sample)', 'Sales (30 days, go-live Dec 14)', 'Sales summary', 'Average ingredient cost', 'Weekly usage tracker', 'Waste summary', 'Variance report', 'Refill analytics']
 export default function DevReports() {
   const [t, setT] = useState(0)
   return (
     <div className="p-6 max-w-[1300px] mx-auto">
       <div className="mb-3 rounded-xl border border-amber-500/60 bg-amber-500/10 px-3 py-2 text-sm">Developer preview with SAMPLE data — not real numbers.</div>
       <div className="flex flex-wrap gap-2 mb-4">{TABS.map((n, i) => <button key={n} onClick={() => setT(i)} className={`rounded-xl px-3 h-9 border ${t === i ? 'border-gold-500 text-gold-200' : 'border-charcoal-700 text-silver'}`}>{n}</button>)}</div>
-      {t === 0 && <SalesView d={sales30} prev={{ days: [] }} x={salesX} from="2026-11-19" to="2026-12-18" prevFrom="2026-10-20" setRange={() => undefined} />}
-      {t === 1 && <SalesView d={sales} prev={prev} x={salesX} from="2026-12-07" to="2026-12-13" prevFrom="2026-11-30" setRange={() => undefined} />}
-      {t === 2 && <AvgCostView d={cost} x={costX} />}
-      {t === 3 && <UsageView d={usage} />}
-      {t === 4 && <WasteView d={waste} x={wasteX} from="2026-12-07" to="2026-12-13" />}
-      {t === 5 && <VarianceView d={variance} x={varianceX} />}
-      {t === 6 && <RefillsView d={refills} x={refillsX} />}
+      {t === 0 && <ExpensesMonth all={expSample} q="" monthName="December 2026" onEdit={() => undefined} onVoid={() => undefined} />}
+      {t === 1 && <SalesView d={sales30} prev={{ days: [] }} x={salesX} from="2026-11-19" to="2026-12-18" prevFrom="2026-10-20" setRange={() => undefined} />}
+      {t === 2 && <SalesView d={sales} prev={prev} x={salesX} from="2026-12-07" to="2026-12-13" prevFrom="2026-11-30" setRange={() => undefined} />}
+      {t === 3 && <AvgCostView d={cost} x={costX} />}
+      {t === 4 && <UsageView d={usage} />}
+      {t === 5 && <WasteView d={waste} x={wasteX} from="2026-12-07" to="2026-12-13" />}
+      {t === 6 && <VarianceView d={variance} x={varianceX} />}
+      {t === 7 && <RefillsView d={refills} x={refillsX} />}
     </div>
   )
 }
