@@ -11,7 +11,9 @@ describe('EXPENSES-1', () => {
     const carlo = await t.pin(ids.counter, ids.cashier)
     const shift = await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: carlo, p_terminal_id: ids.terminal, p_opening_float: 0 })
     const save = (e: object, o: string | null = null) => t.rpc(ids.counter.auth, 'save_expense', { p_client_uuid: uuid(), p_token: carlo, p_branch: ids.candon, p_e: e, p_override: o })
-    await expectCode(save({ particulars: 'Ice cream', amount: 500, pay_method: 'gcash' }), 'BAD_INPUT')          // no category
+    await expectCode(save({ pay_method: 'gcash' }), 'BAD_INPUT')                                                  // only the amount is required
+    const bare = await save({ amount: 120, pay_method: 'cash' })                                                   // EXPENSES-1b: nothing else needed
+    expect(bare).toMatchObject({ category: 'other', particulars: '' })
     const g = await save({ particulars: '1 box vanilla ice cream', place: 'Top Creamery', voucher_no: '43469', pay_method: 'gcash', category: 'supplies', amount: 5000, vat: 535.71, or_no: 'OR-1' })
     expect(g).toMatchObject({ pay_method: 'gcash', category: 'supplies', shift: false })
     const e2 = await save({ id: g.id, particulars: '1 box vanilla ice cream', place: 'Top Creamery', voucher_no: '43469', pay_method: 'gcash', category: 'ingredients', amount: 5000 })
@@ -29,6 +31,6 @@ describe('EXPENSES-1', () => {
     const v = await t.rpc(ids.counter.auth, 'void_expense', { p_token: carlo, p_id: g.id, p_reason: 'typed twice' })
     expect(v.void_reason).toBe('typed twice')
     const list = await t.rpc(ids.counter.auth, 'list_expenses', { p_branch: ids.candon, p_from: '2026-12-01', p_to: '2026-12-31' }, carlo)
-    expect(list.map((x: any) => x.voucher_no)).toEqual(['43469', '43470'])
+    expect(list.map((x: any) => x.voucher_no)).toEqual(['43469', '43470', null])
   })
 })

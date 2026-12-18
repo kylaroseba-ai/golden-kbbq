@@ -16,6 +16,8 @@ export const CATS: { key: string; label: string }[] = [
 export const PAYS: { key: string; label: string }[] = [
   { key: 'cash', label: 'Cash' }, { key: 'gcash', label: 'GCash' }, { key: 'maya', label: 'Maya' }, { key: 'bank', label: 'Bank' }, { key: 'card', label: 'Card' }, { key: 'other', label: 'Other' },
 ]
+// EXPENSES-1b: the form offers Cash, GCash and Bank (an older entry keeps its own method)
+const FORM_PAYS = PAYS.filter((p) => ['cash', 'gcash', 'bank'].includes(p.key))
 const payName = (k: string) => PAYS.find((p) => p.key === k)?.label ?? (k === 'unknown' ? '—' : k)
 const catName = (k: string) => CATS.find((c) => c.key === k)?.label ?? k
 const N = (v: unknown) => Number(v ?? 0) || 0
@@ -30,7 +32,7 @@ export function ExpenseDialog({ initial, shiftId, onClose, onSaved }: { initial?
   const [e, setE] = useState<any>(() => ({
     business_date: initial?.business_date ?? manilaDate(deviceNow()), particulars: initial?.particulars ?? '', place: initial?.place ?? '',
     voucher_no: initial?.voucher_no ?? '', pay_method: initial?.pay_method && initial.pay_method !== 'unknown' ? initial.pay_method : 'cash',
-    category: initial?.category ?? '', amount: initial?.amount != null ? String(Number(initial.amount)) : '', vat: initial?.vat != null ? String(Number(initial.vat)) : '',
+    category: initial?.category ?? 'other', amount: initial?.amount != null ? String(Number(initial.amount)) : '', vat: initial?.vat != null ? String(Number(initial.vat)) : '',
     or_no: initial?.or_no ?? '', invoice_no: initial?.invoice_no ?? '', note: initial?.note ?? '',
   }))
   const [fromDrawer, setFromDrawer] = useState(!!shiftId && !editing)
@@ -53,19 +55,19 @@ export function ExpenseDialog({ initial, shiftId, onClose, onSaved }: { initial?
       setErr(x)
     } finally { setBusy(false) }
   }
-  const ok = e.particulars.trim().length >= 2 && e.category && Number(e.amount) > 0
+  const ok = Number(e.amount) > 0   // EXPENSES-1b: only the amount is required
   return (
     <Modal open onClose={onClose} title={editing ? 'Edit expense' : 'Add expense'} wide>
       <div className="grid sm:grid-cols-2 gap-x-3">
-        <Field label="Particulars (what)"><input className={inputCls} value={e.particulars} onChange={(x) => set('particulars', x.target.value)} placeholder="e.g. Staff meal, Meat delivery, Water refill" /></Field>
+        <Field label="Particulars (what) — optional"><input className={inputCls} value={e.particulars} onChange={(x) => set('particulars', x.target.value)} placeholder="e.g. Staff meal, Meat delivery, Water refill" /></Field>
         <Field label="Where / supplier"><input className={inputCls} value={e.place} onChange={(x) => set('place', x.target.value)} placeholder="e.g. Monumento, PJC Meat Trading" /></Field>
-        <Field label="Category">
+        <Field label="Category (Etc if not changed)">
           <div className="flex flex-wrap gap-1.5">{CATS.map((c) => <button key={c.key} type="button" onClick={() => set('category', c.key)}
             className={`rounded-xl border px-3 h-10 text-sm ${e.category === c.key ? 'border-gold-400 bg-gold-400/15 text-gold-200 font-semibold' : 'border-charcoal-700'}`}>{c.label}</button>)}</div>
         </Field>
         <Field label="Amount (₱)"><input className={inputCls} inputMode="decimal" value={e.amount} disabled={locked} onChange={(x) => set('amount', x.target.value)} /></Field>
         <Field label="Paid by">
-          <select className={inputCls} value={e.pay_method} disabled={locked} onChange={(x) => set('pay_method', x.target.value)}>{PAYS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</select>
+          <select className={inputCls} value={e.pay_method} disabled={locked} onChange={(x) => set('pay_method', x.target.value)}>{FORM_PAYS.concat(FORM_PAYS.some((p) => p.key === e.pay_method) ? [] : PAYS.filter((p) => p.key === e.pay_method)).map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</select>
         </Field>
         <Field label="Date"><input type="date" className={inputCls} value={e.business_date} disabled={locked || drawer} onChange={(x) => set('business_date', x.target.value)} /></Field>
         <Field label="Voucher #"><input className={inputCls} value={e.voucher_no} onChange={(x) => set('voucher_no', x.target.value)} placeholder="e.g. 43498" /></Field>
@@ -169,7 +171,7 @@ export function ExpensesMonth({ all, q, monthName, onEdit, onVoid }: { all: any[
               </tr></thead>
               <tbody>{list.map((x) => (
                 <tr key={x.id} className={`border-t border-charcoal-800 ${x.voided_at ? 'text-silver line-through' : ''}`}>
-                  <td className="py-2 px-2 truncate" title={x.particulars}>{x.particulars}{x.shift && <span className="ml-1.5 no-underline rounded-full bg-charcoal-800 px-1.5 py-0.5 text-[10px] text-silver">shift</span>}{x.source === 'import' && <span className="ml-1.5 rounded-full bg-charcoal-800 px-1.5 py-0.5 text-[10px] text-silver">Excel</span>}</td>
+                  <td className="py-2 px-2 truncate" title={x.particulars}>{x.particulars || '—'}{x.shift && <span className="ml-1.5 no-underline rounded-full bg-charcoal-800 px-1.5 py-0.5 text-[10px] text-silver">shift</span>}{x.source === 'import' && <span className="ml-1.5 rounded-full bg-charcoal-800 px-1.5 py-0.5 text-[10px] text-silver">Excel</span>}</td>
                   <td className="py-2 px-2 truncate" title={x.place ?? ''}>{x.place ?? '—'}</td><td className="py-2 px-2 tabular-nums">{x.voucher_no ?? '—'}</td>
                   <td className="py-2 px-2">{payName(x.pay_method)}</td><td className="py-2 px-2">{catName(x.category)}</td>
                   <td className="py-2 px-2 text-right font-semibold tabular-nums">{peso(N(x.amount))}</td><td className="py-2 px-2 text-right tabular-nums">{x.vat != null ? peso(N(x.vat)) : ''}</td>
