@@ -102,6 +102,13 @@ describe('§5 inventory', () => {
     await t.rpc(ids.manager.auth, 'approve_count', { p_count_id: c.id })
     expect(await onHand('Samgyupsal')).toBe(1600)
     expect(await onHand('Enoki')).toBe(2450)
+    // EXPIRY-AUTO-1: a count that finds more stock dates the extra by the item's shelf life
+    await t.db.query(`update items set tracks_expiry = true, shelf_life_days = 3 where id = $1`, [samg])
+    const c2 = await t.rpc(ids.manager.auth, 'submit_count', { p_client_uuid: uuid(), p_branch: ids.candon, p_count_type: 'spot',
+      p_lines: [{ item_id: samg, counted: 2.1, reason: 'Found a tray' }] })
+    await t.rpc(ids.manager.auth, 'approve_count', { p_count_id: c2.id })
+    const b = await t.one<any>(`select expiry_date - app.business_date($2) d from stock_batches where source_id = $1`, [c2.id, ids.candon])
+    expect(Number(b.d)).toBe(3)
   })
 
   it('5.10 reorder: manager approval alone never releases an order', async () => {
