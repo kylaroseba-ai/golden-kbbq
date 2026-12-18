@@ -11,6 +11,7 @@ import { CashEndorsement, DENOMS, DayEndorsement, MOVE, denomLabel } from './Cas
 import { RECEIPT_FOOTER, billPayload, receiptPayload, shiftReportPayload } from '../lib/printLayout'
 import { BridgeBanner, useBridge } from './Bridge'
 import { PaymentsByMethod } from '../components/DashCharts'
+import { ExpenseDialog } from './Expenses'
 
 const METHODS = [['cash', 'Cash'], ['gcash', 'GCash'], ['maya', 'Maya'], ['card', 'Card'], ['bank', 'Bank transfer']] as const
 
@@ -408,6 +409,7 @@ export function ShiftPage() {
     if (pettyFund === '' && st.default_petty_cash_fund != null) setPettyFund(String(st.default_petty_cash_fund))
   }, [boot.data?.settings]) // eslint-disable-line react-hooks/exhaustive-deps
   const [move, setMove] = useState<{ kind: string; amount: string; purpose: string } | null>(null)
+  const [expOpen, setExpOpen] = useState(false)   // EXPENSES-1: the shift's Expense button uses the Expenses form
   const [closing, setClosing] = useState(false)
   const [count, setCount] = useState<Record<string, string>>({})
   const [endorse, setEndorse] = useState({ to: '', change: '', petty: '', notes: '' })
@@ -524,7 +526,8 @@ export function ShiftPage() {
                 </div>
               ) : !closing && (
                 <div className="flex flex-wrap gap-2 mb-4">
-                  <Button onClick={() => setMove({ kind: 'expense', amount: '', purpose: '' })}>Expense</Button>
+                  <Button onClick={() => setExpOpen(true)}>Expense</Button>
+                  {expOpen && shift.data && <ExpenseDialog shiftId={shift.data.id} onClose={() => setExpOpen(false)} onSaved={() => { setExpOpen(false); shift.refetch() }} />}
                   {bridge.installed && <Button onClick={() => openDrawer()}>Open drawer</Button>}
                 </div>
               )}
