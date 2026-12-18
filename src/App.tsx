@@ -23,6 +23,9 @@ const AdminPage = named(manage, 'AdminPage'), AlertsPage = named(manage, 'Alerts
 const NotFound = named(manage, 'NotFound'), Reports = named(manage, 'Reports'), SyncPage = named(manage, 'SyncPage')
 const ShiftsPage = named(team, 'ShiftsPage'), TimeClock = named(team, 'TimeClock')
 
+// Developer-only preview of the report screens with sample data (removed from production builds)
+const DevReports = import.meta.env.DEV ? lazy(() => import('./pages/DevReports')) : null
+
 const Loading = () => <div className="grid place-items-center h-full min-h-[50vh]"><Logo className="h-14 opacity-70 animate-pulse" /></div>
 
 function Home() {
@@ -35,6 +38,7 @@ export default function App() {
   if (!isConfigured()) return <NotConfigured />
   // the public booking page never waits for the staff sign-in check
   if (location.pathname === '/book') return <Suspense fallback={<Loading />}><BookPage /></Suspense>
+  if (DevReports && location.pathname === '/dev/reports') return <Suspense fallback={<Loading />}><DevReports /></Suspense>
   if (!auth.ready) return <div className="grid place-items-center h-full"><Logo className="h-16 opacity-80 animate-pulse" /></div>
   return (
     <Suspense fallback={<Loading />}>
