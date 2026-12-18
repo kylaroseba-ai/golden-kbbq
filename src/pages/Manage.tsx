@@ -5,6 +5,7 @@ import { isManager, useAuth } from '../lib/auth'
 import { DevicesAdmin, PeopleAdmin } from './SetupPeople'
 import { BridgeAdmin } from './Bridge'
 import { PushAlerts } from '../components/PushAlerts'
+import { AvgCostView, EXTRAS_KEY, REDESIGNED, RefillsView, SalesView, UsageView, VarianceView, WasteView } from './ReportViews'
 import { ActivityChart, ActivityFeed, Delta, OccupancyDonut, Tile, WeekSales } from '../components/DashCharts'
 import { deviceNow, useRpc } from '../lib/hooks'
 import { flushOutbox, localDb, mutate } from '../lib/outbox'
@@ -165,6 +166,14 @@ export function Reports() {
   const [to, setTo] = useState(manilaDate(deviceNow()))
   const [busy, setBusy] = useState(false)
   const r = useRpc<any>(rep, { p_branch: auth.branchId, p_from: from, p_to: to })
+  // REPORTS-2: redesigned screens get extra numbers, and Sales compares with the period just before
+  const isNew = REDESIGNED.includes(rep)
+  const xr = useRpc<any>('report_extras', { p_branch: auth.branchId, p_report: EXTRAS_KEY[rep] ?? 'sales', p_from: from, p_to: to }, { enabled: !!EXTRAS_KEY[rep] })
+  const shift = (iso: string, n: number) => { const t = new Date(`${iso}T12:00:00Z`); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10) }
+  const len = Math.max(1, Math.round((new Date(`${to}T12:00:00Z`).getTime() - new Date(`${from}T12:00:00Z`).getTime()) / 86400000) + 1)
+  const prevTo = shift(from, -1), prevFrom = shift(from, -len)
+  const pr = useRpc<any>('report_sales_summary', { p_branch: auth.branchId, p_from: prevFrom, p_to: prevTo }, { enabled: rep === 'report_sales_summary' })
+  const setRange = (days: number) => { const today = manilaDate(deviceNow()); setTo(today); setFrom(shift(today, -(days - 1))) }
   const branch = auth.branches.find((b) => b.id === auth.branchId)?.name ?? 'Branch'
   const doc = r.data === undefined ? null : buildReport(rep, r.data, { branch, from, to, preparedBy: auth.userName ?? 'Staff' })
   const csv = () => { if (doc) saveBlob(new Blob([toCsv({ ...doc, preparedAt: new Date() })], { type: 'text/csv;charset=utf-8' }), fileName(doc, 'csv')) }
@@ -193,7 +202,16 @@ export function Reports() {
         <Button disabled={!doc || busy} onClick={pdf}>{busy ? 'Making PDF…' : 'Download PDF'}</Button>
       </PageHeader>
       <ErrorBox error={r.error} />
-      {doc && <>
+      {doc && isNew && <>
+        <p className="text-silver text-sm mb-3">{doc.subtitle} · {period(from, to)}</p>
+        {rep === 'report_sales_summary' && <SalesView d={r.data} prev={pr.data} x={xr.data} from={from} to={to} prevFrom={prevFrom} setRange={setRange} />}
+        {rep === 'report_avg_cost' && <AvgCostView d={r.data} x={xr.data} />}
+        {rep === 'report_usage' && <UsageView d={r.data} />}
+        {rep === 'report_waste' && <WasteView d={r.data} x={xr.data} from={from} to={to} />}
+        {rep === 'report_variance' && <VarianceView d={r.data} x={xr.data} />}
+        {rep === 'report_refills' && <RefillsView d={r.data} x={xr.data} />}
+      </>}
+      {doc && !isNew && <>
         <p className="text-silver text-sm mb-3">{doc.subtitle} · {period(from, to)}</p>
         {doc.summary.length > 0 && <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-3 mb-4">{doc.summary.map((s) => <Stat key={s.label} label={s.label} value={s.value} />)}</div>}
         {doc.sections.map((s) => { const t = totals(s); const right = (k?: string) => (k && k !== 'text' ? 'text-right' : 'text-left'); return (
