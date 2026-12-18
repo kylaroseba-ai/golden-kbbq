@@ -39,19 +39,21 @@ const refills = { by_cut: [['Samgyupsal', 128], ['Yangyum Woo Samgyupsal (beef)'
 const refillsX = { rounds: 171, grams: 57900, by_day: [[1, 1.7], [2, 1.9], [5, 2.0], [6, 2.3], [7, 1.8], [9, 2.0], [12, 2.4]].map(([d, r]) => ({ date: `2026-12-${String(d).padStart(2, '0')}`, plates: r * 50, guests: 50 })),
   per_table: [...Array(57)].map((_, i) => ({ date: '2026-12-12', table: String((i % 12) + 1), plates: i < 12 ? 1 + (i % 2) : i < 34 ? 3 + (i % 2) : i < 48 ? 5 + (i % 2) : i < 54 ? 7 + (i % 2) : 9 + (i % 3) })) }
 
-const TABS = ['Sales summary', 'Average ingredient cost', 'Weekly usage tracker', 'Waste summary', 'Variance report', 'Refill analytics']
+const sales30 = { ...sales, days: [14, 15, 16, 17].map((d, k) => ({ business_date: `2026-12-${d}`, sessions: 10, pax: 40, gross: [25600, 21500, 33300, 29600][k], discounts: 0, net: [25600, 21500, 33300, 29600][k], vat: 0 })) }
+const TABS = ['Sales (30 days, go-live Dec 14)', 'Sales summary', 'Average ingredient cost', 'Weekly usage tracker', 'Waste summary', 'Variance report', 'Refill analytics']
 export default function DevReports() {
   const [t, setT] = useState(0)
   return (
     <div className="p-6 max-w-[1300px] mx-auto">
       <div className="mb-3 rounded-xl border border-amber-500/60 bg-amber-500/10 px-3 py-2 text-sm">Developer preview with SAMPLE data — not real numbers.</div>
       <div className="flex flex-wrap gap-2 mb-4">{TABS.map((n, i) => <button key={n} onClick={() => setT(i)} className={`rounded-xl px-3 h-9 border ${t === i ? 'border-gold-500 text-gold-200' : 'border-charcoal-700 text-silver'}`}>{n}</button>)}</div>
-      {t === 0 && <SalesView d={sales} prev={prev} x={salesX} from="2026-12-07" to="2026-12-13" prevFrom="2026-11-30" setRange={() => undefined} />}
-      {t === 1 && <AvgCostView d={cost} x={costX} />}
-      {t === 2 && <UsageView d={usage} />}
-      {t === 3 && <WasteView d={waste} x={wasteX} from="2026-12-07" to="2026-12-13" />}
-      {t === 4 && <VarianceView d={variance} x={varianceX} />}
-      {t === 5 && <RefillsView d={refills} x={refillsX} />}
+      {t === 0 && <SalesView d={sales30} prev={{ days: [] }} x={salesX} from="2026-11-19" to="2026-12-18" prevFrom="2026-10-20" setRange={() => undefined} />}
+      {t === 1 && <SalesView d={sales} prev={prev} x={salesX} from="2026-12-07" to="2026-12-13" prevFrom="2026-11-30" setRange={() => undefined} />}
+      {t === 2 && <AvgCostView d={cost} x={costX} />}
+      {t === 3 && <UsageView d={usage} />}
+      {t === 4 && <WasteView d={waste} x={wasteX} from="2026-12-07" to="2026-12-13" />}
+      {t === 5 && <VarianceView d={variance} x={varianceX} />}
+      {t === 6 && <RefillsView d={refills} x={refillsX} />}
     </div>
   )
 }

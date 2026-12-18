@@ -4,7 +4,8 @@
 import { useState, type ReactNode } from 'react'
 import { BLUE, GOLD, MAGENTA, PaymentsByMethod, Tile, VIOLET } from '../components/DashCharts'
 import { Columns, Diverging, DotPlot, Empty, HBars, Heatmap, Legend, Lines, ORANGE, Panel, SERIES, SignedColumns, Sparkline, Stacked, Table, kshort } from '../components/ReportCharts'
-import { peso } from '../lib/format'
+import { manilaDate, peso } from '../lib/format'
+import { deviceNow } from '../lib/hooks'
 
 const N = (v: unknown) => Number(v ?? 0) || 0
 const P = (v: number) => peso(v)
@@ -57,6 +58,11 @@ export function SalesView({ d, prev, x, from, to, prevFrom, setRange }: { d: any
   const items = [...(d?.items ?? [])].sort((a, b) => N(b[itemsBy]) - N(a[itemsBy])).slice(0, 6)
   const discounts: any[] = x?.discounts ?? []
   const preset = len === 1 ? 'today' : len === 7 ? '7' : len === 30 ? '30' : ''
+  // REPORTS-2b: "closed?" only on finished days after the first day with sales, and only where there's room (≤ 8 days)
+  const today = manilaDate(deviceNow())
+  const firstSale = cur.find((_, i) => curV[i] > 0)
+  const closedHint = (i: number) => (len <= 8 && firstSale && cur[i] > firstSale && cur[i] < today && curV[i] === 0 ? 'closed?' : null)
+  const hasPrev = (prev?.days ?? []).length > 0
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
@@ -74,13 +80,14 @@ export function SalesView({ d, prev, x, from, to, prevFrom, setRange }: { d: any
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex rounded-xl border border-charcoal-700 overflow-hidden text-sm">{[['today', 'Today', 1], ['7', '7 days', 7], ['30', '30 days', 30]].map(([k, l, n]) => (
             <button key={k as string} onClick={() => setRange(n as number)} className={`px-3 h-9 ${preset === k ? 'bg-gold-700/40 text-gold-200 font-semibold' : 'text-silver'}`}>{l}</button>))}</div>
-          <Legend items={[{ name: `${md(from)}–${md(to)}`, color: GOLD }, { name: `${md(prevFrom)}–${md(addDays(prevFrom, len - 1))}`, color: BLUE }]} />
+          <Legend items={[{ name: `${md(from)}–${md(to)}`, color: GOLD }, ...(hasPrev ? [{ name: `${md(prevFrom)}–${md(addDays(prevFrom, len - 1))}`, color: BLUE }] : [])]} />
+          {!hasPrev && <span className="text-xs text-silver">No sales data for {md(prevFrom)}–{md(addDays(prevFrom, len - 1))}</span>}
           <button className="text-xs text-gold-300 underline" onClick={() => setAsTable(!asTable)}>{asTable ? 'Show as chart' : 'Show as table'}</button>
         </div>}>
         {asTable ? <Table head={['Day', 'This period', 'Before']} align={['l', 'r', 'r']} rows={cur.map((k, i) => [fmtDay(k, { weekday: 'short', month: 'short', day: 'numeric' }), P(curV[i]), P(oldV[i] ?? 0)])} />
-          : <Columns cats={cats} series={[{ name: 'This period', color: GOLD, values: curV }, { name: 'Before', color: BLUE, values: oldV }]} fmt={(v) => `₱${kshort(v)}`}
-            note={(i) => (curV[i] === 0 && len <= 31 ? 'closed?' : null)}
-            tip={(i) => <><b>{fmtDay(cur[i], { weekday: 'short', month: 'short', day: 'numeric' })}</b> · {P(curV[i])} <span className="text-silver">· before {P(oldV[i] ?? 0)}</span></>} />}
+          : <Columns cats={cats} series={[{ name: 'This period', color: GOLD, values: curV }, ...(hasPrev ? [{ name: 'Before', color: BLUE, values: oldV }] : [])]} fmt={(v) => `₱${kshort(v)}`}
+            note={closedHint}
+            tip={(i) => <><b>{fmtDay(cur[i], { weekday: 'short', month: 'short', day: 'numeric' })}</b> · {curV[i] ? P(curV[i]) : cur[i] >= today ? 'day not finished' : 'No sales'}{hasPrev && <span className="text-silver"> · before {P(oldV[i] ?? 0)}</span>}</>} />}
       </Panel>
       <div className="grid lg:grid-cols-[1.4fr_1fr] gap-4">
         <Panel title="Busiest hours" sub="Average guests seated per hour, last 4 weeks. Use it for staffing and meat prep." right={
