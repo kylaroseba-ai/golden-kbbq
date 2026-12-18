@@ -8,6 +8,8 @@ import { manilaDate, peso } from '../lib/format'
 import { Button, Card, ErrorBox, Field, Modal, PageHeader, inputCls, useManagerPin, useToast } from '../components/ui'
 import { Tile } from '../components/DashCharts'
 import { useTerminal } from './Billing'
+import { XLSX_TYPE, writeXlsx } from '../lib/xlsxWrite'
+import { expensesWorkbook } from '../lib/expensesXlsx'
 
 export const CATS: { key: string; label: string }[] = [
   { key: 'ingredients', label: 'Ingredients' }, { key: 'meal_allowance', label: 'Meal allowance' }, { key: 'lpg', label: 'LPG' },
@@ -101,27 +103,20 @@ export function ExpensesPage() {
   const [edit, setEdit] = useState<any | null>(null)
   const [q, setQ] = useState('')
   const all: any[] = r.data ?? []
-  const live = all.filter((x) => !x.voided_at)
-  const byCat = (list: any[], k: string) => list.filter((x) => x.category === k && !x.voided_at).reduce((a, x) => a + N(x.amount), 0)
   const voidIt = async (x: any) => {
     const reason = prompt(`Void "${x.particulars}" (${peso(N(x.amount))})? Reason:`)
     if (!reason) return
     try { await mutate('void_expense', { p_token: auth.token, p_id: x.id, p_reason: reason }); toast('Expense voided', 'ok'); r.refetch() }
     catch (e: any) { toast(e.message, 'error') }
   }
-  // the month in the Excel sheet's columns (opens in Excel)
-  const download = () => {
-    const esc = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s }
-    const head = ['Date', 'Particulars', 'Address', 'Voucher #', 'Type', 'Ingredients', 'Meal Allowance', 'LPG', 'Supplies', 'ETC', 'VAT', 'OR #', 'Sales invoice', 'Note', 'Status']
-    const lines = live.concat(all.filter((x) => x.voided_at)).sort((a, b) => String(a.business_date).localeCompare(String(b.business_date))).map((x) => [
-      String(x.business_date).slice(0, 10), x.particulars, x.place, x.voucher_no, payName(x.pay_method).toUpperCase(),
-      ...CATS.map((c) => (x.category === c.key ? N(x.amount) : '')), x.vat ?? '', x.or_no, x.invoice_no, x.note, x.voided_at ? `VOID: ${x.void_reason ?? ''}` : ''])
-    const totals = ['TOTAL', '', '', '', '', ...CATS.map((c) => byCat(all, c.key)), '', '', '', '', '']
-    const csv = [head, ...lines, totals].map((l) => l.map(esc).join(',')).join('\r\n')
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }))
-    a.download = `Expenses ${month}.csv`; a.click(); URL.revokeObjectURL(a.href)
-  }
   const monthName = new Date(`${from}T12:00:00Z`).toLocaleDateString('en-PH', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  // EXPENSES-1c: a clean Excel workbook of the month (summary, table with day subtotals, voided apart, daily totals)
+  const download = () => {
+    const bytes = writeXlsx(expensesWorkbook(all, { monthName, branch: auth.branches.find((b) => b.id === auth.branchId)?.name ?? 'Golden Korean BBQ',
+      preparedBy: auth.userName ?? 'Staff', preparedAt: new Date() }))
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: XLSX_TYPE }))
+    a.download = `Expenses ${monthName}.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  }
   return (
     <div>
       <PageHeader eyebrow="Service" title="Expenses">
