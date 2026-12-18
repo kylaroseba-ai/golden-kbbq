@@ -260,3 +260,22 @@ describe('TABLE-FIX-1 move and cancel', () => {
     await expectCode(t.rpc(ids.phone1.auth, 'cancel_session', { p_client_uuid: uuid(), p_token: ben, p_session_id: sid, p_reason: 'wrong table' }), 'NEEDS_MANAGER')
   })
 })
+
+describe('ADD-TABLE-1 add and remove a table', () => {
+  it('joins a free table to an open check, refuses a busy one, and takes it off again as "to clean"', async () => {
+    const { ben, sid } = await openTable('3')
+    const lab = async (l: string) => (await t.one<any>(`select id from dining_tables where branch_id = $1 and label = $2`, [ids.candon, l])).id
+    const t5 = await lab('5'), t3 = await lab('3')
+    const r = await t.rpc(ids.phone1.auth, 'add_session_table', { p_token: ben, p_session_id: sid, p_table_id: t5 })
+    expect(r.tables).toBe('3 & 5')
+    expect((await t.one<any>(`select table_ids from table_sessions where id = $1`, [sid])).table_ids).toEqual([t3, t5])
+    expect((await t.one<any>(`select status from dining_tables where id = $1`, [t5])).status).not.toBe('free')
+    await expectCode(t.rpc(ids.phone1.auth, 'add_session_table', { p_token: ben, p_session_id: sid, p_table_id: t5 }), 'BAD_INPUT')   // already on it
+    const { sid: other } = await openTable('6')
+    await expectCode(t.rpc(ids.phone1.auth, 'add_session_table', { p_token: ben, p_session_id: other, p_table_id: t5 }), 'TABLE_BUSY')
+    const x = await t.rpc(ids.phone1.auth, 'remove_session_table', { p_token: ben, p_session_id: sid, p_table_id: t5 })
+    expect(x.tables).toBe('3')
+    expect((await t.one<any>(`select status from dining_tables where id = $1`, [t5])).status).toBe('dirty')
+    await expectCode(t.rpc(ids.phone1.auth, 'remove_session_table', { p_token: ben, p_session_id: sid, p_table_id: t3 }), 'BAD_INPUT')  // last table stays
+  })
+})
