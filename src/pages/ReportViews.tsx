@@ -17,6 +17,12 @@ const md = (iso: string) => fmtDay(iso, { month: 'short', day: 'numeric' })
 const addDays = (iso: string, n: number) => { const t = day(iso); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10) }
 const daysBetween = (a: string, b: string) => Math.round((day(b).getTime() - day(a).getTime()) / 86400000) + 1
 const range = (from: string, to: string) => Array.from({ length: Math.max(0, Math.min(62, daysBetween(from, to))) }, (_, i) => addDays(from, i))
+/** sum a value per key, biggest first */
+const sumBy = <T,>(rows: T[], key: (r: T) => string, val: (r: T) => number): [string, number][] => {
+  const m = new Map<string, number>()
+  for (const r of rows) m.set(key(r), (m.get(key(r)) ?? 0) + val(r))
+  return [...m.entries()].sort((a, b) => b[1] - a[1])
+}
 const label = (s: string) => s.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())
 const kg = (v: number, unit: string) => (unit === 'g' ? `${(v / 1000).toLocaleString('en-PH', { maximumFractionDigits: 1 })} kg` : `${Math.round(v).toLocaleString('en-PH')} ${unit === 'pc' ? '' : unit}`.trim())
 const Delta = ({ now, prev, money }: { now: number; prev: number; money?: boolean }) => {
@@ -216,7 +222,7 @@ export function WasteView({ d, x, from, to }: { d: any; x: any; from: string; to
   const staff = new Set(logged.map((r) => r.by).filter(Boolean)).size
   const share = N(x?.net_sales) ? (value / N(x.net_sales)) * 100 : null
   const trimKg = trim.reduce((a, r) => a + N(r.trim), 0) / 1000
-  const byReason = Object.entries(logged.reduce((m: Record<string, number>, r) => ({ ...m, [r.reason]: (m[r.reason] ?? 0) + N(r.value) }), {})).sort((a, b) => b[1] - a[1])
+  const byReason = sumBy(logged, (r) => r.reason, (r) => N(r.value))
   const main = byReason.slice(0, 4).map(([k]) => k)
   const colorOf = (k: string) => (main.includes(k) ? REASON_COLORS[main.indexOf(k)] : '#7a705f')
   const days = range(from, to)
@@ -224,7 +230,7 @@ export function WasteView({ d, x, from, to }: { d: any; x: any; from: string; to
     name: k === 'other' ? 'Other' : label(k), color: k === 'other' ? '#7a705f' : colorOf(k),
     values: days.map((dd) => logged.filter((r) => String(r.business_date).slice(0, 10) === dd && (k === 'other' ? !main.includes(r.reason) : r.reason === k)).reduce((a, r) => a + N(r.value), 0)),
   }))
-  const byItem = Object.entries(logged.reduce((m: Record<string, number>, r) => ({ ...m, [r.name]: (m[r.name] ?? 0) + N(r.value) }), {})).sort((a, b) => b[1] - a[1]).slice(0, 5)
+  const byItem = sumBy(logged, (r) => r.name, (r) => N(r.value)).slice(0, 5)
   const yields = (x?.yield ?? []).map((y: any) => ({ name: String(y.name).replace(' (frozen)', ''), pct: N(y.input) ? (N(y.output) / N(y.input)) * 100 : 0 }))
   const TARGET = 90
   return (
@@ -273,7 +279,7 @@ export function VarianceView({ d, x }: { d: any; x: any }) {
   const net = lines.reduce((a, r) => a + N(r.value), 0)
   const share = N(x?.used_value) ? (Math.abs(net) / N(x.used_value)) * 100 : null
   const missing = lines.filter((l) => l.flagged && !l.reason).length
-  const byItem = Object.entries(lines.reduce((m: Record<string, number>, r) => ({ ...m, [r.name]: (m[r.name] ?? 0) + N(r.value) }), {}))
+  const byItem = sumBy(lines, (r) => r.name, (r) => N(r.value))
     .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 8).map(([label, value]) => ({ label: label.replace(' (frozen)', ''), value }))
   const cdates = counts.map((c) => String(c.date).slice(0, 10))
   const reasonOf = (n: string) => { const rs = lines.filter((l) => l.name === n && l.reason).map((l) => l.reason as string); return rs.sort((a, b) => rs.filter((v) => v === b).length - rs.filter((v) => v === a).length)[0] }

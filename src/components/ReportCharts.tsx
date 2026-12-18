@@ -157,7 +157,7 @@ export function Lines({ cats, series, fmt = kshort, goal, H = 200, minY, W = 640
             {lastI != null && <text x={x(lastI) + 8} y={y(s.values[lastI]!) + 4} fontSize="11" fontWeight="700" fill={INK}>{fmt(s.values[lastI]!)}</text>}
           </g> })}
         {cats.map((c, i) => i % every === 0 && <text key={c + i} x={x(i)} y={H - 8} textAnchor="middle" fontSize="10" fill={MUTED}>{c}</text>)}
-        {cats.map((c, i) => <rect key={'h' + i} x={x(i) - (W - L - R) / Math.max(2, cats.length) / 2} y={T} width={(W - L - R) / Math.max(1, cats.length - 1 || 1)} height={H - T - B} fill="transparent"
+        {cats.map((_, i) => <rect key={'h' + i} x={x(i) - (W - L - R) / Math.max(2, cats.length) / 2} y={T} width={(W - L - R) / Math.max(1, cats.length - 1 || 1)} height={H - T - B} fill="transparent"
           onMouseEnter={() => setHover(i)} onClick={() => setHover(i)} />)}
         {hover != null && <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} stroke={MUTED} strokeWidth="1" />}
       </svg>
