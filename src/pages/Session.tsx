@@ -26,7 +26,7 @@ export function SessionView({ id, embedded, onClose }: { id: string; embedded?: 
   const pendingOpen = useLiveQuery(() => localDb.outbox.where('session_id').equals(id).toArray(), [id], [])
   const [tab, setTab] = useState<'refill' | 'order' | 'bill'>('refill')
   const [guests, setGuests] = useState(false)
-  const [fixTable, setFixTable] = useState<'move' | 'cancel' | null>(null)
+  const [fixTable, setFixTable] = useState<'move' | 'cancel' | 'add' | 'remove' | null>(null)
   const s = session.data
 
   if (!s && pendingOpen.length) {
@@ -62,6 +62,8 @@ export function SessionView({ id, embedded, onClose }: { id: string; embedded?: 
       {/* TABLE-FIX-1: a table opened by mistake can be moved to the right table or cancelled */}
       {['open', 'billing'].includes(s.status) && !s.parent_session_id && !/^Take-out/.test(s.table_label ?? '') && (
         <div className="flex flex-wrap gap-2 mb-2 text-sm">
+          <button className="text-gold-300 underline" onClick={() => setFixTable('add')}>Add table</button>
+          {(s.table_ids ?? []).length > 1 && <button className="text-gold-300 underline" onClick={() => setFixTable('remove')}>Remove table</button>}
           <button className="text-gold-300 underline" onClick={() => setFixTable('move')}>Move table</button>
           <button className="text-red-300 underline" onClick={() => setFixTable('cancel')}>Cancel table</button>
         </div>)}
@@ -484,15 +486,24 @@ function GuestsDialog({ s, onClose }: { s: any; onClose: () => void }) {
 }
 
 // TABLE-FIX-1: move an open bill to another free table, or cancel a table opened by mistake
-function FixTableDialog({ s, mode, onClose, onDone }: { s: any; mode: 'move' | 'cancel'; onClose: () => void; onDone: (gone: boolean) => void }) {
+function FixTableDialog({ s, mode, onClose, onDone }: { s: any; mode: 'move' | 'cancel' | 'add' | 'remove'; onClose: () => void; onDone: (gone: boolean) => void }) {
   const auth = useAuth()
   const toast = useToast()
   const askPin = useManagerPin()
-  const floor = useRpc<any>('get_floor', { p_branch: auth.branchId }, { enabled: mode === 'move' })
+  const floor = useRpc<any>('get_floor', { p_branch: auth.branchId }, { enabled: mode !== 'cancel' })
   const [to, setTo] = useState('')
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const free = (floor.data?.tables ?? []).filter((t: any) => t.status === 'free' && !t.is_takeout && !(s.table_ids ?? []).includes(t.id))
+  const mine = (floor.data?.tables ?? []).filter((t: any) => (s.table_ids ?? []).includes(t.id))
+  // ADD-TABLE-1: late guests — join a free table to this check, or take one off
+  const change = async () => {
+    setBusy(true)
+    try {
+      const r = await mutate(mode === 'add' ? 'add_session_table' : 'remove_session_table', { p_token: auth.token, p_session_id: s.id, p_table_id: to })
+      toast(mode === 'add' ? `Table ${r.result?.table ?? ''} added · now T${r.result?.tables ?? ''}` : `Table ${r.result?.table ?? ''} taken off · now T${r.result?.tables ?? ''}`, 'ok'); onDone(false)
+    } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
   const used = (s.lines ?? []).some((l: any) => l.status === 'active' && l.menu_item_id !== s.package_id) || (s.rounds ?? []).length > 0
   const move = async () => {
     setBusy(true)
@@ -512,8 +523,18 @@ function FixTableDialog({ s, mode, onClose, onDone }: { s: any; mode: 'move' | '
     } finally { setBusy(false) }
   }
   return (
-    <Modal open onClose={onClose} title={mode === 'move' ? `Move table ${s.table_label}` : `Cancel table ${s.table_label}`}>
-      {mode === 'move' ? <>
+    <Modal open onClose={onClose} title={mode === 'add' ? `Add a table to ${s.table_label}` : mode === 'remove' ? `Remove a table from ${s.table_label}` : mode === 'move' ? `Move table ${s.table_label}` : `Cancel table ${s.table_label}`}>
+      {mode === 'add' || mode === 'remove' ? <>
+        <p className="text-sm text-silver mb-3">{mode === 'add'
+          ? 'For guests who arrive late. The table joins this check — orders, refills, timer and the bill stay together. Change the guest count separately if more people came.'
+          : 'The table comes off this check and goes to "to clean". The bill and orders stay on the other tables.'}</p>
+        <div className="flex flex-wrap gap-2 mb-4">
+          {(mode === 'add' ? free : mine).map((t: any) => <button key={t.id} onClick={() => setTo(t.id)}
+            className={`min-h-12 min-w-12 rounded-xl border font-bold ${to === t.id ? 'border-gold-400 bg-gold-400/15 text-gold-200' : 'border-charcoal-700 bg-charcoal-800'}`}>T{t.label}</button>)}
+          {floor.data && mode === 'add' && !free.length && <p className="text-sm text-silver">No free table right now.</p>}
+        </div>
+        <Button variant="gold" className="w-full" disabled={busy || !to} onClick={change}>{mode === 'add' ? 'Add table' : 'Remove table'}</Button>
+      </> : mode === 'move' ? <>
         <p className="text-sm text-silver mb-3">The bill, its orders, kitchen tickets and timer move to the table you pick. Table {s.table_label} becomes free.</p>
         <div className="flex flex-wrap gap-2 mb-4">
           {free.map((t: any) => <button key={t.id} onClick={() => setTo(t.id)}
