@@ -414,6 +414,11 @@ export function ShiftPage() {
   const [count, setCount] = useState<Record<string, string>>({})
   const [endorse, setEndorse] = useState({ to: '', change: '', petty: '', notes: '' })
   const replenished = false   // CASH-3: the whole drawer is always counted first, then the refill comes out
+  // CASH-4: the close screen reads like the cashier's paper slip — Total, Less: replenish, Ending — and warns when the
+  // count is short by about the replenish (it was taken out first). The expected cash is never shown (blind count).
+  const [preview, setPreview] = useState<{ replenish: number; items: { purpose: string; amount: number }[] } | null>(null)
+  const [warnOut, setWarnOut] = useState(false)
+  const [closeAnyway, setCloseAnyway] = useState(false)
   const [reportId, setReportId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [drawerReason, setDrawerReason] = useState('')
@@ -458,14 +463,19 @@ export function ShiftPage() {
   const close = async () => {
     if (!shift.data) return
     if (counted === 0 && !confirm('No cash counted. Close the shift with ₱0 in the drawer?')) return
+    if (closeAnyway && !endorse.notes.trim()) { toast('Add a note on why the cash is short', 'error'); return }
     setBusy(true)
     try {
+      if (!closeAnyway && counted > 0 && (preview?.replenish ?? 0) > 0) {
+        const pv = await (await getBackend()).rpc<any>('close_preview', { p_token: auth.token, p_shift_id: shift.data.id, p_counted: counted })
+        if (pv?.looks_taken_out) { setWarnOut(true); return }
+      }
       const den = Object.fromEntries(Object.entries(count).filter(([, q]) => Number(q) > 0))
       const r = await mutate('close_cash_shift', { p_token: auth.token, p_shift_id: shift.data.id, p_denominations: den,
         p_endorsed_to: endorse.to || null, p_endorsed_change_fund: num(endorse.change), p_endorsed_petty_cash: num(endorse.petty),
         p_notes: endorse.notes || null, p_replenished: replenished })
       setReportId(r.result.shift_id ?? shift.data.id)
-      setClosing(false); setCount({}); setEndorse({ to: '', change: '', petty: '', notes: '' })
+      setClosing(false); setCount({}); setEndorse({ to: '', change: '', petty: '', notes: '' }); setWarnOut(false); setCloseAnyway(false)
       shift.refetch(); recent.refetch()
     } catch (e: any) { toast(e.message, 'error') } finally { setBusy(false) }
   }
@@ -532,24 +542,44 @@ export function ShiftPage() {
                 </div>
               )}
               {!closing ? <Button variant="gold" onClick={() => {
-                setClosing(true)
+                setClosing(true); setWarnOut(false); setCloseAnyway(false)
+                if (shift.data) getBackend().then((b) => b.rpc<any>('close_preview', { p_token: auth.token, p_shift_id: shift.data.id }))
+                  .then((pv) => setPreview({ replenish: Number(pv?.replenish ?? 0), items: pv?.items ?? [] })).catch(() => setPreview(null))
                 // DRAWER-CLOSE-1: the drawer opens so the cashier can count it (no manager PIN; logged on the shift report)
                 if (bridge.installed && shift.data) mutate('open_drawer_for_close', { p_token: auth.token, p_shift_id: shift.data.id })
                   .then(() => toast('Drawer opening — count the cash', 'ok')).catch((e) => toast(e.message, 'error'))
               }}>Close shift…</Button> : (
                 <div className="rounded-xl border border-gold-400/50 p-3">
-                  <div className="font-semibold">Count the cash in the drawer</div>
-                  <p className="text-xs text-silver mb-2">Count the whole drawer first, before refilling petty cash. The slip then shows the refill and the cash sales to turn over.</p>
+                  <div className="font-semibold">Count all the cash in the drawer</div>
+                  <p className="text-sm text-silver mb-2">{(preview?.replenish ?? 0) > 0 ? 'Include the replenish money. Don\'t take it out yet.' : 'Count every bill and coin.'}</p>
                   <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
                     {DENOMS.map((k) => (
                       <label key={k} className="flex items-center gap-2 text-sm">
                         <span className="w-14 text-right">{denomLabel(k)}</span>
                         <span className="text-silver">×</span>
                         <input className={`${inputCls} !min-h-9 !w-20`} inputMode="numeric" value={count[String(k)] ?? ''}
-                          onChange={(e) => setCount({ ...count, [String(k)]: e.target.value.replace(/[^0-9]/g, '') })} />
+                          onChange={(e) => { setCount({ ...count, [String(k)]: e.target.value.replace(/[^0-9]/g, '') }); setWarnOut(false) }} />
                       </label>))}
                   </div>
-                  <div className="text-lg font-bold mt-2">Counted: {peso(counted)}</div>
+                  <div className="mt-3 border-t border-charcoal-700 pt-2 text-sm">
+                    <div className="flex justify-between font-semibold"><span>Total cash</span><span>{peso(counted)}</span></div>
+                    {(preview?.replenish ?? 0) > 0 && <div className="flex justify-between text-warn mt-1">
+                      <span>Less: replenish petty cash<span className="block text-xs">{(preview?.items ?? []).map((x) => `${x.purpose} ${peso(Number(x.amount))}`).join(' · ') || 'Bring petty cash back to ₱1,000'}</span></span>
+                      <span>− {peso(preview!.replenish)}</span></div>}
+                  </div>
+                  <div className="flex justify-between text-lg font-bold border-t border-charcoal-600 mt-2 pt-2">
+                    <span>Ending cash (to turn over)</span><span>{peso(counted - (preview?.replenish ?? 0))}</span></div>
+                  {(preview?.replenish ?? 0) > 0 && !warnOut && <p className="text-xs text-silver mt-1">After closing: take {peso(preview!.replenish)} out for petty cash. The ending cash goes in the envelope.</p>}
+                  {warnOut && (
+                    <div className="rounded-xl bg-bad-bg text-bad p-3 mt-3 text-sm">
+                      <div className="font-semibold">⚠ Short by about {peso(preview?.replenish ?? 0)}, the same as the replenish</div>
+                      <div className="mt-1">Did you already take the replenish out? Put the {peso(preview?.replenish ?? 0)} back in the drawer and count everything again.</div>
+                      <div className="flex flex-wrap gap-2 mt-2">
+                        <Button variant="gold" onClick={() => setWarnOut(false)}>Count again</Button>
+                        <Button variant="ghost" onClick={() => { setWarnOut(false); setCloseAnyway(true); toast('Add a note below, then close', 'ok') }}>Really short? Close anyway with a note</Button>
+                      </div>
+                    </div>)}
+                  {closeAnyway && <p className="text-sm text-bad mt-2">Closing as short: write why in the Note below.</p>}
                   <div className="grid gap-x-2 mt-3 xl:grid-cols-2">
                     <Field label="Endorse to (next cashier)">
                       <select className={inputCls} value={endorse.to} onChange={(e) => setEndorse({ ...endorse, to: e.target.value })}>
