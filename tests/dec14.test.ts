@@ -206,6 +206,28 @@ describe('REPLENISH-1', () => {
   })
 })
 
+describe('CASH-4 close preview', () => {
+  it('shows the replenish and warns only when the count is short by about the replenish; never returns expected cash', async () => {
+    const carlo = await t.pin(ids.counter, ids.cashier)
+    await t.rpc(ids.counter.auth, 'open_cash_shift', { p_token: carlo, p_terminal_id: ids.terminal, p_opening_float: 1000 })
+    const sh = await t.one<any>(`select id from cash_shifts where closed_at is null`)
+    await t.db.query(`insert into user_branch_roles(user_id, branch_id, role) values ($1, $2, 'supervisor')`, [ids.cashier.id, ids.candon])
+    const ov = (await t.rpc(ids.counter.auth, 'verify_pin', { p_device_id: ids.counter.id, p_user_id: ids.cashier.id, p_pin: ids.cashier.pin, p_purpose: 'override' })).token
+    await t.rpc(ids.counter.auth, 'cash_move', { p_token: carlo, p_shift_id: sh.id, p_kind: 'expense', p_amount: 560, p_purpose: 'Water refill', p_override: ov })
+    const p0 = await t.rpc(ids.counter.auth, 'close_preview', { p_token: carlo, p_shift_id: sh.id })
+    expect(Number(p0.replenish)).toBe(560); expect(p0.items[0].purpose).toBe('Water refill'); expect(p0.expected).toBeUndefined()
+    // full drawer counted (1,000): no warning; replenish taken out first (440): warning; a different short (900): no warning
+    expect((await t.rpc(ids.counter.auth, 'close_preview', { p_token: carlo, p_shift_id: sh.id, p_counted: 1000 })).looks_taken_out).toBe(false)
+    expect((await t.rpc(ids.counter.auth, 'close_preview', { p_token: carlo, p_shift_id: sh.id, p_counted: 440 })).looks_taken_out).toBe(true)
+    expect((await t.rpc(ids.counter.auth, 'close_preview', { p_token: carlo, p_shift_id: sh.id, p_counted: 443 })).looks_taken_out).toBe(true)
+    expect((await t.rpc(ids.counter.auth, 'close_preview', { p_token: carlo, p_shift_id: sh.id, p_counted: 900 })).looks_taken_out).toBe(false)
+    const e = await t.rpc(ids.counter.auth, 'close_cash_shift', { p_token: carlo, p_shift_id: sh.id, p_counted_cash: 1000 })
+    expect(e).toBeTruthy()
+    const slip = await t.rpc(ids.counter.auth, 'get_cash_endorsement', { p_shift_id: sh.id }, carlo)
+    expect(Number(slip.counted_cash)).toBe(1000); expect(Number(slip.replenish_take)).toBe(560); expect(Number(slip.cash_to_turn_over)).toBe(1000 - 1000 - 560)   // total − starting float − replenish
+  })
+})
+
 describe('ROUND-RULE-1 per-station rounds', () => {
   it('a kitchen order still cooking does not block dispatch items; a second kitchen order waits', async () => {
     const { ben, sid } = await openTable('5')

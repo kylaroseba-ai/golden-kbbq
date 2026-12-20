@@ -92,9 +92,9 @@ export function CashEndorsement({ shiftId }: { shiftId: string }) {
           <Dash />
           <div className="text-center font-bold">Cash count</div>
           {denoms.map(([k, q]) => <div key={k} className="flex justify-between"><span>{denomLabel(k)} × {q}</span><span>{money(k * q)}</span></div>)}
-          <L k="Counted cash" v={d.counted_cash} b />
-          <L k={d.replenished_out ? 'Refill petty cash (already taken out)' : 'Less: refill petty cash from the drawer'} v={d.replenish_take} />
-          <L k="Cash sales to turn over" v={d.cash_to_turn_over} b />
+          <L k="Total cash" v={d.counted_cash} b />
+          <L k={d.replenished_out ? 'Replenish petty cash (already taken out)' : 'Less: replenish petty cash'} v={d.replenish_take} />
+          <L k="Ending cash (to turn over)" v={d.cash_to_turn_over} b />
           <Dash />
           <div className="text-center font-bold">Turnover · endorsed to closing shift</div>
           <div>Endorsed to: {d.endorsed_to ?? '—'}</div>
@@ -120,7 +120,7 @@ export function endorsementDoc(d: any): ReportDoc {
   const sales = [...Object.entries(d.by_method ?? {}).map(([m, v]) => peso(METHOD[m] ?? m, v)), peso('Total sales (POS)', d.pos_sales),
     peso('Actual cash + online', d.actual_cash_plus_online), peso(Number(d.over_short) < 0 ? 'Short' : 'Over', Math.abs(Number(d.over_short ?? 0)))]
   const funds = [peso('Change fund', d.change_fund), peso('Petty cash fund', d.petty_cash_fund), peso('Starting cash in drawer', d.cash_drawer?.starting_cash),
-    peso('Counted cash', d.counted_cash), peso('Less replenish (all expenses)', d.replenish_petty), peso(d.replenished_out ? 'Refill petty cash (already taken out)' : 'Refill petty cash from the drawer', d.replenish_take), peso('Cash sales to turn over', d.cash_to_turn_over),
+    peso('Total cash', d.counted_cash), peso('Less replenish (all expenses)', d.replenish_petty), peso(d.replenished_out ? 'Replenish petty cash (already taken out)' : 'Less: replenish petty cash', d.replenish_take), peso('Ending cash (to turn over)', d.cash_to_turn_over),
     peso('Change fund endorsed', d.endorsed_change_fund), peso('Petty cash endorsed', d.endorsed_petty_cash)]
   const count = DENOMS.map((k) => ({ d: denomLabel(k), q: Number(d.denominations?.[String(k)] ?? 0), amt: k * Number(d.denominations?.[String(k)] ?? 0) })).filter((x) => x.q > 0)
   const moves = (d.moves ?? []).map((m: any) => ({ kind: MOVE[m.kind] ?? m.kind, purpose: m.purpose, by: m.by ?? '', ok: m.approved_by ?? '', amt: Number(m.amount) }))
@@ -133,7 +133,7 @@ export function endorsementDoc(d: any): ReportDoc {
       { label: 'Total sales (POS)', value: money(d.pos_sales) },
       { label: 'Cash + online', value: money(d.actual_cash_plus_online) },
       { label: short < 0 ? 'Short' : 'Over', value: money(Math.abs(short)) },
-      { label: 'Cash to turn over', value: money(d.cash_to_turn_over) },
+      { label: 'Ending cash', value: money(d.cash_to_turn_over) },
     ],
     sections: [
       { title: 'Sales', cols: [{ key: 'k', label: 'Item' }, { key: 'v', label: 'Amount', kind: 'peso' }], rows: sales },
@@ -141,7 +141,7 @@ export function endorsementDoc(d: any): ReportDoc {
       { title: 'Expenses and cash in / out', empty: 'None.',
         cols: [{ key: 'kind', label: 'Type' }, { key: 'purpose', label: 'Purpose' }, { key: 'by', label: 'By' }, { key: 'ok', label: 'Approved by' }, { key: 'amt', label: 'Amount', kind: 'peso' }],
         rows: moves },
-      { title: 'Cash count', empty: 'Not counted by bills and coins.', totalLabel: 'Counted cash',
+      { title: 'Cash count', empty: 'Not counted by bills and coins.', totalLabel: 'Total cash',
         cols: [{ key: 'd', label: 'Bill / coin' }, { key: 'q', label: 'Pieces', kind: 'int' }, { key: 'amt', label: 'Amount', kind: 'peso', total: true }], rows: count },
     ],
     notes: [
