@@ -88,6 +88,7 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
   const firstServing = useRpc<any[]>('get_first_serving', { p_package_id: s.package_id }, { cache: true, staleTime: 300_000, enabled: !!s.package_id })
   const pendingRounds = useLiveQuery(() => localDb.outbox.where('session_id').equals(s.id).filter((x) => x.name === 'post_refill_round').count(), [s.id], 0)
   const [plates, setPlates] = useState<Record<string, number>>({})
+  const [allN, setAllN] = useState(0)   // ALLMEAT-1: how many "All meats" (1 plate of every meat in stock)
   const [busy, setBusy] = useState(false)
   const settings = boot.data?.settings ?? {}
   const allowed = new Set((boot.data?.package_refill_items ?? []).filter((x: any) => x.package_id === s.package_id).map((x: any) => x.item_id))
@@ -106,7 +107,12 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
   // REFILL-3: ticket-only lines of the first serving (Kimchi Soup) can be refilled too — to the kitchen, nothing off stock
   for (const f of (firstServing.data ?? []).filter((x: any) => !x.item_id && x.label)) sideEntries.push({ key: `label:${f.label}`, name: f.label, ids: [`label:${f.label}`], first: null })
   const bump = (idList: string[], d: number) => setPlates((p) => { const n = { ...p }; idList.forEach((id) => { n[id] = Math.max(0, (n[id] ?? 0) + d) }); return n })
-  const meat = meatItems.filter((i: any) => i.refill_unit !== 'pc').reduce((a: number, i: any) => a + (plates[i.id] ?? 0), 0)
+  // ALLMEAT-1: "All meats" = 1 plate of each meat that isn't out of stock; dispatch sees it as one line
+  const plateMeats = meatItems.filter((i: any) => i.refill_unit !== 'pc')
+  const isOut = (i: any) => { const l = level.get(i.id); return !!l && displayStatus(l) === 'out' }
+  const allMeats = plateMeats.filter((i: any) => !isOut(i))
+  const noMeats = plateMeats.filter(isOut).map((i: any) => i.name)
+  const meat = plateMeats.reduce((a: number, i: any) => a + (plates[i.id] ?? 0), 0) + allN * allMeats.length
   const cutoffMs = new Date(s.refill_cutoff_at).getTime() - now.getTime()
   const last = (s.rounds ?? []).filter((r: any) => r.status !== 'voided').at(-1)
   const nextNo = (last?.round_no ?? 0) + 1
@@ -114,23 +120,25 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
   const waitingMin = waiting ? (now.getTime() - new Date(last.requested_at).getTime()) / 60000 : 0
   const stuck = waiting && waitingMin >= Number(settings.stuck_round_minutes ?? 10)
   const chosen = Object.entries(plates).filter(([, n]) => n > 0)
+  const anyChosen = chosen.length > 0 || (allN > 0 && allMeats.length > 0)
   // ROUND-RULE-1: a station that hasn't served this table's last order holds new orders for that station only
   const pendingSt: { station: string; items: string; since: string }[] = s.pending_stations ?? []
   const busySt = new Set(pendingSt.map((p) => p.station))
   const stationOf = (k: string) => k.startsWith('label:')
     ? ((firstServing.data ?? []).find((f: any) => !f.item_id && f.label === k.slice(6))?.station ?? 'kitchen')
     : (items.find((i: any) => i.id === k)?.station ?? 'dispatch')
-  const blockedSt = [...new Set(chosen.map(([k]) => stationOf(k)).filter((st) => busySt.has(st)))]
+  const blockedSt = [...new Set([...chosen.map(([k]) => k), ...(allN > 0 ? allMeats.map((i: any) => i.id) : [])].map((k) => stationOf(k)).filter((st) => busySt.has(st)))]
   const stName = (st: string) => (st === 'kitchen' ? 'Kitchen' : 'Dispatch')
 
   const submit = async (override?: string | null) => {
-    const lines = chosen.map(([k, n]) => (k.startsWith('label:') ? { label: k.slice(6), plates: n } : { item_id: k, plates: n }))
+    const lines: any[] = chosen.map(([k, n]) => (k.startsWith('label:') ? { label: k.slice(6), plates: n } : { item_id: k, plates: n }))
+    if (allN > 0) for (const i of allMeats) lines.push({ item_id: i.id, plates: allN, group: 'All meats' })
     setBusy(true)
     try {
       const r = await mutate('post_refill_round', { p_client_uuid: uuid(), p_token: auth.token, p_session_id: s.id, p_lines: lines,
         p_occurred_at: deviceNow().toISOString(), p_override: override ?? null },
         { queueable: true, label: `Refill · table ${s.table_label}`, session_id: s.id, branch_id: auth.branchId! })
-      setPlates({})
+      setPlates({}); setAllN(0)
       toast(r.queued ? 'Saved offline — tell dispatch verbally' : `${t('round')} ${r.result.round_no} sent to kitchen`, r.queued ? 'info' : 'ok')
     } catch (e: any) {
       if (['PLATE_LIMIT', 'REFILL_CUTOFF'].includes(e.code)) {
@@ -179,6 +187,15 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
         )}
         {offlineBlocked && <div className="rounded-xl p-3 mb-3 bg-bad-bg text-bad text-sm">Offline: one round is already waiting to sync, or the last round isn’t confirmed served.</div>}
         <div className="label mb-2">Tap to add a plate</div>
+        {allMeats.length > 1 && (
+          <div className={`rounded-2xl border-2 p-3 mb-2 flex items-center gap-3 transition ${allN ? 'border-gold-400 bg-gold-700/25' : 'border-gold-500/60 bg-charcoal-800'}`}>
+            <div className="flex-1 min-w-0"><div className="font-semibold leading-tight text-gold-200">All meats</div>
+              <div className="text-xs text-silver mt-0.5">1 plate of each meat in stock · {allMeats.length} now{noMeats.length ? ` (no ${noMeats.join(', ')})` : ''}</div></div>
+            <button className="size-11 rounded-xl bg-charcoal-700 text-xl disabled:opacity-30" disabled={!allN} onClick={() => setAllN(Math.max(0, allN - 1))} aria-label="Remove All meats">−</button>
+            <span className="w-8 text-center text-xl font-bold">{allN}</span>
+            <button className="size-11 rounded-xl bg-gold-400 text-charcoal-950 text-xl font-bold" aria-label="Add All meats"
+              onClick={() => { if (limit > 0 && meat + allMeats.length > limit) toast(t('limit_per_round', { n: limit }), 'error'); setAllN(allN + 1) }}>+</button>
+          </div>)}
         <div className={`grid gap-2 mb-5 ${compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
           {meatItems.map((i: any) => {
             const n = plates[i.id] ?? 0
@@ -211,13 +228,13 @@ function RefillPanel({ s, now, compact }: { s: any; now: Date; compact?: boolean
             )
           })}
         </div>
-        {chosen.length > 0 && <div className="rounded-xl bg-charcoal-800 border border-charcoal-700 px-4 py-3 mb-3 text-sm">
-          <span className="font-semibold">This round:</span> {[...meatItems.map((i: any) => ({ name: i.name, n: plates[i.id] ?? 0 })), ...sideEntries.map((e) => ({ name: e.name, n: plates[e.ids[0]] ?? 0 }))]
+        {anyChosen && <div className="rounded-xl bg-charcoal-800 border border-charcoal-700 px-4 py-3 mb-3 text-sm">
+          <span className="font-semibold">This round:</span> {allN > 0 && allMeats.length > 0 ? `${allN}× All meats (${allN * allMeats.length} plates)${chosen.length ? ', ' : ''}` : ''}{[...meatItems.map((i: any) => ({ name: i.name, n: plates[i.id] ?? 0 })), ...sideEntries.map((e) => ({ name: e.name, n: plates[e.ids[0]] ?? 0 }))]
             .filter((x) => x.n > 0).map((x) => `${x.n} ${x.name}${meatItems.some((i: any) => i.name === x.name && i.refill_unit === 'pc') ? ' pcs' : ''}`).join(', ')}</div>}
         <div className="grid grid-cols-[auto_1fr] gap-2">
-          <Button big onClick={() => setPlates({})} disabled={!chosen.length}>Undo</Button>
-          <Button variant="gold" big disabled={busy || s.status !== 'open' || !chosen.length || (online && (pendingSt.length ? blockedSt.length > 0 : waiting)) || offlineBlocked} onClick={() => submit()}>
-            {blockedSt.length ? `${blockedSt.map(stName).join(' & ')} still busy with this table` : !pendingSt.length && waiting && !chosen.length ? `Waiting for round ${last.round_no}` : `Send round ${nextNo}`}
+          <Button big onClick={() => { setPlates({}); setAllN(0) }} disabled={!anyChosen}>Undo</Button>
+          <Button variant="gold" big disabled={busy || s.status !== 'open' || !anyChosen || (online && (pendingSt.length ? blockedSt.length > 0 : waiting)) || offlineBlocked} onClick={() => submit()}>
+            {blockedSt.length ? `${blockedSt.map(stName).join(' & ')} still busy with this table` : !pendingSt.length && waiting && !anyChosen ? `Waiting for round ${last.round_no}` : `Send round ${nextNo}`}
           </Button>
         </div>
       </div>
