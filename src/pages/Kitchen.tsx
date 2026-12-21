@@ -108,15 +108,25 @@ export function Kitchen() {
   const toggleMany = (ids: string[], on: boolean) => setPicked((p) => { const n = new Set(p); ids.forEach((id) => (on ? n.add(id) : n.delete(id))); return n })
   // Lines with the same plate group (e.g. the 3 dips) become one row: "1× Dip plate (Bulgogi · Hot · Ssamjang)"
   const rowsOf = (tk: any) => {
-    const rows: { key: string; label: string; qty: number; lines: any[] }[] = []
-    const groups = new Map<string, { key: string; label: string; qty: number; lines: any[] }>()
+    type Row = { key: string; label: string; qty: number; lines: any[]; sub?: string; missing?: string }
+    const rows: Row[] = []
+    const groups = new Map<string, Row>()
     for (const l of (tk.lines ?? []).filter((x: any) => !x.voided || x.skipped_reason)) {
       if (!l.plate_group) { rows.push({ key: l.id, label: l.label, qty: Number(l.qty), lines: [l] }); continue }
       let g = groups.get(l.plate_group)
       if (!g) { g = { key: `${tk.id}:${l.plate_group}`, label: l.plate_group, qty: Number(l.qty), lines: [] }; groups.set(l.plate_group, g); rows.push(g) }
       g.lines.push(l); g.qty = Math.min(g.qty, Number(l.qty))
     }
-    for (const g of groups.values()) g.label = `${g.label} (${g.lines.map((l) => l.label.replace(/ Dip Sauce.*$| \d[\d.,]* (g|ml|pc).*$/, '')).join(' · ')})`
+    for (const g of groups.values()) {
+      const names = (ls: any[]) => ls.map((l) => l.label.replace(/ Dip Sauce.*$| \d[\d.,]* (g|ml|pc).*$/, '')).join(' · ')
+      if (g.label === 'All meats') {   // ALLMEAT-1: one line, the cuts listed under it
+        g.sub = names(g.lines.filter((l) => !l.voided))
+        const sent = new Set(g.lines.map((l) => l.item_id))
+        const gone = [...(boot.data?.items ?? []).filter((i: any) => i.is_meat && i.is_refillable && i.is_active && i.refill_unit !== 'pc' && !sent.has(i.id)).map((i: any) => i.name),
+          ...g.lines.filter((l) => l.skipped_reason).map((l) => l.label)]
+        if (gone.length) g.missing = `No ${gone.join(', ')}`
+      } else g.label = `${g.label} (${names(g.lines)})`
+    }
     return rows
   }
   const serve = (ticketId: string, lineIds: string[]) => {
@@ -184,12 +194,15 @@ export function Kitchen() {
                 {rowsOf(tk).map((row) => {
                   // TICKET-2: items on one plate (the 3 dips) show as one row; ticking it ticks every line on that plate
                   const skipped = row.lines.every((l: any) => l.skipped_reason)
-                  const served = !skipped && row.lines.every((l: any) => l.served_at)
+                  const live = row.lines.filter((l: any) => !l.voided)
+                  const served = !skipped && live.length > 0 && live.every((l: any) => l.served_at)
                   const openIds = row.lines.filter((l: any) => !l.served_at && !l.voided).map((l: any) => l.id)
                   const on = openIds.length > 0 && openIds.every((id: string) => picked.has(id))
                   const done = served || on   // TICKET-1: a ticked line is crossed out right away
                   const bad = row.lines.find((l: any) => l.stock_status && l.stock_status !== 'ok')
-                  const out = !served && !skipped && row.lines.some((l: any) => l.stock_status === 'out' && !l.voided)
+                  const outLines = row.lines.filter((l: any) => l.stock_status === 'out' && !l.voided && !l.served_at)
+                  const out = !served && !skipped && outLines.length > 0
+                  const partOut = out && !!row.sub && outLines.length < live.length   // All meats: skip just the cut that ran out
                   if (skipped) return (
                     <li key={row.key} className="py-1.5 border-b border-charcoal-700 flex items-center gap-2 text-silver">
                       <span aria-hidden className="size-10 shrink-0 rounded-lg border border-charcoal-700 grid place-items-center">–</span>
@@ -200,14 +213,17 @@ export function Kitchen() {
                       <label className={`flex items-center gap-2 ${served || out ? '' : 'cursor-pointer'}`}>
                         <input type="checkbox" className="sr-only" checked={done} disabled={served || out} onChange={() => toggleMany(openIds, !on)} />
                         <span aria-hidden className={`size-10 shrink-0 rounded-lg border grid place-items-center text-lg ${served ? 'bg-ok-bg border-ok/50 text-ok' : on ? 'bg-gold-400 border-gold-400 text-charcoal-950' : 'border-charcoal-600 bg-charcoal-800'}`}>{done ? '✓' : ''}</span>
-                        <span className={`text-lg flex-1 ${done ? 'line-through text-silver' : ''}`}><strong>{row.qty}×</strong> {row.label}{served ? <span className="text-xs text-ok ml-2 no-underline">served</span> : ''}</span>
+                        <span className={`text-lg flex-1 ${done ? 'line-through text-silver' : ''}`}><strong>{row.qty}×</strong> {row.label}{served ? <span className="text-xs text-ok ml-2 no-underline">served</span> : ''}
+                          {row.sub && <span className="block text-sm text-silver">{row.sub}</span>}
+                          {row.missing && <span className="block text-sm text-bad no-underline">{row.missing}</span>}</span>
                         {bad && <StatusChip status={bad.stock_status} />}
                       </label>
                       {out && <button className="mt-1 ml-12 text-sm rounded-lg border border-warn/50 text-warn px-3 py-1.5" onClick={async () => {
-                        if (!confirm(`Skip ${row.label}? It's out of stock — a refill plate is cancelled, a paid item comes off the bill.`)) return
-                        try { for (const id of openIds) await mutate('skip_ticket_line', { p_token: auth.token, p_line_id: id, p_reason: 'Out of stock' }); q.refetch() }
+                        const what = partOut ? outLines.map((l: any) => l.label).join(', ') : row.label
+                        if (!confirm(`Skip ${what}? It's out of stock — a refill plate is cancelled, a paid item comes off the bill.`)) return
+                        try { for (const id of (partOut ? outLines.map((l: any) => l.id) : openIds)) await mutate('skip_ticket_line', { p_token: auth.token, p_line_id: id, p_reason: 'Out of stock' }); q.refetch() }
                         catch (e: any) { toast(e.message, 'error') }
-                      }}>Skip — out of stock</button>}
+                      }}>{partOut ? `Skip ${outLines.map((l: any) => l.label).join(', ')} — out of stock` : 'Skip — out of stock'}</button>}
                       {/* RETURN-1: portions the guest sent back go back into stock (the bill doesn't change) */}
                       {(() => {
                         const l = row.lines.length === 1 ? row.lines[0] : null
