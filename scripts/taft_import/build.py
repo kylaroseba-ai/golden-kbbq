@@ -455,7 +455,7 @@ MENU = [
     {"name": "Fees", "sort": 6, "items": [
         {"name": "Leftover fee", "type": "fee", "price": 200, "sort": 1},
         {"name": "Overtime fee (past 2 hours)", "type": "fee", "price": 200, "sort": 2},
-        {"name": "Take-out container", "type": "fee", "price": 15, "sort": 3},
+        {"name": "Take-out container", "type": "fee", "price": 20, "sort": 3},
         {"name": "Damaged pot fee", "type": "fee", "price": 0, "open": True, "sort": 4}]},
 ]
 # The old single "Soft drinks" button is switched off (each can is its own button now); history still uses it.
