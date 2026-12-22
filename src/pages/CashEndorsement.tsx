@@ -95,6 +95,7 @@ export function CashEndorsement({ shiftId }: { shiftId: string }) {
           <L k="Total cash" v={d.counted_cash} b />
           <L k={d.replenished_out ? 'Replenish petty cash (already taken out)' : 'Less: replenish petty cash'} v={d.replenish_take} />
           <L k="Ending cash (to turn over)" v={d.cash_to_turn_over} b />
+          {Number(d.carried_in) > 0 && <div>Includes {money(d.carried_in)} from the shift before</div>}
           <Dash />
           <div className="text-center font-bold">Turnover · endorsed to closing shift</div>
           <div>Endorsed to: {d.endorsed_to ?? '—'}</div>
@@ -120,7 +121,7 @@ export function endorsementDoc(d: any): ReportDoc {
   const sales = [...Object.entries(d.by_method ?? {}).map(([m, v]) => peso(METHOD[m] ?? m, v)), peso('Total sales (POS)', d.pos_sales),
     peso('Actual cash + online', d.actual_cash_plus_online), peso(Number(d.over_short) < 0 ? 'Short' : 'Over', Math.abs(Number(d.over_short ?? 0)))]
   const funds = [peso('Change fund', d.change_fund), peso('Petty cash fund', d.petty_cash_fund), peso('Starting cash in drawer', d.cash_drawer?.starting_cash),
-    peso('Total cash', d.counted_cash), peso('Less replenish (all expenses)', d.replenish_petty), peso(d.replenished_out ? 'Replenish petty cash (already taken out)' : 'Less: replenish petty cash', d.replenish_take), peso('Ending cash (to turn over)', d.cash_to_turn_over),
+    peso('Total cash', d.counted_cash), peso('Less replenish (all expenses)', d.replenish_petty), peso(d.replenished_out ? 'Replenish petty cash (already taken out)' : 'Less: replenish petty cash', d.replenish_take), peso('Ending cash (to turn over)', d.cash_to_turn_over), ...(Number(d.carried_in) > 0 ? [peso('  Includes cash from the shift before', d.carried_in)] : []),
     peso('Change fund endorsed', d.endorsed_change_fund), peso('Petty cash endorsed', d.endorsed_petty_cash)]
   const count = DENOMS.map((k) => ({ d: denomLabel(k), q: Number(d.denominations?.[String(k)] ?? 0), amt: k * Number(d.denominations?.[String(k)] ?? 0) })).filter((x) => x.q > 0)
   const moves = (d.moves ?? []).map((m: any) => ({ kind: MOVE[m.kind] ?? m.kind, purpose: m.purpose, by: m.by ?? '', ok: m.approved_by ?? '', amt: Number(m.amount) }))
