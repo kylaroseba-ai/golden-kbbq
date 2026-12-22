@@ -961,6 +961,32 @@ function ReceiptFix({ d, invoiceId }: { d: any; invoiceId: string }) {
 
 // RCPT-HIST-1: every receipt of a day (newest first) and that day's payments by method
 const METHOD_NAME: Record<string, string> = { cash: 'Cash', gcash: 'GCash', maya: 'Maya', card: 'Card', bank: 'Bank' }
+// One grid and one text style for the header and every row, so all columns line up; same-width digits for times and amounts.
+const RCPT_COLS = 'grid grid-cols-[104px_76px_minmax(100px,1fr)_56px_minmax(274px,1.6fr)_104px] gap-x-5 items-start'
+export function ReceiptList({ rows, loading, onOpen }: { rows: any[]; loading: boolean; onOpen: (id: string) => void }) {
+  return (
+    <div className="min-w-[814px] text-sm font-medium tabular-nums">
+      <div className={`${RCPT_COLS} text-silver pb-2 border-b border-charcoal-700`}>
+        <span>Receipt</span><span>Time</span><span>Table</span><span className="text-right">Guests</span><span>Paid by</span><span className="text-right">Total</span></div>
+      {loading && <p className="text-silver py-2">Loading…</p>}
+      {!loading && !rows.length && <p className="text-silver py-2">No receipts on this day.</p>}
+      {rows.map((x) => (
+        <button key={x.id} onClick={() => onOpen(x.id)}
+          className={`w-full text-left ${RCPT_COLS} py-2.5 border-b border-charcoal-800 hover:bg-charcoal-800 ${x.status === 'voided' ? 'text-silver line-through' : ''}`}>
+          <span>{x.bill_no}</span><span className="whitespace-nowrap">{time(x.issued_at)}</span><span>{x.table_label}</span>
+          <span className="text-right">{Number(x.guests) || '—'}</span>
+          <span>{(x.payments ?? []).length
+            ? x.payments.map((p: any, i: number) => (
+              <span key={i} className="grid grid-cols-[48px_88px_minmax(0,1fr)] gap-x-2">
+                <span>{METHOD_NAME[p.method] ?? p.method}</span><span className="text-right">{peso(p.amount)}</span>
+                <span className="text-silver break-words">{p.reference_no ? `(${p.reference_no})` : ''}</span></span>))
+            : x.status === 'voided' ? `VOID${x.void_reason ? `: ${x.void_reason}` : ''}` : '—'}</span>
+          <span className="text-right">{peso(x.total)}</span>
+        </button>))}
+    </div>
+  )
+}
+
 export function ReceiptsPage() {
   const auth = useAuth()
   const nav = useNavigate()
@@ -989,22 +1015,7 @@ export function ReceiptsPage() {
           </div>
         </div>
       </Card>
-      <Card className="overflow-x-auto">
-        <div className="min-w-[640px]">
-          <div className="grid grid-cols-[110px_70px_1fr_60px_1fr_100px] gap-2 text-xs text-silver pb-1 border-b border-charcoal-700">
-            <span>Receipt</span><span>Time</span><span>Table</span><span className="text-right">Guests</span><span>Paid by</span><span className="text-right">Total</span></div>
-          {r.isLoading && <p className="text-silver text-sm py-2">Loading…</p>}
-          {!r.isLoading && !rows.length && <p className="text-silver text-sm py-2">No receipts on this day.</p>}
-          {rows.map((x) => (
-            <button key={x.id} onClick={() => nav(`/invoice/${x.id}`)}
-              className={`w-full text-left grid grid-cols-[110px_70px_1fr_60px_1fr_100px] gap-2 py-2 border-b border-charcoal-800 hover:bg-charcoal-800 ${x.status === 'voided' ? 'text-silver line-through' : ''}`}>
-              <span className="font-semibold">{x.bill_no}</span><span>{time(x.issued_at)}</span><span>{x.table_label}</span>
-              <span className="text-right">{Number(x.guests) || '—'}</span>
-              <span className="text-sm">{(x.payments ?? []).map((p: any) => `${METHOD_NAME[p.method] ?? p.method} ${peso(p.amount)}${p.reference_no ? ` (${p.reference_no})` : ''}`).join(' + ') || (x.status === 'voided' ? `VOID${x.void_reason ? `: ${x.void_reason}` : ''}` : '—')}</span>
-              <span className="text-right font-bold tabular-nums">{peso(x.total)}</span>
-            </button>))}
-        </div>
-      </Card>
+      <Card className="overflow-x-auto"><ReceiptList rows={rows} loading={r.isLoading} onOpen={(id) => nav(`/invoice/${id}`)} /></Card>
     </div>
   )
 }
